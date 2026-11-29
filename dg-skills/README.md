@@ -4,9 +4,9 @@
 
 A side-panel inventory of the skills, MCP servers and plugins your AI coding tools have configured for the folder you are working in, plus a maintenance section for your global skills: which are used, which went stale, pin, archive, restore, a weekly check and an install health check.
 
-dg-skills scans the active folder and your home-directory configs for Claude, Antigravity, Codex and Gemini. Each row shows where it comes from (project, global or plugin), so you can see at a glance what an agent will have available here. Filter by text, scope and tool, and click a skill to open its `SKILL.md`.
+dg-skills scans the active folder and your home-directory configs for Claude, Antigravity, Codex and Gemini. Each row shows where it comes from (project, global, plugin or builtin), so you can see at a glance what an agent will have available here. Filter by text, scope and tool, and click a skill to open its `SKILL.md`.
 
-dg-skills never edits files itself. Maintenance actions run `skill_usage.py` (from your dotfiles, in `~/.claude/hooks/`), and the tasks it owns are synced through `herdr-tasks own`.
+dg-skills never edits files itself. Maintenance actions run `skill_usage.py`; plugin Enable/Disable runs `claude plugin enable|disable --scope …`, which writes `enabledPlugins` in that settings file; its tasks are synced through `herdr-tasks own`.
 
 ## Quick start
 
@@ -45,12 +45,21 @@ The block id stays `loadout` even though the mod is called dg-skills, so panels 
 ## Usage
 
 - Header: the active folder's name and a refresh chip (`↻`). It rescans on open, every 30 s, and when the focused pane, space or machine changes.
-- Filter box and chips: narrow by text (name, description, target), scope (`All / Project / Global / Plugin`) and tool. The tool row appears only when more than one tool is detected.
+- Order: project and local skills first, then personal global skills (including Shared), then plugin skills, then builtin skills last. Each group is sorted A-Z by name.
+- Filter box and chips: narrow by text (name, description, target), scope (`All / Project / Global / Plugin / Builtin`) and tool. `Global` hides builtin skills; `Builtin` shows only them. The tool row appears only when more than one tool is detected.
 - Tabs: `Skills`, `MCPs` (including claude.ai connectors) and `Plugins`, each with a count.
 - Click a skill to open its `SKILL.md` in a dg-file-view tab. The `ⓘ` icon shows paths, symlink targets, `Copy path` and `Open` (and, for global skills, Pin/Unpin and Archive, see Maintenance).
 - Click an MCP row to see env and header key names (values are hidden), config paths and `Copy path`. Secret-looking arguments are shown as `•••`.
 - Click a plugin row for its install path, `Show skills` / `Show MCPs` and `Copy path`.
-- Connectors show a status dot: connected, needs sign-in (collapsed under "Needs sign-in") or failed. Status is cached for 5 minutes.
+- Disabled items are dimmed and carry a `disabled` badge. A visible dim line under the row says why: a plugin turned off in Claude's settings, an MCP server disabled for this project (`/mcp`), rejected in `.mcp.json`, or disabled in config (Antigravity). A skill or MCP server of a disabled plugin shows "plugin disabled".
+- **Plugins: Enable / Disable** (Claude plugins, local machine only). The expanded plugin row has an `Enable…` or `Disable…` button. The first click shows scope chips and a `Confirm … at <scope>` button, which disarms after 8 s:
+  - `user · all projects` (`~/.claude/settings.json`), `project · team, committed file` (`.claude/settings.json`, which is committed to the repo), `local · only me, here` (`.claude/settings.local.json`).
+  - Only scopes at or above the install scope are offered: a user install offers user, project and local; a project install offers project and local; a local install offers local only.
+  - The preselected scope is the one that decides the value now (what the CLI would pick: local, then project, then user), else the install scope.
+  - The mod runs `claude plugin enable|disable <id> --scope <scope> --json` in the active folder, one at a time (60 s timeout). "Already in that state" counts as success. A failure shows in red with the CLI's message and changes nothing.
+  - On success: "Disabled prism (scope: local). Running Claude sessions: run /reload-plugins; new sessions pick it up." Running sessions need `/reload-plugins`; new sessions pick the change up. The list then rescans.
+- **MCP servers cannot be toggled from the mod.** Claude Code has no CLI to disable a server. Turn it off or on in a Claude session with `/mcp`; that choice is stored per project. The MCP row of a Claude server shows that hint, with a `Copy /mcp` button. The row shows the current state. The `/mcp` hint, `Copy /mcp` and the plugin Enable/Disable toggle show on the local machine only (for Claude rows).
+- Connectors show a status dot: connected, needs sign-in (collapsed under "Needs sign-in"), disabled for this project (dimmed, not failed), or failed. Status is cached for 5 minutes.
 - No settings: nothing is stored by the mod. The one switch it has, auto-archive, lives in `skills/.maintenance.json` and is set through `skill_usage.py`.
 
 ## Maintenance
@@ -58,7 +67,7 @@ The block id stays `loadout` even though the mod is called dg-skills, so panels 
 Shown only on the local machine (not on a remote `on` machine) and only when `~/.claude/hooks/skill_usage.py` exists. The data comes from `skill_usage.py report --json`, `doctor --json` and `<skills_dir>/.maintenance.log`; it refreshes on open, every 30 s, on the section's `Refresh` button and after each action, and never blocks the panel. If the data cannot be read, the section shows a neutral "Maintenance data unavailable" line.
 
 - **MAINTENANCE line** above the Skills list, collapsed by default: a count per state (`active`, `stale`, `archive`, `pinned`, `scheduled`; click one to filter the list to it, click again to clear), `last weekly check: 3d ago`, `auto-archive on|off`, and a doctor dot (green all ok, yellow warnings, red failing). Click `MAINTENANCE` to expand.
-- **Expanded**: the doctor rows with a fix hint for each warning or failure, an `Auto-archive: on|off` toggle (`skill_usage.py config auto_archive`), `Propose consolidation` (runs the `dg-skills.consolidate` task: a read-only agent writes a proposal you see in Inbox > Tasks; nothing is changed), and the last 10 activity lines of the log.
+- **Expanded**: the doctor rows with a fix hint for each warning or failure, an `Auto-archive: on|off` toggle (`skill_usage.py config auto_archive`), `Propose consolidation` (runs the `dg-skills.consolidate` task: `claude -p` limited to `Read,Grep,Glob` reads the usage report and writes a Markdown proposal as the run output, visible in Inbox > Tasks; nothing is changed; the button reports failed, running or done from `herdr-tasks history`), and the last 10 activity lines of the log.
 - **Badges.** A global skill that lives in your skills folder (also through `~/.claude/skills` or `~/.gemini/skills`) gets a state badge plus `N uses · last used 3d ago`. `stale` is unused for 14 days, `archive` for 30 days, `pinned` is kept by `skills/.pinned`, `scheduled` is named by a task that has a schedule.
 - **Actions**, in the `ⓘ` details of such a skill: `Pin` / `Unpin`, and `Archive` (the second click confirms, it disarms after 5 s). Archive is disabled with "unpin first" for a pinned skill and "used by a scheduled task" for a scheduled one.
 - **ARCHIVED (n)** group at the end of the list: skills moved to `<skills_dir>/.trash`, newest first, each with `Restore` (the skill gets a fresh 30-day grace). The group follows the text filter and hides while a state filter is on.
@@ -71,7 +80,10 @@ Shown only on the local machine (not on a remote `on` machine) and only when `~/
 - Runs `sh`, `head`, `readlink` and `timeout` on each scan. The `claude`, `agy`, `codex` and `gemini` CLIs are optional; a tool chip appears only when its executable is on PATH.
 - Maintenance needs `~/.claude/hooks/skill_usage.py` (and the `skill_doctor.py` next to it) from your dotfiles, `python3`, and `herdr-tasks` (`./install.sh dg-tasks`) for the weekly check and the consolidation button.
 - Reads files outside its folder: skill folders and configs under `~/.claude`, `~/.claude.json`, `~/.gemini`, `~/.codex` and `~/.agents`, plus `.claude`, `.codex`, `.gemini`, `.agents` and `.mcp.json` in the active folder. Secret values are redacted in the UI.
+- Plugin Enable/Disable runs `claude plugin enable|disable --scope <scope> --json` (the `claude` CLI is found on PATH, else at `~/.local/bin/claude`). Toggles are not logged by the mod: the settings file is the record, and user-scope changes show as a git diff in your dotfiles.
 - Maintenance also runs `skill_usage.py` (`report`, `doctor`, and on a click `prune --apply`, `restore`, `pin`, `unpin`, `config`) and `herdr-tasks` (`own`, `run`), and reads `<skills_dir>/.maintenance.log`. It owns two tasks, `dg-skills.weekly` and `dg-skills.consolidate`, synced from `mods/dg-skills/tasks.json` by `install.sh` and on every start (your schedule and pause choices are kept); `./install.sh --uninstall dg-skills` removes them.
 - Network, indirectly: with the `claude` CLI present it runs `claude mcp list`, which contacts your configured MCP servers and claude.ai connectors (about 16 s, 45 s timeout).
+
+**Watch out.** After the rename or an update, a running Herdr keeps the old mod code until you switch the layout (main, then main-folders) or restart Herdr.
 
 See [RECIPE.md](RECIPE.md) for how it is built.

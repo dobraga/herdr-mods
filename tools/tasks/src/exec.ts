@@ -103,6 +103,12 @@ export const stepsOf = (task: Task): Step[] =>
     ? [{ id: "s1", kind: "prompt", prompt: task.prompt, agent: task.agent, model: task.model, effort: task.effort, permission: task.permission ?? "read-only" }]
     : ((task.steps ?? []) as Step[]);
 
+/** Why a task may not run outside a worktree: a read-only prompt step on an agent whose read-only mode is not trustworthy. Null when fine. */
+export function readOnlyRefusal(task: Task, steps: Step[]): string | null {
+  const risky = steps.find((st) => st.kind === "prompt" && (st.permission ?? task.permission ?? "read-only") === "read-only" && HEADLESS[st.agent ?? "claude"]?.reliableReadOnly === false);
+  return risky ? `${risky.agent} has no reliable read-only mode: run it in a new worktree, or give the task the "edit" permission knowingly` : null;
+}
+
 export async function executeTask(task: Task, ctx: ExecCtx = {}): Promise<Executed> {
   const env = ctx.env;
   const started = Date.now();
@@ -123,8 +129,8 @@ export async function executeTask(task: Task, ctx: ExecCtx = {}): Promise<Execut
     }
     // An agent whose read-only mode is not trustworthy may only be asked for it inside a throwaway worktree.
     if (!wt) {
-      const risky = steps.find((st) => st.kind === "prompt" && (st.permission ?? task.permission ?? "read-only") === "read-only" && HEADLESS[st.agent ?? "claude"]?.reliableReadOnly === false);
-      if (risky) return { status: "failed", exit_code: 1, seconds: seconds(), error: `${risky.agent} has no reliable read-only mode: run it in a new worktree, or give the task the "edit" permission knowingly` };
+      const refusal = readOnlyRefusal(task, steps);
+      if (refusal) return { status: "failed", exit_code: 1, seconds: seconds(), error: refusal };
     }
     const docSteps: { step: Step; input: string; output: string; status: string }[] = [];
     const res = await runSet(steps, async (step: Step, text: string, stepEnv: Record<string, string>) => {

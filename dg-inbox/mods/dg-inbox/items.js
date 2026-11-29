@@ -184,20 +184,30 @@ export function skillItems({ markers = [], log = [], now = Date.now(), retention
     out.push({ key, group: "skills", section: 1, kind, tone: "accent", title, body, time, data: { tab: "skills", section: "maintenance" } });
   };
   for (const m of markers) {
-    add(`skill-${m.tool}:${m.session}:${m.at}`, "SKILL-EVOLVE", `${m.cwd ? base(m.cwd) : "session"} · ${m.tool}`,
+    add(`skill-${m.tool}:${m.session}:${m.at}`, "EVOLVE", `${m.cwd ? base(m.cwd) : "session"} · ${m.tool}`,
       `${plural(m.calls, "tool call")}, ${plural(m.corrections, "correction")} since the last review: run /skill-evolve`, m.at);
   }
-  for (const e of log) {
-    if (e.event === "check") {
-      const due = names(e.archive_due);
+  const lg = Array.isArray(log) ? log : [];
+  let last = -1;
+  lg.forEach((e, i) => { if (e?.event === "check") last = i; });
+  lg.forEach((e, i) => {
+    if (e?.event === "check") {
+      if (i !== last) return;
+      // names a later archive (auto or manual) or pin already dealt with leave the list
+      const gone = new Set();
+      for (const l of lg.slice(i + 1)) {
+        if (l?.event === "archive") names(l.moved).forEach((n) => gone.add(n));
+        else if (l?.event === "pin" && typeof l.name === "string") gone.add(l.name);
+      }
+      const due = names(e.archive_due).filter((n) => !gone.has(n));
       if (due.length) add(`skills-due-${e.at}`, "SKILLS", "Skills maintenance", `${plural(due.length, "skill")} ready to archive: ${due.join(", ")}`, e.at);
       const fail = Number(e.doctor_fail) || 0;
       if (fail > 0) add(`skills-doctor-${e.at}`, "SKILLS", "Skills maintenance", `Skill doctor: ${fail} failing`, e.at);
-    } else if (e.event === "archive" && e.auto === true) {
+    } else if (e?.event === "archive" && e.auto === true) {
       const moved = names(e.moved);
       if (moved.length) add(`skills-auto-${e.at}`, "SKILLS", "Skills maintenance", `Auto-archived ${moved.join(", ")}. Restore: Skills > Archived, or \`skill_usage.py restore <id>\``, e.at);
     }
-  }
+  });
   return out;
 }
 

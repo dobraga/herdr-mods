@@ -215,5 +215,45 @@ test("tasks.json: the two owned tasks per D3", () => {
   assert.equal(byId["dg-skills.weekly"].schedule.cron, "0 9 * * 1");
   assert.equal(byId["dg-skills.weekly"].catchUpMinutes, 1440);
   const c = byId["dg-skills.consolidate"];
-  assert.deepEqual([c.kind, c.agent, c.permission, c.workspace, c.schedule], ["prompt", "claude", "read-only", "root", undefined]);
+  assert.deepEqual([c.kind, c.agent, c.permission, c.workspace, c.schedule], ["command", undefined, undefined, undefined, undefined]);
+});
+
+// ---- consolidate task + outcome ----
+import { consolidateOutcome } from "../mods/dg-skills/usage.js";
+const TASKS = JSON.parse(readFileSync(new URL("../mods/dg-skills/tasks.json", import.meta.url), "utf8"));
+const taskById = (id) => TASKS.tasks.find((t) => t.id === id);
+
+test("tasks.json: consolidate is a tool-restricted claude command; weekly unchanged", () => {
+  const c = taskById("dg-skills.consolidate");
+  assert.equal(c.name, "Skills: propose consolidation");
+  assert.equal(c.kind, "command");
+  for (const needle of ["--tools Read,Grep,Glob", "--strict-mcp-config", "|| exit 1", "--output-format text", "skill_usage.py report --json"]) assert.ok(c.command.includes(needle), needle);
+  for (const k of ["agent", "permission", "workspace", "schedule", "prompt"]) assert.equal(k in c, false, k);
+  const prompt = c.command.match(/claude -p '([^']*)'/)?.[1];
+  assert.ok(prompt && !/[$`]/.test(prompt));
+  const w = taskById("dg-skills.weekly");
+  assert.deepEqual(w, { id: "dg-skills.weekly", name: "Skills weekly check", kind: "command", command: "~/.claude/hooks/skill_usage.py prune --auto", schedule: { cron: "0 9 * * 1" }, catchUpMinutes: 1440 });
+});
+
+test("consolidateOutcome: failed / done / running / none", () => {
+  const since = Date.parse("2026-11-29T14:00:00Z");
+  const at = "2026-11-29T14:00:05Z";
+  const f = consolidateOutcome([{ status: "failed", started: at, error: "boom\nmore" }], since);
+  assert.deepEqual([f.state, f.bad, f.message], ["failed", true, "Consolidation failed: boom"]);
+  assert.equal(consolidateOutcome([{ status: "failed", started: at, tail: "a\nlast line\n" }], since).message, "Consolidation failed: last line");
+  assert.equal(consolidateOutcome([{ status: "failed", started: at, exit_code: 3 }], since).message, "Consolidation failed: exit 3");
+  const d = consolidateOutcome([{ status: "done", started: at }], since);
+  assert.deepEqual([d.state, d.bad, d.message], ["done", false, "Consolidation proposal ready: Inbox > Tasks"]);
+  assert.equal(consolidateOutcome([{ status: "running", started: at }], since).message, "Consolidation running (takes a few minutes); the proposal appears in Inbox > Tasks. Nothing is changed.");
+  const n = consolidateOutcome([], since);
+  assert.deepEqual([n.state, n.bad, n.message], ["none", false, "Started; no run recorded yet: check Inbox > Tasks"]);
+});
+
+test("consolidateOutcome: an older run is ignored; junk never throws", () => {
+  const since = Date.parse("2026-11-29T14:00:00Z");
+  assert.equal(consolidateOutcome([{ status: "failed", started: "2026-11-29T13:56:00Z", error: "old" }], since).state, "none");
+  for (const junk of [null, undefined, "x", 5, {}, [null], [1, "a", []], [{ started: 5 }], [{ started: "nope", status: {} }]]) {
+    assert.equal(consolidateOutcome(junk, since).state, "none");
+  }
+  assert.doesNotThrow(() => consolidateOutcome([{ status: "failed", started: "2026-11-29T14:00:00Z", error: 5, tail: {} }], NaN));
 });

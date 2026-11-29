@@ -231,7 +231,7 @@ export function parseMcpList(stdout) {
     const m = /^(claude\.ai .+?): (\S+) - (.*)$/.exec(line.trim());
     if (!m) continue;
     const st = m[3];
-    const status = /connected/i.test(st) && !/disconnected/i.test(st) ? "connected" : /auth/i.test(st) ? "auth" : "failed";
+    const status = /⊘|disabled for this project/i.test(st) ? "disabled" : /connected/i.test(st) && !/disconnected/i.test(st) ? "connected" : /auth/i.test(st) ? "auth" : "failed";
     out.push({ name: m[1].replace(/^claude\.ai /, ""), url: safeUrl(m[2]), status });
   }
   return out;
@@ -255,3 +255,35 @@ export function pluginSpecs(records, cwd) {
 }
 
 export const flattenSpecs = (specs) => specs.flatMap((s) => [s.kind, s.tool, s.scope, s.label, s.path]);
+
+// Order: project/local, personal global (incl. Shared), plugin, builtin last.
+export function rowRank(r) {
+  if (r?.label === "builtin") return 3;
+  if (r?.scope === "project" || r?.scope === "local") return 0;
+  if (r?.scope === "plugin") return 2;
+  return 1;
+}
+
+export function sortRows(rows) {
+  return [...rows].sort((a, b) =>
+    rowRank(a) - rowRank(b)
+    || String(a.name ?? "").localeCompare(String(b.name ?? ""), undefined, { sensitivity: "base" })
+    || String(a.label ?? "").localeCompare(String(b.label ?? "")));
+}
+
+export const SCOPE_CHIPS = [
+  { id: "all", title: "All" },
+  { id: "project", title: "Project" },
+  { id: "global", title: "Global" },
+  { id: "plugin", title: "Plugin" },
+  { id: "builtin", title: "Builtin" },
+];
+
+export function scopeMatches(r, scope) {
+  if (scope === "all" || !scope) return true;
+  if (scope === "builtin") return r?.label === "builtin";
+  if (scope === "project") return r?.scope === "project" || r?.scope === "local";
+  if (scope === "global") return r?.scope === "global" && r?.label !== "builtin";
+  if (scope === "plugin") return r?.scope === "plugin";
+  return false;
+}

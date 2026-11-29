@@ -66,8 +66,9 @@ Settings defaults: `classifier {agent:"claude", model:"", effort:""}`, `profiles
 
 Binary lookup: `herdr-tasks` on PATH if `herdr-tasks version` exits 0, else `~/.local/bin/herdr-tasks`.
 
-Skills source (items.js `skillItems`, loaded by `loadSkills` every 30 s and once at start): all rows in REVIEW, kinds `SKILL-EVOLVE` and `SKILLS`, group `skills`.
-- Marker `~/.local/state/skill-learning/nudges/<tool>-<session>.json` `{v:1,tool,session,cwd,calls,corrections,why,at}` -> `SKILL-EVOLVE`, title `<cwd basename> · <tool>`, body "N tool calls, M corrections since the last review: run /skill-evolve", key `skill-<tool>:<session>:<at>`. Malformed or missing files are skipped.
+Skills source (items.js `skillItems`, loaded by `loadSkills` every 30 s and once at start): all rows in REVIEW, kinds `EVOLVE` and `SKILLS`, group `skills`.
+- Marker `~/.local/state/skill-learning/nudges/<tool>-<session>.json` `{v:1,tool,session,cwd,calls,corrections,why,at}` -> `EVOLVE`, title `<cwd basename> · <tool>`, body "N tool calls, M corrections since the last review: run /skill-evolve", key `skill-<tool>:<session>:<at>`. Malformed or missing files are skipped.
+- Log `.maintenance.log` events: only the LATEST `check` yields rows. Its `archive_due` names minus any name in a later `archive` event `moved` (`{name,id}`, auto or manual) or a later `pin` event `name` form the "ready to archive" row (none left, no row); the `doctor_fail` row also comes only from the latest check. Keys stay `skills-due-<at>` / `skills-doctor-<at>`.
 - `<~/.claude/skills resolved with readlink -f>/.maintenance.log` (JSONL `{at,event,...}`): `check` with non-empty `archive_due` -> "N skills ready to archive: a, b"; `archive` with `auto:true` and moved skills -> "Auto-archived a, b. Restore: Skills > Archived, or `skill_usage.py restore <id>`"; `check` with `doctor_fail > 0` -> "Skill doctor: N failing". Keys `skills-due|auto|doctor-<at>`.
 - Rows older than `retentionDays` are left out. A click sets shared `loadout.tab` = `{tab:"skills", section:"maintenance", seq}`, runs `layout.select {stack:"panel-body", child:"loadout"}` and `layout.show {id:"panel"}`.
 - Toast per new row (`notify` not `off`), none on the first read (`newSkillItems`).

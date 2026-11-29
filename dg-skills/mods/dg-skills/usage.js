@@ -225,3 +225,22 @@ export function maintenanceView({ report, doctor, log, now = Date.now() } = {}) 
     log: lastLines(events, 10),
   };
 }
+
+// Outcome of the consolidation run started at `sinceMs`, from `herdr-tasks history --json` records (newest first).
+// Only runs whose `started` is at or after the click count; junk never throws.
+export function consolidateOutcome(runs, sinceMs) {
+  const since = typeof sinceMs === "number" && Number.isFinite(sinceMs) ? sinceMs : 0;
+  const run = asArr(runs).find((r) => {
+    const o = asObj(r);
+    const t = Date.parse(str(o.started));
+    return Number.isFinite(t) && t >= since;
+  });
+  if (!run) return { state: "none", bad: false, message: "Started; no run recorded yet: check Inbox > Tasks" };
+  const status = str(run.status);
+  if (status === "running") return { state: "running", bad: false, message: "Consolidation running (takes a few minutes); the proposal appears in Inbox > Tasks. Nothing is changed." };
+  if (status === "done") return { state: "done", bad: false, message: "Consolidation proposal ready: Inbox > Tasks" };
+  const tailLine = str(run.tail).split("\n").map((l) => l.trim()).filter(Boolean).pop() ?? "";
+  const why = firstText(str(run.error)) || tailLine || (typeof run.exit_code === "number" ? `exit ${run.exit_code}` : status || "unknown");
+  return { state: "failed", bad: true, message: `Consolidation failed: ${why}` };
+}
+const firstText = (s) => s.split("\n").map((l) => l.trim()).find(Boolean) ?? "";

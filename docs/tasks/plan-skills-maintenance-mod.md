@@ -77,11 +77,13 @@
   - `dg-skills.weekly`: command `~/.claude/hooks/skill_usage.py prune --auto`, cron `0 9 * * 1`, `catchUpMinutes` 1440;
   - `dg-skills.consolidate`: a prompt task (claude, `permission: read-only`, `workspace: root`, **no schedule**). Its prompt says: "follow /skill-evolve § Consolidate: propose merges of near-duplicate skills from `skill_usage.py report --json` and their SKILL.md; edit nothing."
 - Pause and edit stay in dg-tasks (hermes `paused` = herdr-tasks Pause).
+- Superseded in part by plan-skills-maintenance-fixes: `dg-skills.consolidate` is a command task running `claude -p` with `--tools Read,Grep,Glob --strict-mcp-config` (no permission or workspace), because the runner refuses claude read-only outside a worktree.
 
 **D4. Consolidation: opt-in, user-triggered, reviewed (hermes default OFF).**
 - It runs only from the "Propose consolidation" button (`herdr-tasks run dg-skills.consolidate`) or from dg-tasks.
 - The read-only agent writes a proposal (umbrella, absorbed skills, the rules moved, evidence) as the run output, and the Inbox shows the run.
 - Applying happens in a chat with `/skill-evolve`. A new § Consolidate (E3) asks for the user's yes per merge. Each merge edits the umbrella, which shows as a git diff because dotfiles tracks skills. The absorbed skills are archived with `prune --apply <name> --reason "consolidated into X"`, so `.trash` is the backup and `restore` undoes it.
+- Superseded in part by plan-skills-maintenance-fixes: consolidate is a command task running `claude -p --tools Read,Grep,Glob --strict-mcp-config` on the report, not a read-only agent; the button reports failed, running or done from `herdr-tasks history`.
 
 **D5. Nudge markers (E2). The hook side is tiny and fails open.**
 - Location: `~/.local/state/skill-learning/nudges/<tool>-<safe-session>.json` (`SKILL_NUDGE_DIR` overrides it for tests).
@@ -98,6 +100,7 @@
 - `tasks`: a scheduled task runs `skill_usage.py prune --auto`.
 - `inbox`: `mods/dg-inbox` exists and `sources.skills` is not false.
 - `mod`: `mods/dg-skills` is linked and no stale `mods/dg-loadout` link is left.
+- Superseded in part by plan-skills-maintenance-fixes: a missing `.maintenance.json` is no longer a warning (the engine applies defaults); a malformed one still fails.
 
 **D7. dg-skills Skills screen.**
 - A collapsible **MAINTENANCE** section sits above the list:
@@ -114,6 +117,7 @@
 - each log `check` with a non-empty `archive_due` -> `SKILLS`, "N skills ready to archive: a, b";
 - each `archive` with `auto:true` -> `SKILLS`, "Auto-archived a, b. Restore: Skills > Archived, or `skill_usage.py restore <id>`";
 - a `check` with `doctor_fail > 0` -> `SKILLS`, "Skill doctor: N failing".
+- Superseded in part by plan-skills-maintenance-fixes: the ready-to-archive row comes only from the latest check, minus names moved by a later archive or pinned by a later pin; the nudge kind is `EVOLVE` (was `SKILL-EVOLVE`).
 
 A click runs `layout.select {stack:"panel-body", child:"loadout"}` plus the shared key from D7. Each new row raises a toast unless `notify` is `off`, never on the first scan. The Inbox writes neither the markers nor the log.
 

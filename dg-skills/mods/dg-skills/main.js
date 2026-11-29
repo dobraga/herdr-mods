@@ -1,11 +1,13 @@
 // Skills: inventory of the skills, MCP servers and plugins configured for the active space, tagged project / global / plugin,
 // plus a Maintenance section for the global skills (state, pin, archive, restore, weekly check, doctor).
-// The mod itself never edits files: it lists and reads (see scan.js), and every change runs `skill_usage.py` or `herdr-tasks`.
+// The mod itself never edits files: it lists and reads (see scan.js), and every change runs `skill_usage.py`, `herdr-tasks`
+// or, for the plugin Enable/Disable button, the official `claude plugin enable|disable --scope ...` (see toggles.js).
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, ScrollHandle } from "gpui-base";
 import { spaces, panes, focused, exec, theme, run, shared, setShared, home, appHome, readTextFile, checking } from "herdr";
-import { TOOLS, SCAN_SCRIPT, buildSpecs, flattenSpecs, parseRecords, pluginSpecs, buildInventory, parseMcpList } from "./scan.js";
-import { parseReport, parseDoctor, parsePrune, parseLog, matchSkill, badge, actions, archiveClick, passesFilter, maintenanceView } from "./usage.js";
+import { TOOLS, SCAN_SCRIPT, buildSpecs, flattenSpecs, parseRecords, pluginSpecs, buildInventory, parseMcpList, sortRows, SCOPE_CHIPS, scopeMatches } from "./scan.js";
+import { annotate, toggleClick, toggleExpired, pluginToggleArgs, toggleSuccessText, parseToggleResult, TOGGLE_DISARM_MS, MCP_HINT, MCP_COPY, PROJECT_SCOPE_HINT, SCOPE_LABEL } from "./toggles.js";
+import { parseReport, parseDoctor, parsePrune, parseLog, matchSkill, badge, actions, archiveClick, passesFilter, maintenanceView, consolidateOutcome } from "./usage.js";
 
 function location() {
   const space = spaces().find((s) => s.active), f = focused();
@@ -25,7 +27,7 @@ async function scan(cwd, on) {
   const records = parseRecords(base.stdout);
   const extra = pluginSpecs(records, cwd);
   const plugin = extra.length ? parseRecords((await exe(extra)).stdout) : [];
-  const inv = buildInventory(records, cwd, plugin);
+  const inv = annotate(buildInventory(records, cwd, plugin), records, cwd);
   // Offer a tool chip only when its executable is really there: a skills folder or a shell function wrapper
   // (the herdr-chat `codex` function) does not mean the tool is installed. "Shared" is not a program.
   try {
@@ -78,12 +80,11 @@ async function locateTasks() {
 const tryJson = (t) => { try { return JSON.parse(t); } catch { return null; } };
 const firstLine = (t) => String(t ?? "").trim().split("\n")[0];
 
-const SCOPES = [
-  { id: "all", title: "All" },
-  { id: "project", title: "Project" },
-  { id: "global", title: "Global" },
-  { id: "plugin", title: "Plugin" },
-];
+// Same lookup as herdr-tasks: PATH first, then the link the Claude installer makes.
+async function locateClaude() {
+  try { if ((await exec("claude", ["--version"])).code === 0) return "claude"; } catch {}
+  return `${home()}/.local/bin/claude`;
+}
 
 export default class Skills extends View {
   init(_props, cx) {
@@ -115,6 +116,10 @@ export default class Skills extends View {
     this.scroll = ScrollHandle.new();
     this.scrollMaint = false;
     this.rescan = false;
+    // Plugin Enable/Disable (local machine only): `tog` is the armed confirm (toggles.js), `togBusy` the id being toggled, `togMsg` the last result.
+    this.tog = null;
+    this.togBusy = null;
+    this.togMsg = null;
     // A click in the Inbox sets this key before this view may even exist: honour a request that is still fresh, ignore an old one.
     const req = shared("loadout.tab");
     this.tabSeq = req && typeof req.seq === "number" && Date.now() - req.seq > 15000 ? req.seq : null;
@@ -165,9 +170,10 @@ export default class Skills extends View {
     });
   }
 
-  flash(cx, text) {
+  flash(cx, text, bad = false) {
     const m = this.maint;
     m.msg = text;
+    m.msgBad = bad;
     if (text) cx.timer.after(8000, (cx) => { if (m.msg === text) { m.msg = null; cx.notify(); } });
   }
 
@@ -179,7 +185,7 @@ export default class Skills extends View {
     m.msg = null;
     cx.notify();
     cx.spawn(async (cx) => {
-      try { this.flash(cx, await fn()); } catch (e) { this.flash(cx, firstLine(String(e?.message ?? e))); } finally { m.busy = null; cx.notify(); }
+      try { const r = await fn(cx); if (r && typeof r === "object") this.flash(cx, r.text, r.bad); else this.flash(cx, r); } catch (e) { this.flash(cx, firstLine(String(e?.message ?? e))); } finally { m.busy = null; cx.notify(); }
       this.refreshMaint(cx);
       if (this.loading) this.rescan = true; else this.refresh(cx, true);
     });
@@ -233,10 +239,58 @@ export default class Skills extends View {
   }
 
   consolidate(cx) {
-    this.act(cx, "consolidation", async () => {
+    this.act(cx, "consolidation", async (cx) => {
       this.bin = this.bin ?? (await locateTasks());
+      const since = Date.now();
       const r = await exec(this.bin, ["run", "dg-skills.consolidate"], { timeout: 20000 });
-      return r.code === 0 ? "Consolidation proposal started. Follow it in Inbox > Tasks; nothing is changed." : `Could not start it: ${firstLine(r.stderr) || firstLine(r.stdout) || `exit ${r.code}`}`;
+      if (r.code !== 0) return `Could not start it: ${firstLine(r.stderr) || firstLine(r.stdout) || `exit ${r.code}`}`;
+      // Exit 0 only means the run was started; ask the history what became of it.
+      let out = consolidateOutcome([], since);
+      for (let i = 0; i < 4; i++) {
+        await cx.sleep(1500);
+        const h = await exec(this.bin, ["history", "--json", "--task", "dg-skills.consolidate", "--limit", "1"], { timeout: 10000 });
+        out = consolidateOutcome(tryJson(h.stdout) ?? [], since);
+        if (out.state === "failed" || out.state === "done") break;
+      }
+      return { text: out.message, bad: out.bad };
+    });
+  }
+
+  // Arm / change scope / confirm / cancel the plugin toggle. The armed state disarms itself after TOGGLE_DISARM_MS.
+  toggleEvent(ev, cx) {
+    const r = toggleClick(this.tog, ev, Date.now());
+    this.tog = r.state;
+    if (r.state) cx.timer.after(TOGGLE_DISARM_MS + 50, (cx) => { if (toggleExpired(this.tog)) { this.tog = null; cx.notify(); } });
+    if (r.run && this.local) this.runToggle(r.run, cx);
+    cx.notify();
+  }
+
+  // One toggle at a time (not act(): that one is maintenance-only). Only spawns the official CLI; the mod writes nothing.
+  runToggle({ id, enable, scope }, cx) {
+    if (this.togBusy || !this.context?.cwd) return;
+    const cwd = this.context.cwd;
+    this.togBusy = id;
+    this.togMsg = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      let msg;
+      try {
+        this.claudeBin = this.claudeBin ?? (await locateClaude());
+        const r = await exec(this.claudeBin, pluginToggleArgs(id, enable, scope), { cwd, timeout: 60000 });
+        const res = parseToggleResult(r.stdout, r.code, id, r.stderr);
+        msg = res.ok ? { ok: true, text: toggleSuccessText(id, enable, scope) } : { ok: false, text: res.message };
+      } catch (e) {
+        msg = { ok: false, text: `${id}: ${firstLine(String(e?.message ?? e))}` };
+      } finally {
+        this.togBusy = null;
+      }
+      this.togMsg = msg;
+      cx.timer.after(12000, (cx) => { if (this.togMsg === msg) { this.togMsg = null; cx.notify(); } });
+      cx.notify();
+      if (msg.ok) {
+        this.conn.at = 0; // forces the connector refresh in refresh() below
+        if (this.loading) this.rescan = true; else this.refresh(cx, true);
+      }
     });
   }
 
@@ -300,7 +354,7 @@ export default class Skills extends View {
     return rows.filter((r) => {
       if (this.stateFilter && r.kind === "skill" && this.maintOn && !passesFilter(this.entryOf(r), this.stateFilter)) return false;
       if (this.tool !== "all" && !r.tools.has(this.tool)) return false;
-      if (this.scope !== "all" && r.scope !== this.scope && !(this.scope === "project" && r.scope === "local")) return false;
+      if (!scopeMatches(r, this.scope)) return false;
       if (!this.filter) return true;
       return `${r.name} ${r.description ?? ""} ${r.target ?? ""} ${r.label ?? ""}`.toLowerCase().includes(this.filter);
     });
@@ -325,6 +379,10 @@ export default class Skills extends View {
     return div().px(6).h(16).flex().items_center().flex_none().rounded(4).bg(`${color}26`).text_color(color).text_size(10.5).child(text);
   }
 
+  disabledBadge(t) {
+    return div().px(6).h(16).flex().items_center().flex_none().rounded(4).bg(`${t.ansi1}26`).text_color(t.ansi1).text_size(10.5).child("disabled");
+  }
+
   stateColor(t, state) {
     return state === "active" ? t.ansi2 : state === "stale" ? (t.ansi3 ?? t.muted) : state === "archive" ? t.ansi1 : state === "pinned" ? (t.ansi4 ?? t.accent) : (t.ansi5 ?? t.accent);
   }
@@ -344,6 +402,8 @@ export default class Skills extends View {
       div().id(`${id}-${bid}`).h(22).px(8).flex().items_center().rounded(5).cursor_pointer().text_size(11.5).bg(t.raised).text_color(t.muted)
         .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(onClick).child(label);
     const skill = r.kind === "skill";
+    const off = Boolean(r.pluginOff || r.off);
+    const why = r.why || "plugin disabled";
     const entry = this.entryOf(r);
     const sb = entry ? badge(entry) : null;
     const act = entry ? actions(entry, this.confirming) : null;
@@ -361,8 +421,9 @@ export default class Skills extends View {
       .on_click((_e, cx) => (skill ? openSkill() : toggle(cx)))
       .child(
         h_flex().gap(6).items_center().min_w(0)
-          .child(div().truncate().font_medium().text_size(12.5).child(r.name))
+          .child(div().truncate().font_medium().text_size(12.5).when(off, (el) => el.text_color(t.dim)).child(r.name))
           .child(this.badge(t, r.scope, r.label))
+          .when(off, (el) => el.child(this.disabledBadge(t)))
           .when(Boolean(sb), (el) => el.child(this.stateBadge(t, sb)))
           .child(div().flex_1())
           .child(div().flex_none().text_size(10.5).text_color(t.dim).child(toolNames.join(" · ")))
@@ -374,6 +435,7 @@ export default class Skills extends View {
         div().when(!open, (e) => e.truncate()).text_size(11.5).text_color(t.dim)
           .child(r.kind === "skill" ? r.description || "No description" : `${r.transport} · ${r.target}`),
       )
+      .when(off, (el) => el.child(div().text_size(10.5).text_color(t.dim).child(why)))
       .when(Boolean(sb), (el) => el.child(div().text_size(10.5).text_color(t.dim).child(sb.tip)))
       .when(open, (el) =>
         el.child(
@@ -385,6 +447,9 @@ export default class Skills extends View {
             )
             .children(paths.map((p) => div().text_size(11).text_color(t.muted).child(p)))
             .children((r.links ?? []).map((l) => div().text_size(11).text_color(t.dim).child(`→ ${l}`)))
+            .when(r.kind === "mcp" && this.local && r.tools.has("claude"), (e) =>
+              e.child(div().text_size(11).text_color(t.dim).child(MCP_HINT))
+                .child(h_flex().gap(6).child(btn("mcp-copy", this.copied === `${id}-mcp` ? "Copied" : `Copy ${MCP_COPY}`, (_e, cx) => { cx.stop_propagation(); this.copy(MCP_COPY, `${id}-mcp`, cx); }))))
             .child(
               h_flex().gap(6).pt(2)
                 .child(btn("copy", this.copied === id ? "Copied" : "Copy path", (_e, cx) => { cx.stop_propagation(); this.copy(paths[0], id, cx); }))
@@ -417,8 +482,7 @@ export default class Skills extends View {
   }
 
   section(t, id, title, rows) {
-    const rank = (r) => (r.scope === "plugin" ? 2 : r.scope === "global" ? 1 : 0); // project/local, global, then plugin
-    const sorted = rows.map((r, i) => [r, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([r]) => r);
+    const sorted = sortRows(rows); // project/local, personal global, plugin, builtin last; A-Z inside each group
     const el = v_flex().w_full().gap(2);
     sorted.forEach((r, i) => el.child(this.row(t, r, i, id)));
     if (!sorted.length) el.child(div().px(8).py(4).text_size(12).text_color(t.dim).child("None found"));
@@ -454,7 +518,7 @@ export default class Skills extends View {
               .child(small(doc.text))))
           .when(Boolean(m.loading || m.busy), (h) => h.child(small("…"))),
       );
-    if (m.msg) el.child(div().text_size(11.5).text_color(t.muted).child(m.msg));
+    if (m.msg) el.child(div().text_size(11.5).text_color(m.msgBad ? t.ansi1 : t.muted).child(m.msg));
     if (m.error) el.child(div().text_size(11.5).text_color(t.dim).child(`Maintenance data unavailable: ${m.error}`));
     if (!open) return el;
     if (view.available) {
@@ -476,7 +540,7 @@ export default class Skills extends View {
           .child(btn("lo-consolidate", "Propose consolidation", (_e, cx) => { if (!busy) this.consolidate(cx); }))
           .child(btn("lo-maint-refresh", "Refresh", (_e, cx) => this.refreshMaint(cx))))
         .child(div().text_size(11).text_color(t.dim).child(
-          `The weekly check ${view.autoArchive ? `archives skills unused for ${m.report.archiveDays} days` : "only lists them"} (never pinned or scheduled ones). Consolidation runs a read-only agent and changes nothing.`))
+          `The weekly check ${view.autoArchive ? `archives skills unused for ${m.report.archiveDays} days` : "only lists them"} (never pinned or scheduled ones). Consolidation runs claude limited to Read/Grep/Glob and changes nothing.`))
         .child(label("RECENT ACTIVITY"));
       if (!view.log.length) el.child(div().text_size(11.5).text_color(t.dim).child("No activity yet."));
       view.log.forEach((l) => el.child(div().text_size(11).text_color(t.muted).child(l)));
@@ -505,6 +569,34 @@ export default class Skills extends View {
     return el;
   }
 
+  // Enable/Disable of one plugin: the first click arms (scope chips + Confirm), the next click runs `claude plugin ... --scope`.
+  toggleControls(t, p, id) {
+    const enable = p.enabled === false;
+    const pid = p.state.id;
+    const armed = this.tog && this.tog.id === pid && !toggleExpired(this.tog) ? this.tog : null;
+    const busy = Boolean(this.togBusy);
+    const stop = (fn) => (_e, cx) => { cx.stop_propagation(); fn(cx); };
+    const word = enable ? "enable" : "disable";
+    const v = p.state.values ?? {};
+    const mark = (x) => (x === true ? "on" : x === false ? "off" : "unset");
+    const el = v_flex().gap(4)
+      .child(div().text_size(11).text_color(t.dim).child(`settings: user ${mark(v.user)} · project ${mark(v.project)} · local ${mark(v.local)}`));
+    if (!armed) {
+      return el.child(h_flex().gap(6).items_center()
+        .child(this.chip(t, `${id}-toggle`, this.togBusy === pid ? "…" : `${enable ? "Enable" : "Disable"}…`, false,
+          stop((cx) => { if (!busy) this.toggleEvent({ type: "open", id: pid, enable, choices: p.choices, scope: p.defaultScope }, cx); }))));
+    }
+    const tint = enable ? t.ansi2 : t.ansi1;
+    return el
+      .child(h_flex().gap(4).flex_wrap().items_center()
+        .children(armed.choices.map((s) => this.chip(t, `${id}-sc-${s}`, SCOPE_LABEL[s] ?? s, armed.scope === s, stop((cx) => this.toggleEvent({ type: "scope", scope: s }, cx))))))
+      .child(h_flex().gap(6).items_center().flex_wrap()
+        .child(div().id(`${id}-confirm`).h(22).px(8).flex().items_center().rounded(5).cursor_pointer().text_size(11.5).bg(`${tint}26`).text_color(tint)
+          .hover((s) => s.bg(t.hover)).on_click(stop((cx) => { if (!busy) this.toggleEvent({ type: "confirm" }, cx); })).child(`Confirm ${word} at ${armed.scope}`))
+        .child(this.chip(t, `${id}-cancel`, "Cancel", false, stop((cx) => this.toggleEvent({ type: "cancel" }, cx))))
+        .when(armed.scope === "project", (x) => x.child(div().text_size(11).text_color(t.dim).child(PROJECT_SCOPE_HINT))));
+  }
+
   pluginRow(t, p, i) {
     const id = `plugin-${p.name}-${i}`;
     const open = this.expanded.has(id);
@@ -512,17 +604,21 @@ export default class Skills extends View {
     const btn = (bid, label, onClick) =>
       div().id(`${id}-${bid}`).h(22).px(8).flex().items_center().rounded(5).cursor_pointer().text_size(11.5).bg(t.raised).text_color(t.muted)
         .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(onClick).child(label);
+    const off = p.enabled === false;
+    const canToggle = this.local && Boolean(p.state?.id) && Boolean(p.choices?.length);
     const show = (tab, cx) => { cx.stop_propagation(); this.filter = p.name.toLowerCase(); this.input.set_value(p.name); this.scope = "plugin"; this.tab = tab; cx.notify(); };
     return v_flex().id(id).w_full().px(8).py(6).rounded(6).gap(3).cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { open ? this.expanded.delete(id) : this.expanded.add(id); cx.notify(); })
       .child(h_flex().gap(6).items_center().min_w(0)
-        .child(div().truncate().font_medium().text_size(12.5).child(p.name))
+        .child(div().truncate().font_medium().text_size(12.5).when(off, (el) => el.text_color(t.dim)).child(p.name))
         .child(this.badge(t, "plugin", p.version || ""))
+        .when(off, (el) => el.child(this.disabledBadge(t)))
         .child(div().flex_1())
         .child(div().flex_none().text_size(10.5).text_color(t.dim).child(`${p.skills} skills · ${p.mcps} MCPs`)))
-      .child(div().text_size(11.5).text_color(t.dim).child(`${p.marketplace} · ${p.scope}`))
+      .child(div().text_size(11.5).text_color(t.dim).child(`${p.marketplace} · ${p.scope}${off ? ` · disabled${p.state?.winner ? ` in ${p.state.winner} settings` : ""}` : ""}`))
       .when(open, (el) => el.child(v_flex().gap(4).pt(4)
         .child(div().text_size(11).text_color(t.muted).child(p.path))
+        .when(canToggle, (e) => e.child(this.toggleControls(t, p, id)))
         .child(h_flex().gap(6).pt(2)
           .child(btn("skills", "Show skills", (_e, cx) => show("skills", cx)))
           .child(btn("mcps", "Show MCPs", (_e, cx) => show("mcps", cx)))
@@ -535,12 +631,12 @@ export default class Skills extends View {
     const all = c.list.filter((x) => !q || `${x.name} ${x.url}`.toLowerCase().includes(q));
     const used = all.filter((x) => x.status !== "auth");
     const unused = all.filter((x) => x.status === "auth");
-    const dot = (st) => div().flex_none().w(8).h(8).rounded(4).bg(st === "connected" ? t.ansi2 : st === "auth" ? (t.ansi3 ?? t.muted) : t.ansi1);
+    const dot = (st) => div().flex_none().w(8).h(8).rounded(4).bg(st === "connected" ? t.ansi2 : st === "auth" ? (t.ansi3 ?? t.muted) : st === "disabled" ? t.dim : t.ansi1);
     const row = (x) => h_flex().gap(8).px(8).py(4).items_center().min_w(0)
       .child(dot(x.status))
-      .child(div().truncate().text_size(12.5).child(x.name))
+      .child(div().truncate().text_size(12.5).when(x.status === "disabled", (el) => el.text_color(t.dim)).child(x.name))
       .child(div().flex_1())
-      .child(div().flex_none().text_size(10.5).text_color(t.dim).child(x.status === "auth" ? "needs sign-in" : x.status === "failed" ? "failed" : "connected"));
+      .child(div().flex_none().text_size(10.5).text_color(t.dim).child(x.status === "auth" ? "needs sign-in" : x.status === "failed" ? "failed" : x.status === "disabled" ? "disabled" : "connected"));
     const el = v_flex().w_full().gap(2)
       .child(div().px(8).pt(14).pb(4).text_size(11).font_semibold().text_color(t.dim)
         .child(`CLAUDE.AI CONNECTORS (${all.length})${c.loading ? " · checking…" : ""}`));
@@ -591,6 +687,8 @@ export default class Skills extends View {
     }
     if (this.tab === "mcps") body.push(this.section(t, "mcps", "MCP servers", mcps), this.connectors(t));
     if (this.tab === "plugins") {
+      if (this.togBusy) body.push(div().px(8).py(4).text_size(11.5).text_color(t.dim).child(`Running claude plugin on ${this.togBusy}…`));
+      if (this.togMsg) body.push(div().px(8).py(4).text_size(11.5).text_color(this.togMsg.ok ? t.muted : t.ansi1).child(this.togMsg.text));
       body.push(v_flex().w_full().gap(2).children(plugins.map((p, i) => this.pluginRow(t, p, i)))
         .when(!plugins.length, (e) => e.child(div().px(8).py(4).text_size(12).text_color(t.dim).child("None found"))));
     }
@@ -606,7 +704,8 @@ export default class Skills extends View {
         v_flex().flex_none().px(10).py(8).gap(6).border_b(1).border_color(t.border)
           .child(div().h(26).px(8).flex().items_center().rounded(6).bg(t.chrome).border(1).border_color(t.border)
             .child(Input.new(this.input).w_full().h_full().text_size(12).text_color(t.foreground)))
-          .child(h_flex().gap(4).flex_wrap().children(SCOPES.map((s) => this.chip(t, `lo-scope-${s.id}`, s.title, this.scope === s.id, (_e, cx) => { this.scope = s.id; cx.notify(); }))))
+          // Scope chips come from scan.js (All / Project / Global / Plugin / "Builtin"), filtered by scopeMatches in visible().
+          .child(h_flex().gap(4).flex_wrap().children(SCOPE_CHIPS.map((s) => this.chip(t, `lo-scope-${s.id}`, s.title, this.scope === s.id, (_e, cx) => { this.scope = s.id; cx.notify(); }))))
           .when(this.inv.tools.length > 1, (el) =>
             el.child(h_flex().gap(4).flex_wrap().children([{ id: "all", title: "All tools" }, ...this.inv.tools].map((x) =>
               this.chip(t, `lo-tool-${x.id}`, x.title, this.tool === x.id, (_e, cx) => { this.tool = x.id; cx.notify(); })))),
