@@ -368,7 +368,7 @@ export default class Skills extends View {
 
   badge(t, scope, label) {
     const color = scope === "project" || scope === "local" ? t.ansi2 : scope === "plugin" ? (t.ansi5 ?? t.accent) : (t.ansi4 ?? t.accent);
-    const text = scope === "plugin" ? `plugin${label ? `: ${label}` : ""}` : scope === "local" ? "project (local)" : label === "builtin" ? "global · builtin" : scope;
+    const text = scope === "plugin" ? `plugin${label ? `: ${label}` : ""}` : scope === "local" ? "project (local)" : label === "builtin" ? "builtin" : scope;
     return div().px(6).h(16).flex().items_center().flex_none().rounded(4).bg(`${color}26`).text_color(color).text_size(10.5).child(text);
   }
 
