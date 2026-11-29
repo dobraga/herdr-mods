@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { rowRank, sortRows, scopeMatches, SCOPE_CHIPS, parseMcpList } from "../mods/dg-skills/scan.js";
+import { rowRank, sortRows, scopeMatches, SCOPE_CHIPS, parseMcpList, parseRecords, buildInventory, buildSpecs, SCAN_SCRIPT } from "../mods/dg-skills/scan.js";
 
 const row = (name, scope, label = "", extra = {}) => ({ name, scope, label, ...extra });
 
@@ -101,4 +101,77 @@ test("parseMcpList: disabled line without the glyph, and empty input", () => {
   assert.equal(parseMcpList("claude.ai X: https://x.test/mcp - Disabled for this project")[0].status, "disabled");
   assert.deepEqual(parseMcpList(""), []);
   assert.deepEqual(parseMcpList(undefined), []);
+});
+
+test("sortRows: inside each group pinned, then scheduled, then others, each A-Z; groups keep their order", () => {
+  const state = { Zp: "pinned", Ap2: "pinned", Ms: "scheduled", Pz: "pinned", Bs: "scheduled" };
+  const input = [
+    row("alpha", "global"), row("Zp", "global"), row("Ms", "global"), row("Ap2", "global"), row("Bs", "global"),
+    row("plug", "plugin", "p"), row("Pz", "plugin", "p"),
+    row("proj", "project"), row("Pz", "project"),
+    row("bi", "global", "builtin"), row("Zp", "global", "builtin"),
+  ];
+  // same name in two groups: key by scope too
+  const stateOf = (r) => (r.name === "Pz" ? (r.scope === "plugin" ? "pinned" : undefined) : state[r.name]);
+  const out = sortRows(input, stateOf).map((r) => `${r.scope}:${r.label}:${r.name}`);
+  assert.deepEqual(out, [
+    "project::proj", "project::Pz",
+    "global::Ap2", "global::Zp", "global::Bs", "global::Ms", "global::alpha",
+    "plugin:p:Pz", "plugin:p:plug",
+    "global:builtin:Zp", "global:builtin:bi",
+  ]);
+});
+
+test("sortRows: without a lookup, or rows without an entry, count as other", () => {
+  assert.deepEqual(sortRows([row("b", "global"), row("a", "global")]).map((r) => r.name), ["a", "b"]);
+  assert.deepEqual(sortRows([row("b", "global"), row("a", "global")], () => null).map((r) => r.name), ["a", "b"]);
+});
+
+const nul = (...f) => f.join("\0") + "\0";
+const skillRec = (tool, scope, dir, name) => nul("S", tool, scope, "", dir, "", `---\nname: ${name}\ndescription: d\n---`);
+const tRec = (tool, scope, path) => nul("T", tool, scope, path);
+const mcpRec = (tool, path, json) => nul("F", "mcp-json", tool, "global", "settings.json", path, JSON.stringify(json));
+const tmom = nul(
+  "T", "claude", "global", "/h/.claude/skills") + skillRec("claude", "global", "/h/.claude/skills/c1", "c1")
+  + tRec("agy", "global", "/h/.gemini/skills") + skillRec("agy", "global", "/h/.gemini/skills/g1", "g1")
+  + nul("T", "agy", "global", "/h/.gemini/antigravity-cli/builtin/skills") + nul("S", "agy", "global", "builtin", "/h/.gemini/antigravity-cli/builtin/skills/b1", "", "---\nname: b1\ndescription: d\n---")
+  + tRec("shared", "global", "/h/.agents/skills") + skillRec("shared", "global", "/h/.agents/skills/s1", "s1");
+const codexPart = tRec("codex", "global", "/h/.codex/skills") + skillRec("codex", "global", "/h/.codex/skills/browser-harness", "browser-harness")
+  + nul("T", "codex", "global", "/h/.codex/config.toml") + nul("F", "mcp-toml", "codex", "global", "config.toml", "/h/.codex/config.toml", "[mcp_servers.x]\ncommand = \"x\"");
+
+test("buildInventory: no codex T record => no codex rows, servers or chip; claude, agy, builtin and shared unaffected", () => {
+  const inv = buildInventory(parseRecords(tmom + skillRec("codex", "global", "/h/.codex/skills/browser-harness", "browser-harness")), "/p");
+  assert.deepEqual(inv.tools.map((t) => t.id), ["claude", "agy", "shared"]);
+  assert.deepEqual(inv.skills.map((s) => s.name).sort(), ["b1", "c1", "g1", "s1"]);
+  assert.equal(inv.skills.some((s) => s.tools.has("codex")), false);
+  assert.deepEqual(inv.mcps, []);
+  assert.equal(inv.skills.find((s) => s.name === "b1").label, "builtin");
+});
+
+test("buildInventory: project-scoped skills of an absent tool are not listed either", () => {
+  const rec = skillRec("codex", "project", "/p/.codex/skills/x", "x") + skillRec("gemini", "project", "/p/.gemini/skills/y", "y") + tRec("gemini", "project", "/p/.gemini/skills");
+  const inv = buildInventory(parseRecords(rec), "/p");
+  assert.deepEqual(inv.skills.map((s) => s.name), ["y"]);
+  assert.deepEqual(inv.tools.map((t) => t.id), ["gemini"]);
+});
+
+test("buildInventory: with the codex T record present, codex skills, MCP servers and chip appear", () => {
+  const inv = buildInventory(parseRecords(tmom + codexPart), "/p");
+  assert.deepEqual(inv.tools.map((t) => t.id), ["claude", "agy", "codex", "shared"]);
+  assert.ok(inv.skills.some((s) => s.name === "browser-harness" && s.tools.has("codex")));
+  assert.deepEqual(inv.mcps.map((m) => m.name), ["x"]);
+});
+
+test("buildInventory: plugin records from the second scan are gated the same way (claude only)", () => {
+  const plug = nul("T", "claude", "plugin", "/pl/skills") + nul("S", "claude", "plugin", "pl", "/pl/skills/k", "", "---\nname: k\ndescription: d\n---");
+  assert.deepEqual(buildInventory(parseRecords(tmom), "/p", parseRecords(plug)).skills.map((s) => s.name).includes("k"), true);
+  const noT = parseRecords(plug).filter((r) => r.t !== "T");
+  assert.deepEqual(buildInventory([], "/p", noT).skills, [], "no T record, no rows");
+});
+
+test("SCAN_SCRIPT: presence is command -v or ~/.local/bin, shared always allowed", () => {
+  assert.match(SCAN_SCRIPT, /command -v "\$1"/);
+  assert.match(SCAN_SCRIPT, /\$HOME\/\.local\/bin\/\$1/);
+  assert.match(SCAN_SCRIPT, /shared\) ;;/);
+  assert.ok(buildSpecs("/p").every((s) => ["claude", "agy", "codex", "gemini", "shared"].includes(s.tool)));
 });

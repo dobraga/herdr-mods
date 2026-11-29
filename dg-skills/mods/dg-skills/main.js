@@ -28,13 +28,6 @@ async function scan(cwd, on) {
   const extra = pluginSpecs(records, cwd);
   const plugin = extra.length ? parseRecords((await exe(extra)).stdout) : [];
   const inv = annotate(buildInventory(records, cwd, plugin), records, cwd);
-  // Offer a tool chip only when its executable is really there: a skills folder or a shell function wrapper
-  // (the herdr-chat `codex` function) does not mean the tool is installed. "Shared" is not a program.
-  try {
-    const r = await exec("sh", ["-c", 'for b in claude agy codex gemini; do command -v "$b" >/dev/null 2>&1 && echo "$b"; done; true'], { on });
-    const present = new Set(r.stdout.split("\n").map((x) => x.trim()).filter(Boolean));
-    inv.tools = inv.tools.filter((t) => t.id === "shared" || present.has(t.id));
-  } catch {}
   return inv;
 }
 
@@ -405,7 +398,8 @@ export default class Skills extends View {
     const off = Boolean(r.pluginOff || r.off);
     const why = r.why || "plugin disabled";
     const entry = this.entryOf(r);
-    const sb = entry ? badge(entry) : null;
+    const bd = entry ? badge(entry) : null;
+    const sb = bd && bd.state !== "active" ? bd : null; // "active" is the default: no badge, the uses line stays
     const act = entry ? actions(entry, this.confirming) : null;
     const busy = Boolean(this.maint.busy);
     const toggle = (cx) => { open ? this.expanded.delete(id) : this.expanded.add(id); cx.notify(); };
@@ -421,22 +415,25 @@ export default class Skills extends View {
       .on_click((_e, cx) => (skill ? openSkill() : toggle(cx)))
       .child(
         h_flex().gap(6).items_center().min_w(0)
-          .child(div().truncate().font_medium().text_size(12.5).when(off, (el) => el.text_color(t.dim)).child(r.name))
-          .child(this.badge(t, r.scope, r.label))
-          .when(off, (el) => el.child(this.disabledBadge(t)))
-          .when(Boolean(sb), (el) => el.child(this.stateBadge(t, sb)))
-          .child(div().flex_1())
-          .child(div().flex_none().text_size(10.5).text_color(t.dim).child(toolNames.join(" · ")))
-          .when(skill, (el) => el.child(div().id(`${id}-info`).flex_none().w(18).h(18).flex().items_center().justify_center().rounded(4).text_size(11).text_color(open ? t.foreground : t.dim)
-            .hover((s) => s.bg(t.raised).text_color(t.foreground))
-            .on_click((_e, cx) => { cx.stop_propagation(); toggle(cx); }).child("ⓘ"))),
+          .child(div().flex_1().min_w(0).truncate().font_medium().text_size(12.5).when(off, (el) => el.text_color(t.dim)).child(r.name))
+          .child(
+            // right-aligned cluster: tools text first, then the badges (scope, disabled, state) flush right, then info
+            h_flex().gap(6).items_center().flex_none()
+              .child(div().flex_none().text_size(10.5).text_color(t.dim).child(toolNames.join(" · ")))
+              .child(this.badge(t, r.scope, r.label))
+              .when(off, (el) => el.child(this.disabledBadge(t)))
+              .when(Boolean(sb), (el) => el.child(this.stateBadge(t, sb)))
+              .when(skill, (el) => el.child(div().id(`${id}-info`).flex_none().w(18).h(18).flex().items_center().justify_center().rounded(4).text_size(11).text_color(open ? t.foreground : t.dim)
+                .hover((s) => s.bg(t.raised).text_color(t.foreground))
+                .on_click((_e, cx) => { cx.stop_propagation(); toggle(cx); }).child("ⓘ"))),
+          ),
       )
       .child(
         div().when(!open, (e) => e.truncate()).text_size(11.5).text_color(t.dim)
           .child(r.kind === "skill" ? r.description || "No description" : `${r.transport} · ${r.target}`),
       )
       .when(off, (el) => el.child(div().text_size(10.5).text_color(t.dim).child(why)))
-      .when(Boolean(sb), (el) => el.child(div().text_size(10.5).text_color(t.dim).child(sb.tip)))
+      .when(Boolean(bd), (el) => el.child(div().text_size(10.5).text_color(t.dim).child(bd.tip)))
       .when(open, (el) =>
         el.child(
           v_flex().gap(4).pt(4)
@@ -482,7 +479,7 @@ export default class Skills extends View {
   }
 
   section(t, id, title, rows) {
-    const sorted = sortRows(rows); // project/local, personal global, plugin, builtin last; A-Z inside each group
+    const sorted = sortRows(rows, (r) => this.entryOf(r)?.state); // project/local, personal global, plugin, builtin last; inside: pinned, scheduled, rest, each A-Z
     const el = v_flex().w_full().gap(2);
     sorted.forEach((r, i) => el.child(this.row(t, r, i, id)));
     if (!sorted.length) el.child(div().px(8).py(4).text_size(12).text_color(t.dim).child("None found"));
