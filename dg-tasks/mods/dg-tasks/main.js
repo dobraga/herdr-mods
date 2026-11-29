@@ -10,6 +10,7 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import { exec, home, theme, spaces, panes, focused, run, notify, shared, setShared, watchFolder, knownAgents, appHome, readTextFile, writeTextFile } from "herdr";
 import { taskVisible } from "./scope.js";
+import { highlight } from "./highlight.js";
 import { assignIds, availableVars, insertionFor, validateSet } from "./sets.js";
 import { DETECT_SCRIPT, parseRecords, detect } from "./detect.js";
 import { parseStore, serializeStore, newId, slug, tasksFor, upsert, remove, scheduled, validTask, isPinnedScript, togglePinScript } from "./store.js";
@@ -284,6 +285,7 @@ export default class Tasks extends View {
     // Tasks saved for a space profile (key "@work") show in every folder of that profile.
     const prof = activeProfile();
     if (prof) for (const t of tasksFor(this.store, `@${prof}`)) own.push({ ...t, folder: `@${prof}` });
+    for (const t of tasksFor(this.store, "@*")) own.push({ ...t, folder: "@*" }); // global: every folder, every space
     const rows = own.map((t) => ({ ...t, source: "task", info: this.info(t.id) }));
     const scripts = this.scripts.map((s) => ({ ...s, id: `script:${s.source}:${s.name}`, kind: "script" }));
     return { rows, scripts, names: new Set(rows.map((r) => r.name)) };
@@ -383,7 +385,7 @@ export default class Tasks extends View {
       kind: ["prompt", "set"].includes(t.kind) ? t.kind : "command",
       steps: (t.steps ?? []).reduce((acc, st) => (acc.push(this.stepEditor(st, acc.map((x) => x.id))), acc), []), agent: t.agent || "claude", workspace: t.workspace === "root" ? "root" : "worktree",
       schedule: Boolean(t.schedule?.cron), original: task ? { ...task } : null,
-      effort: t.effort ?? "", profile: task?.folder?.startsWith("@") ? task.folder.slice(1) : null,
+      effort: t.effort ?? "", global: task?.folder === "@*", profile: task?.folder?.startsWith("@") && task.folder !== "@*" ? task.folder.slice(1) : null,
       name: field(t.name, "backup, nightly-tests, issue-triage"), cwd: field(t.cwd, "optional subfolder"),
       cron: field(t.schedule?.cron ?? "0 9 * * 1-5", "0 9 * * 1-5"), model: field(t.model, "agent default"),
       command: TextareaState.new({ placeholder: "A shell command, e.g. ./scripts/backup.sh --full", value: t.command ?? "" }),
@@ -539,7 +541,7 @@ export default class Tasks extends View {
     if (!name) { f.error = "Give the task a name."; cx.notify(); return; }
     if (!text) { f.error = f.kind === "prompt" ? "Write the prompt." : "Write the command."; cx.notify(); return; }
     if (f.schedule && f.result?.problem) { f.error = f.result.problem; cx.notify(); return; }
-    const folder = this.folder, target = f.profile ? `@${f.profile}` : folder;
+    const folder = this.folder, target = f.global ? "@*" : f.profile ? `@${f.profile}` : folder;
     if (!folder) { f.error = "No folder in the active space."; cx.notify(); return; }
     const steps = f.kind === "set" ? this.stepsOut(f) : null;
     if (steps) {
@@ -840,7 +842,7 @@ export default class Tasks extends View {
         .child(this.button("d-del", deleting ? "Confirm delete" : "Delete", t, (cx) => this.remove(r, deleting, cx), { danger: true })))
       .child(v_flex().gap(4)
         .child(kv("Kind", r.kind === "prompt" ? "Agent prompt" : r.kind === "set" ? "Set of steps" : "Shell command"))
-        .child(kv("Folder", r.folder.startsWith("@") ? `All ${profileName(r.folder.slice(1))} spaces` : tilde(r.folder)))
+        .child(kv("Folder", r.folder === "@*" ? "Global (all projects)" : r.folder.startsWith("@") ? `All ${profileName(r.folder.slice(1))} projects` : tilde(r.folder)))
         .when(r.kind === "command" && r.cwd, (el) => el.child(kv("Subfolder", r.cwd)))
         .child(kv("Schedule", r.schedule ? `${human(r.schedule.cron)}${r.paused ? " (paused)" : ""}` : "manual only"))
         .when(r.info?.next && scheduledNow, (el) => el.child(kv("Next", until(r.info.next))))
@@ -856,7 +858,7 @@ export default class Tasks extends View {
             return div().p(8).rounded(7).bg(t.raised).text_size(12).text_color(missing ? t.ansi1 : t.muted)
               .child(`${i + 1}. [${x.id}] ${label}${i && x.when && x.when !== "always" ? ` · ${x.when === "prev_ok" ? "if previous ok" : "if previous printed"}` : ""}${x.onFailure === "continue" ? " · continues on failure" : ""}${x.input ? "\n+ " + x.input : ""}`);
           }))
-        : div().p(8).rounded(7).bg(t.raised).text_size(12).text_color(t.muted).child(r.kind === "prompt" ? (r.prompt || "(no prompt)") : (r.command || "(no command)")))
+        : div().p(8).rounded(7).bg(t.raised).text_size(12).text_color(t.muted).child(r.kind === "prompt" ? (r.prompt || "(no prompt)") : r.command ? colored(r.command, t) : "(no command)"))
       .child(div().pt(4).text_size(11).font_semibold().text_color(t.dim).child("HISTORY"))
       .when(!history.length, (el) => el.child(div().text_size(12).text_color(t.dim).child("No runs yet.")))
       .when(this.isRunning(r.id), (el) => el.child(div().text_size(12).text_color(t.dim).child("Running…")))
@@ -946,6 +948,7 @@ export default class Tasks extends View {
         if (opts.length === 1) col.child(div().text_size(11).text_color(t.dim).child("Nothing to add yet: no saved tasks and no scripts found in this folder."));
       } else if (f.kind === "command") {
         col.child(label("COMMAND")).child(area(f.command));
+        if (f.command.value().trim()) col.child(label("PREVIEW")).child(div().p(8).rounded(7).bg(t.raised).text_size(12).child(colored(f.command.value(), t)));
       } else {
         const agents = (this.agentList ?? []).map((x) => [x.id, x.name]);
         if (!agents.length) col.child(div().text_size(12).text_color(this.agentsLoading ? t.dim : t.ansi1).child(this.agentsLoading ? "Loading agents…" : "No agent executable found on the PATH."));
@@ -972,7 +975,8 @@ export default class Tasks extends View {
     {
       const res = f.result;
       const prof = f.profile ?? activeProfile();
-      if (prof) col.child(label("SHOW IN")).child(this.pills("show", [["folder", "This folder"], ["profile", `All ${profileName(prof)} spaces`]], f.profile ? "profile" : "folder", t, (v, cx) => { f.profile = v === "profile" ? prof : null; cx.notify(); }));
+      const opts = [["folder", "This project"], ...(prof ? [["profile", `All ${profileName(prof)} projects`]] : []), ["global", "Global"]];
+      col.child(label("SHOW IN")).child(this.pills("show", opts, f.global ? "global" : f.profile ? "profile" : "folder", t, (v, cx) => { f.global = v === "global"; f.profile = v === "profile" ? prof : null; cx.notify(); }));
       col.child(label("WHEN"))
         .child(this.pills("when", [["manual", "Run manually"], ["cron", "On a schedule"]], f.schedule ? "cron" : "manual", t, (v, cx) => { f.schedule = v === "cron"; this.preview(cx); cx.notify(); }));
       if (f.schedule) {
@@ -999,4 +1003,11 @@ const profileName = (id) => (shared("space-folders")?.[""]?.profiles ?? []).find
 function stripRow(r) {
   const { source, info, folder, ...task } = r;
   return task;
+}
+
+// Read-only colored view of a shell command (the textarea itself cannot color runs of text).
+function colored(command, t) {
+  const color = { cmd: t.ansi6, flag: t.ansi4, string: t.ansi2, var: t.ansi5, op: t.ansi3, comment: t.dim, plain: t.foreground };
+  return v_flex().children(highlight(command).map((line) =>
+    h_flex().flex_wrap().min_h(16).children(line.map((tok) => div().text_color(color[tok.kind]).child(tok.text)))));
 }
