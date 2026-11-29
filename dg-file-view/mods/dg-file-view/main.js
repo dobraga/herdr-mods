@@ -2637,7 +2637,7 @@ export default class FileView extends View {
     if (wrapped.full) return this.unifiedRow(row, wrapped.left, t, pal);
     const height = Math.max(wrapped.left.length, wrapped.right.length, 1) * DIFF_LINE_H + 2;
     const half = (side, lines) => {
-      const box = h_flex().flex_1().min_w(0).h(height).flex_none().overflow_hidden();
+      const box = h_flex().flex_1().min_w(0).h(height).overflow_hidden();
       if (!side) return box.bg(t.raised);
       return box
         .py(1)
