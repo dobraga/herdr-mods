@@ -1,0 +1,77 @@
+# Skills
+
+![Skills in Herdr](preview.png)
+
+A side-panel inventory of the skills, MCP servers and plugins your AI coding tools have configured for the folder you are working in, plus a maintenance section for your global skills: which are used, which went stale, pin, archive, restore, a weekly check and an install health check.
+
+dg-skills scans the active folder and your home-directory configs for Claude, Antigravity, Codex and Gemini. Each row shows where it comes from (project, global or plugin), so you can see at a glance what an agent will have available here. Filter by text, scope and tool, and click a skill to open its `SKILL.md`.
+
+dg-skills never edits files itself. Maintenance actions run `skill_usage.py` (from your dotfiles, in `~/.claude/hooks/`), and the tasks it owns are synced through `herdr-tasks own`.
+
+## Quick start
+
+1. Install the mod (see below).
+2. Add it as a block in a panel stack of your layout (see "Place it").
+3. Open the panel: the Skills tab lists the skills of the focused folder, with a `project` or `global` badge.
+4. Optional, for maintenance: have `~/.claude/hooks/skill_usage.py` (the skill usage engine from the author's dotfiles) and `herdr-tasks` installed. Without the script the Maintenance section is simply not shown.
+
+## Install
+
+Ask your agent:
+
+> Read ~/.config/herdr-app/AGENTS.md, then add this mod: https://github.com/dobraga/herdr-mods/tree/main/dg-skills
+
+<details>
+<summary>Install by hand</summary>
+
+```sh
+git clone https://github.com/dobraga/herdr-mods
+cd herdr-mods
+./install.sh dg-skills
+```
+
+This links the mod into `~/.config/herdr-app/mods`; run `git pull` to update it.
+
+**Place it.** dg-skills has `"place": "none"`, so it does not show up by itself. It is a panel body: add it as a block in a layout stack, for example:
+
+```json
+{ "id": "loadout", "type": "block", "content": { "mod": "dg-skills" } }
+```
+
+The block id stays `loadout` even though the mod is called dg-skills, so panels remembered under that id keep working. In the author's layout this block sits in the `panel-body` stack next to Files, Changes, PRs, Tasks and Inbox, and the `dg-tabs` mod shows a panel button for it.
+
+</details>
+
+## Usage
+
+- Header: the active folder's name and a refresh chip (`↻`). It rescans on open, every 30 s, and when the focused pane, space or machine changes.
+- Filter box and chips: narrow by text (name, description, target), scope (`All / Project / Global / Plugin`) and tool. The tool row appears only when more than one tool is detected.
+- Tabs: `Skills`, `MCPs` (including claude.ai connectors) and `Plugins`, each with a count.
+- Click a skill to open its `SKILL.md` in a dg-file-view tab. The `ⓘ` icon shows paths, symlink targets, `Copy path` and `Open` (and, for global skills, Pin/Unpin and Archive, see Maintenance).
+- Click an MCP row to see env and header key names (values are hidden), config paths and `Copy path`. Secret-looking arguments are shown as `•••`.
+- Click a plugin row for its install path, `Show skills` / `Show MCPs` and `Copy path`.
+- Connectors show a status dot: connected, needs sign-in (collapsed under "Needs sign-in") or failed. Status is cached for 5 minutes.
+- No settings: nothing is stored by the mod. The one switch it has, auto-archive, lives in `skills/.maintenance.json` and is set through `skill_usage.py`.
+
+## Maintenance
+
+Shown only on the local machine (not on a remote `on` machine) and only when `~/.claude/hooks/skill_usage.py` exists. The data comes from `skill_usage.py report --json`, `doctor --json` and `<skills_dir>/.maintenance.log`; it refreshes on open, every 30 s, on the section's `Refresh` button and after each action, and never blocks the panel. If the data cannot be read, the section shows a neutral "Maintenance data unavailable" line.
+
+- **MAINTENANCE line** above the Skills list, collapsed by default: a count per state (`active`, `stale`, `archive`, `pinned`, `scheduled`; click one to filter the list to it, click again to clear), `last weekly check: 3d ago`, `auto-archive on|off`, and a doctor dot (green all ok, yellow warnings, red failing). Click `MAINTENANCE` to expand.
+- **Expanded**: the doctor rows with a fix hint for each warning or failure, an `Auto-archive: on|off` toggle (`skill_usage.py config auto_archive`), `Propose consolidation` (runs the `dg-skills.consolidate` task: a read-only agent writes a proposal you see in Inbox > Tasks; nothing is changed), and the last 10 activity lines of the log.
+- **Badges.** A global skill that lives in your skills folder (also through `~/.claude/skills` or `~/.gemini/skills`) gets a state badge plus `N uses · last used 3d ago`. `stale` is unused for 14 days, `archive` for 30 days, `pinned` is kept by `skills/.pinned`, `scheduled` is named by a task that has a schedule.
+- **Actions**, in the `ⓘ` details of such a skill: `Pin` / `Unpin`, and `Archive` (the second click confirms, it disarms after 5 s). Archive is disabled with "unpin first" for a pinned skill and "used by a scheduled task" for a scheduled one.
+- **ARCHIVED (n)** group at the end of the list: skills moved to `<skills_dir>/.trash`, newest first, each with `Restore` (the skill gets a fresh 30-day grace). The group follows the text filter and hides while a state filter is on.
+- The weekly check is the `dg-skills.weekly` task (Mondays 9:00, run by `herdr-tasks`, pausable in Tasks). It logs a check, and archives due skills only when auto-archive is on.
+- The Inbox can open this section: it sets `shared("loadout.tab") = {tab: "skills", section: "maintenance", seq}`, and dg-skills switches to the Skills tab, expands Maintenance and scrolls to it.
+
+## Requirements
+
+- Opening skills needs the `dg-file-view` mod (and ideally `dg-files`) from this repo: `./install.sh dg-file-view dg-files`.
+- Runs `sh`, `head`, `readlink` and `timeout` on each scan. The `claude`, `agy`, `codex` and `gemini` CLIs are optional; a tool chip appears only when its executable is on PATH.
+- Maintenance needs `~/.claude/hooks/skill_usage.py` (and the `skill_doctor.py` next to it) from your dotfiles, `python3`, and `herdr-tasks` (`./install.sh dg-tasks`) for the weekly check and the consolidation button.
+- Reads files outside its folder: skill folders and configs under `~/.claude`, `~/.claude.json`, `~/.gemini`, `~/.codex` and `~/.agents`, plus `.claude`, `.codex`, `.gemini`, `.agents` and `.mcp.json` in the active folder. Secret values are redacted in the UI.
+- Maintenance also runs `skill_usage.py` (`report`, `doctor`, and on a click `prune --apply`, `restore`, `pin`, `unpin`, `config`) and `herdr-tasks` (`own`, `run`), and reads `<skills_dir>/.maintenance.log`. It owns two tasks, `dg-skills.weekly` and `dg-skills.consolidate`, synced from `mods/dg-skills/tasks.json` by `install.sh` and on every start (your schedule and pause choices are kept); `./install.sh --uninstall dg-skills` removes them.
+- Network, indirectly: with the `claude` CLI present it runs `claude mcp list`, which contacts your configured MCP servers and claude.ai connectors (about 16 s, 45 s timeout).
+
+See [RECIPE.md](RECIPE.md) for how it is built.

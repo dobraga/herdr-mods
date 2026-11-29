@@ -1,9 +1,11 @@
-// Loadout: read-only inventory of the skills and MCP servers configured for the active space,
-// tagged project / global / plugin. It only lists and reads files (see scan.js); it never writes.
+// Skills: inventory of the skills, MCP servers and plugins configured for the active space, tagged project / global / plugin,
+// plus a Maintenance section for the global skills (state, pin, archive, restore, weekly check, doctor).
+// The mod itself never edits files: it lists and reads (see scan.js), and every change runs `skill_usage.py` or `herdr-tasks`.
 import { View, div } from "gpui-kit";
-import { v_flex, h_flex, Input, InputState } from "gpui-base";
-import { spaces, panes, focused, exec, theme, run, shared, setShared } from "herdr";
+import { v_flex, h_flex, Input, InputState, ScrollHandle } from "gpui-base";
+import { spaces, panes, focused, exec, theme, run, shared, setShared, home, appHome, readTextFile, checking } from "herdr";
 import { TOOLS, SCAN_SCRIPT, buildSpecs, flattenSpecs, parseRecords, pluginSpecs, buildInventory, parseMcpList } from "./scan.js";
+import { parseReport, parseDoctor, parsePrune, parseLog, matchSkill, badge, actions, archiveClick, passesFilter, maintenanceView } from "./usage.js";
 
 function location() {
   const space = spaces().find((s) => s.active), f = focused();
@@ -67,6 +69,15 @@ const TABS = [
 ];
 const CONN_TTL = 5 * 60 * 1000;
 
+// Same lookup as dg-tasks and dg-inbox: PATH first, then the link install.sh makes.
+async function locateTasks() {
+  try { if ((await exec("herdr-tasks", ["version"])).code === 0) return "herdr-tasks"; } catch {}
+  return `${home()}/.local/bin/herdr-tasks`;
+}
+
+const tryJson = (t) => { try { return JSON.parse(t); } catch { return null; } };
+const firstLine = (t) => String(t ?? "").trim().split("\n")[0];
+
 const SCOPES = [
   { id: "all", title: "All" },
   { id: "project", title: "Project" },
@@ -74,7 +85,7 @@ const SCOPES = [
   { id: "plugin", title: "Plugin" },
 ];
 
-export default class Loadout extends View {
+export default class Skills extends View {
   init(_props, cx) {
     this.inv = { tools: [], skills: [], mcps: [], plugins: [] };
     this.tab = "skills";
@@ -92,15 +103,158 @@ export default class Loadout extends View {
       this.filter = this.input.value().trim().toLowerCase();
       cx.notify();
     });
+    // Maintenance (global skills only, local machine only). `exists` stays null until the first check for the script.
+    this.py = `${home()}/.claude/hooks/skill_usage.py`;
+    this.maint = { exists: null, report: null, doctor: null, log: [], error: null, loading: false, again: false, busy: null, msg: null };
+    this.maintOpen = false;
+    this.stateFilter = "";
+    this.confirming = null;
+    this.archivedOpen = true;
+    this.local = true;
+    this.em = new WeakMap();
+    this.scroll = ScrollHandle.new();
+    this.scrollMaint = false;
+    this.rescan = false;
+    // A click in the Inbox sets this key before this view may even exist: honour a request that is still fresh, ignore an old one.
+    const req = shared("loadout.tab");
+    this.tabSeq = req && typeof req.seq === "number" && Date.now() - req.seq > 15000 ? req.seq : null;
     this.refresh(cx, true, true);
-    cx.timer.every(30000, (cx) => this.refresh(cx, true));
+    this.refreshMaint(cx);
+    if (!checking()) this.syncTasks();
+    cx.timer.every(30000, (cx) => { this.refresh(cx, true); this.refreshMaint(cx); });
   }
+
+  // Keep the tasks this mod owns up to date, so a `git pull` takes effect on the next start. Idempotent, fail-open.
+  async syncTasks() {
+    try {
+      const file = `${appHome()}/mods/dg-skills/tasks.json`;
+      if ((await exec("test", ["-f", file])).code !== 0) return;
+      this.bin = this.bin ?? (await locateTasks());
+      await exec(this.bin, ["own", "dg-skills", file], { timeout: 20000 });
+    } catch {}
+  }
+
+  // report + doctor + the log, read-only and never blocking. A request that arrives while one is running runs again after it.
+  refreshMaint(cx) {
+    const m = this.maint;
+    if (m.loading) { m.again = true; return; }
+    if (location().on) return;
+    m.loading = true;
+    cx.spawn(async (cx) => {
+      try {
+        m.exists = (await exec("test", ["-f", this.py]).catch(() => ({ code: 1 }))).code === 0;
+        if (!m.exists) { m.report = null; m.doctor = null; m.log = []; m.error = null; return; }
+        const [rep, doc] = await Promise.all([
+          exec(this.py, ["report", "--json"], { timeout: 20000 }),
+          exec(this.py, ["doctor", "--json"], { timeout: 20000 }).catch(() => null),
+        ]);
+        const report = parseReport(rep.stdout);
+        if (!report.ok) throw new Error(firstLine(rep.stderr) || firstLine(rep.stdout) || "report failed");
+        m.report = report;
+        m.doctor = parseDoctor(doc?.stdout ?? "");
+        m.log = parseLog((await readTextFile(`${report.skillsDir}/.maintenance.log`).catch(() => "")) ?? "");
+        m.error = null;
+        this.em = new WeakMap();
+      } catch (e) {
+        m.error = firstLine(String(e?.message ?? e));
+      } finally {
+        m.loading = false;
+        cx.notify();
+        if (m.again) { m.again = false; this.refreshMaint(cx); }
+      }
+    });
+  }
+
+  flash(cx, text) {
+    const m = this.maint;
+    m.msg = text;
+    if (text) cx.timer.after(8000, (cx) => { if (m.msg === text) { m.msg = null; cx.notify(); } });
+  }
+
+  // One maintenance action at a time. `fn` resolves with the message to show (or null); the data is refreshed afterwards.
+  act(cx, label, fn) {
+    const m = this.maint;
+    if (m.busy) return;
+    m.busy = label;
+    m.msg = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try { this.flash(cx, await fn()); } catch (e) { this.flash(cx, firstLine(String(e?.message ?? e))); } finally { m.busy = null; cx.notify(); }
+      this.refreshMaint(cx);
+      if (this.loading) this.rescan = true; else this.refresh(cx, true);
+    });
+  }
+
+  // skill_usage.py with --json: resolves { json, error }. Failures print {"error": ...} and exit 1.
+  async skillCmd(args) {
+    const r = await exec(this.py, [...args, "--json"], { timeout: 60000 });
+    const json = tryJson(r.stdout);
+    const error = json?.error ?? (r.code !== 0 ? firstLine(r.stderr) || firstLine(r.stdout) || `exit ${r.code}` : null);
+    return { json, error, stdout: r.stdout };
+  }
+
+  pinToggle(entry, cx) {
+    const verb = actions(entry).pin.run;
+    this.confirming = null;
+    this.act(cx, `${verb} ${entry.name}`, async () => {
+      const r = await this.skillCmd([verb, entry.name]);
+      return r.error ? `${entry.name}: ${r.error}` : `${verb === "pin" ? "Pinned" : "Unpinned"} ${entry.name}.`;
+    });
+  }
+
+  archive(entry, cx) {
+    const r = archiveClick(entry, this.confirming);
+    this.confirming = r.confirming;
+    if (r.confirming) cx.timer.after(5000, (cx) => { if (this.confirming === r.confirming) { this.confirming = null; cx.notify(); } });
+    if (r.run) {
+      this.act(cx, `archive ${r.run}`, async () => {
+        const res = await this.skillCmd(["prune", "--apply", r.run, "--reason", "dg-skills"]);
+        if (res.error) return `${r.run}: ${res.error}`;
+        const p = parsePrune(res.json);
+        if (p.moved.length) return `Archived ${r.run}. Restore it from ARCHIVED.`;
+        return p.skipped[0] ? `${p.skipped[0].name}: ${p.skipped[0].why}` : `${r.run}: nothing archived`;
+      });
+    }
+    cx.notify();
+  }
+
+  restore(row, cx) {
+    this.act(cx, `restore ${row.name}`, async () => {
+      const r = await this.skillCmd(["restore", row.restoreId]);
+      return r.error ? `${row.name}: ${r.error}` : `Restored ${row.name}.`;
+    });
+  }
+
+  setAutoArchive(on, cx) {
+    this.act(cx, "auto-archive", async () => {
+      const r = await this.skillCmd(["config", "auto_archive", on ? "on" : "off"]);
+      return r.error ? `auto-archive: ${r.error}` : `Auto-archive ${on ? "on" : "off"}.`;
+    });
+  }
+
+  consolidate(cx) {
+    this.act(cx, "consolidation", async () => {
+      this.bin = this.bin ?? (await locateTasks());
+      const r = await exec(this.bin, ["run", "dg-skills.consolidate"], { timeout: 20000 });
+      return r.code === 0 ? "Consolidation proposal started. Follow it in Inbox > Tasks; nothing is changed." : `Could not start it: ${firstLine(r.stderr) || firstLine(r.stdout) || `exit ${r.code}`}`;
+    });
+  }
+
+  // The report entry of a scanned skill row (null for non-global rows, remote machines, or when maintenance is unavailable).
+  entryOf(r) {
+    if (!this.local || r.kind !== "skill" || !this.maint.report?.ok) return null;
+    if (!this.em.has(r)) this.em.set(r, matchSkill(r, this.maint.report, home()));
+    return this.em.get(r);
+  }
+
+  get maintOn() { return this.local && this.maint.exists === true; }
 
   refresh(cx, force = false, manual = false) {
     const loc = location();
     const next = JSON.stringify(loc);
     if (!force && next === this.context?.key) return;
     if (this.loading) return;
+    this.em = new WeakMap();
     this.context = { key: next, ...loc };
     if (!loc.cwd) { this.error = "No folder in active space"; this.inv = { tools: [], skills: [], mcps: [], plugins: [] }; cx.notify(); return; }
     this.loading = true;
@@ -114,6 +268,7 @@ export default class Loadout extends View {
       } finally {
         this.loading = false;
         cx.notify();
+        if (this.rescan) { this.rescan = false; this.refresh(cx, true); }
       }
     });
   }
@@ -143,6 +298,7 @@ export default class Loadout extends View {
 
   visible(rows) {
     return rows.filter((r) => {
+      if (this.stateFilter && r.kind === "skill" && this.maintOn && !passesFilter(this.entryOf(r), this.stateFilter)) return false;
       if (this.tool !== "all" && !r.tools.has(this.tool)) return false;
       if (this.scope !== "all" && r.scope !== this.scope && !(this.scope === "project" && r.scope === "local")) return false;
       if (!this.filter) return true;
@@ -169,6 +325,15 @@ export default class Loadout extends View {
     return div().px(6).h(16).flex().items_center().flex_none().rounded(4).bg(`${color}26`).text_color(color).text_size(10.5).child(text);
   }
 
+  stateColor(t, state) {
+    return state === "active" ? t.ansi2 : state === "stale" ? (t.ansi3 ?? t.muted) : state === "archive" ? t.ansi1 : state === "pinned" ? (t.ansi4 ?? t.accent) : (t.ansi5 ?? t.accent);
+  }
+
+  stateBadge(t, b) {
+    const color = this.stateColor(t, b.state);
+    return div().px(6).h(16).flex().items_center().flex_none().rounded(4).bg(`${color}26`).text_color(color).text_size(10.5).child(b.text);
+  }
+
   row(t, r, i, section) {
     const id = `${section}-${r.scope}-${r.label}-${r.name}-${i}`;
     const open = this.expanded.has(id);
@@ -179,6 +344,10 @@ export default class Loadout extends View {
       div().id(`${id}-${bid}`).h(22).px(8).flex().items_center().rounded(5).cursor_pointer().text_size(11.5).bg(t.raised).text_color(t.muted)
         .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(onClick).child(label);
     const skill = r.kind === "skill";
+    const entry = this.entryOf(r);
+    const sb = entry ? badge(entry) : null;
+    const act = entry ? actions(entry, this.confirming) : null;
+    const busy = Boolean(this.maint.busy);
     const toggle = (cx) => { open ? this.expanded.delete(id) : this.expanded.add(id); cx.notify(); };
     const openSkill = () => {
       const p = `${paths[0]}/SKILL.md`;
@@ -194,6 +363,7 @@ export default class Loadout extends View {
         h_flex().gap(6).items_center().min_w(0)
           .child(div().truncate().font_medium().text_size(12.5).child(r.name))
           .child(this.badge(t, r.scope, r.label))
+          .when(Boolean(sb), (el) => el.child(this.stateBadge(t, sb)))
           .child(div().flex_1())
           .child(div().flex_none().text_size(10.5).text_color(t.dim).child(toolNames.join(" · ")))
           .when(skill, (el) => el.child(div().id(`${id}-info`).flex_none().w(18).h(18).flex().items_center().justify_center().rounded(4).text_size(11).text_color(open ? t.foreground : t.dim)
@@ -204,6 +374,7 @@ export default class Loadout extends View {
         div().when(!open, (e) => e.truncate()).text_size(11.5).text_color(t.dim)
           .child(r.kind === "skill" ? r.description || "No description" : `${r.transport} · ${r.target}`),
       )
+      .when(Boolean(sb), (el) => el.child(div().text_size(10.5).text_color(t.dim).child(sb.tip)))
       .when(open, (el) =>
         el.child(
           v_flex().gap(4).pt(4)
@@ -223,7 +394,24 @@ export default class Loadout extends View {
                   const slash = p.lastIndexOf("/");
                   openFileTab({ spaceId: loc.space, root: p.slice(0, slash) || "/", path: p.slice(slash + 1), on: loc.on, name: p.slice(slash + 1) });
                 })),
-            ),
+            )
+            .when(Boolean(act), (e) => {
+              const off = (bid, label) => div().id(`${id}-${bid}`).h(22).px(8).flex().items_center().rounded(5).text_size(11.5).bg(t.raised).text_color(t.dim)
+                .on_click((_e, cx) => cx.stop_propagation()).child(label);
+              const armed = act.archive.confirm;
+              return e.child(
+                h_flex().gap(6).items_center().flex_wrap()
+                  .child(btn("pin", act.pin.label, (_e, cx) => { cx.stop_propagation(); if (!busy) this.pinToggle(entry, cx); }))
+                  .child(act.archive.enabled
+                    ? div().id(`${id}-archive`).h(22).px(8).flex().items_center().rounded(5).cursor_pointer().text_size(11.5)
+                      .bg(armed ? `${t.ansi1}26` : t.raised).text_color(armed ? t.ansi1 : t.muted)
+                      .hover((s) => s.bg(t.hover).text_color(armed ? t.ansi1 : t.foreground))
+                      .on_click((_e, cx) => { cx.stop_propagation(); if (!busy) this.archive(entry, cx); }).child(act.archive.label)
+                    : off("archive", "Archive"))
+                  .when(Boolean(act.archive.reason), (x) => x.child(div().text_size(11).text_color(t.dim).child(act.archive.reason)))
+                  .when(armed, (x) => x.child(div().text_size(11).text_color(t.dim).child("moves it to ARCHIVED; click again to confirm"))),
+              );
+            }),
         ),
       );
   }
@@ -234,6 +422,86 @@ export default class Loadout extends View {
     const el = v_flex().w_full().gap(2);
     sorted.forEach((r, i) => el.child(this.row(t, r, i, id)));
     if (!sorted.length) el.child(div().px(8).py(4).text_size(12).text_color(t.dim).child("None found"));
+    return el;
+  }
+
+  // MAINTENANCE: one line when collapsed (state counts that filter the list, last weekly check, auto-archive, doctor dot);
+  // expanded adds the doctor rows, the auto-archive switch, "Propose consolidation" and the last log lines.
+  maintenance(t, view) {
+    const m = this.maint;
+    const open = this.maintOpen;
+    const doc = view.doctor;
+    const dotColor = doc.dot === "pass" ? t.ansi2 : doc.dot === "warn" ? (t.ansi3 ?? t.muted) : doc.dot === "fail" ? t.ansi1 : t.dim;
+    const small = (text) => div().flex_none().text_size(11).text_color(t.dim).child(text);
+    const btn = (id, label, onClick, on = false) =>
+      div().id(id).h(22).px(8).flex().items_center().rounded(5).cursor_pointer().text_size(11.5).bg(on ? t.selected : t.raised).text_color(on ? t.foreground : t.muted)
+        .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(onClick).child(label);
+    const label = (text) => div().pt(6).text_size(10.5).font_semibold().text_color(t.dim).child(text);
+    const el = v_flex().id("lo-maint").w_full().gap(4).p(8).mb(8).rounded(6).bg(t.chrome).border(1).border_color(t.border)
+      .child(
+        h_flex().gap(8).items_center().flex_wrap()
+          .child(div().id("lo-maint-toggle").flex_none().h(20).flex().items_center().gap(4).cursor_pointer().text_size(11).font_semibold().text_color(t.muted)
+            .hover((s) => s.text_color(t.foreground))
+            .on_click((_e, cx) => { this.maintOpen = !this.maintOpen; cx.notify(); })
+            .child(div().w(10).child(open ? "▾" : "▸")).child("MAINTENANCE"))
+          .when(view.available, (h) => h
+            .children(view.counts.filter((c) => c.count > 0).map((c) =>
+              this.chip(t, `lo-state-${c.key}`, `${c.count} ${c.label}`, this.stateFilter === c.key, (_e, cx) => { this.stateFilter = this.stateFilter === c.key ? "" : c.key; cx.notify(); })))
+            .child(small(view.lastCheckText))
+            .child(small(view.autoArchiveText))
+            .child(h_flex().gap(4).items_center().flex_none()
+              .child(div().w(8).h(8).rounded(4).bg(dotColor))
+              .child(small(doc.text))))
+          .when(Boolean(m.loading || m.busy), (h) => h.child(small("…"))),
+      );
+    if (m.msg) el.child(div().text_size(11.5).text_color(t.muted).child(m.msg));
+    if (m.error) el.child(div().text_size(11.5).text_color(t.dim).child(`Maintenance data unavailable: ${m.error}`));
+    if (!open) return el;
+    if (view.available) {
+      const busy = Boolean(m.busy);
+      el.child(label("DOCTOR"));
+      if (!doc.rows.length) el.child(div().text_size(11.5).text_color(t.dim).child("No doctor data."));
+      doc.rows.forEach((r) => {
+        const c = r.status === "pass" ? t.ansi2 : r.status === "warn" ? (t.ansi3 ?? t.muted) : t.ansi1;
+        el.child(v_flex().gap(1)
+          .child(h_flex().gap(6).items_center()
+            .child(div().flex_none().w(8).h(8).rounded(4).bg(c))
+            .child(div().flex_none().text_size(11.5).font_medium().child(r.id))
+            .child(div().min_w(0).text_size(11.5).text_color(t.dim).child(r.detail)))
+          .when(Boolean(r.fix), (x) => x.child(div().pl(14).text_size(11).text_color(t.muted).child(`fix: ${r.fix}`))));
+      });
+      el.child(label("ACTIONS"))
+        .child(h_flex().gap(6).items_center().flex_wrap()
+          .child(btn("lo-auto", `Auto-archive: ${view.autoArchive ? "on" : "off"}`, (_e, cx) => { if (!busy) this.setAutoArchive(!view.autoArchive, cx); }, view.autoArchive))
+          .child(btn("lo-consolidate", "Propose consolidation", (_e, cx) => { if (!busy) this.consolidate(cx); }))
+          .child(btn("lo-maint-refresh", "Refresh", (_e, cx) => this.refreshMaint(cx))))
+        .child(div().text_size(11).text_color(t.dim).child(
+          `The weekly check ${view.autoArchive ? `archives skills unused for ${m.report.archiveDays} days` : "only lists them"} (never pinned or scheduled ones). Consolidation runs a read-only agent and changes nothing.`))
+        .child(label("RECENT ACTIVITY"));
+      if (!view.log.length) el.child(div().text_size(11.5).text_color(t.dim).child("No activity yet."));
+      view.log.forEach((l) => el.child(div().text_size(11).text_color(t.muted).child(l)));
+    }
+    return el;
+  }
+
+  // ARCHIVED (n): skills moved to <skills_dir>/.trash, newest first, each with Restore.
+  archived(t, view) {
+    const q = this.filter;
+    const rows = view.archived.rows.filter((r) => !q || r.name.toLowerCase().includes(q));
+    if (!rows.length) return null;
+    const busy = Boolean(this.maint.busy);
+    const el = v_flex().w_full().gap(2)
+      .child(h_flex().id("lo-archived-toggle").h(24).mt(8).px(8).gap(6).items_center().rounded(6).cursor_pointer().text_size(11).font_semibold().text_color(t.dim)
+        .hover((s) => s.bg(t.hover)).on_click((_e, cx) => { this.archivedOpen = !this.archivedOpen; cx.notify(); })
+        .child(div().w(10).child(this.archivedOpen ? "▾" : "▸")).child(q ? `ARCHIVED (${rows.length} of ${view.archived.rows.length})` : view.archived.title));
+    if (this.archivedOpen) {
+      rows.forEach((r, i) => el.child(h_flex().id(`lo-arch-${i}`).w_full().px(8).py(4).gap(6).items_center().min_w(0)
+        .child(div().truncate().text_size(12.5).text_color(t.muted).child(r.name))
+        .child(div().flex_1())
+        .child(div().flex_none().text_size(10.5).text_color(t.dim).child(`archived ${r.age}`))
+        .child(div().id(`lo-arch-${i}-restore`).h(22).px(8).flex().items_center().flex_none().rounded(5).cursor_pointer().text_size(11.5).bg(t.raised).text_color(t.muted)
+          .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => { if (!busy) this.restore(r, cx); }).child("Restore"))));
+    }
     return el;
   }
 
@@ -291,17 +559,46 @@ export default class Loadout extends View {
   render(cx) {
     const t = theme();
     if (key() !== this.context?.key) this.refresh(cx);
+    this.local = !location().on;
+    // The Inbox asks for Skills > Maintenance through shared("loadout.tab") = { tab, section, seq }; a new seq is a new request.
+    const req = shared("loadout.tab");
+    if (req && typeof req === "object" && req.seq !== this.tabSeq) {
+      this.tabSeq = req.seq;
+      if (req.tab === "skills") {
+        this.tab = "skills";
+        if (req.section === "maintenance" && this.local) { this.maintOpen = true; this.scrollMaint = true; this.refreshMaint(cx); }
+      }
+    }
+    if (!this.local) this.stateFilter = "";
+    const mview = this.maintOn ? maintenanceView({ report: this.maint.report, doctor: this.maint.doctor, log: this.maint.log }) : null;
     const skills = this.visible(this.inv.skills);
     const mcps = this.visible(this.inv.mcps);
     const q = this.filter;
     const plugins = (this.inv.plugins ?? []).filter((p) => !q || `${p.name} ${p.marketplace}`.toLowerCase().includes(q));
     const counts = { skills: skills.length, mcps: mcps.length + this.conn.list.length, plugins: plugins.length };
     const folder = this.context?.cwd?.split(/[\\/]/).pop() ?? "";
+    const body = [];
+    if (this.error) body.push(div().p(8).text_size(12).text_color(t.ansi1).child(this.error));
+    if (!this.error && this.loading && !this.inv.skills.length && !this.inv.mcps.length) body.push(div().p(8).text_size(12).text_color(t.dim).child("Scanning…"));
+    if (this.tab === "skills") {
+      if (mview) {
+        if (this.scrollMaint) { this.scrollMaint = false; this.scroll.scroll_to_item(body.length); }
+        body.push(this.maintenance(t, mview));
+      }
+      body.push(this.section(t, "skills", "Skills", skills));
+      const arch = mview && !this.stateFilter ? this.archived(t, mview) : null;
+      if (arch) body.push(arch);
+    }
+    if (this.tab === "mcps") body.push(this.section(t, "mcps", "MCP servers", mcps), this.connectors(t));
+    if (this.tab === "plugins") {
+      body.push(v_flex().w_full().gap(2).children(plugins.map((p, i) => this.pluginRow(t, p, i)))
+        .when(!plugins.length, (e) => e.child(div().px(8).py(4).text_size(12).text_color(t.dim).child("None found"))));
+    }
     return v_flex().id("loadout").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background)
       .border_1().border_color(t.border).text_color(t.foreground).text_size(13)
       .child(
         h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
-          .child(div().font_semibold().child("Loadout"))
+          .child(div().font_semibold().child("Skills"))
           .child(div().flex_1().min_w(0).truncate().text_right().text_size(12).text_color(t.dim).child(folder))
           .child(this.chip(t, "lo-refresh", this.loading || this.conn.loading ? "…" : "↻", false, (_e, cx) => this.refresh(cx, true, true))),
       )
@@ -324,13 +621,7 @@ export default class Loadout extends View {
             .child(`${x.title} ${counts[x.id]}`))),
       )
       .child(
-        v_flex().id("loadout-body").flex_1().min_h(0).overflow_y_scrollbar().p(6)
-          .when(Boolean(this.error), (el) => el.child(div().p(8).text_size(12).text_color(t.ansi1).child(this.error)))
-          .when(!this.error && this.loading && !this.inv.skills.length && !this.inv.mcps.length, (el) => el.child(div().p(8).text_size(12).text_color(t.dim).child("Scanning…")))
-          .when(this.tab === "skills", (el) => el.child(this.section(t, "skills", "Skills", skills)))
-          .when(this.tab === "mcps", (el) => el.child(this.section(t, "mcps", "MCP servers", mcps)).child(this.connectors(t)))
-          .when(this.tab === "plugins", (el) => el.child(v_flex().w_full().gap(2).children(plugins.map((p, i) => this.pluginRow(t, p, i)))
-            .when(!plugins.length, (e) => e.child(div().px(8).py(4).text_size(12).text_color(t.dim).child("None found"))))),
+        v_flex().id("loadout-body").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).p(6).children(body),
       );
   }
 }

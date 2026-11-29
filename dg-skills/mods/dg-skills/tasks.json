@@ -1,0 +1,22 @@
+{
+  "folder": "@*",
+  "tasks": [
+    {
+      "id": "dg-skills.weekly",
+      "name": "Skills weekly check",
+      "kind": "command",
+      "command": "~/.claude/hooks/skill_usage.py prune --auto",
+      "schedule": { "cron": "0 9 * * 1" },
+      "catchUpMinutes": 1440
+    },
+    {
+      "id": "dg-skills.consolidate",
+      "name": "Skills: propose consolidation",
+      "kind": "prompt",
+      "prompt": "Follow /skill-evolve § Consolidate: propose merges of near-duplicate skills from `skill_usage.py report --json` and their SKILL.md; edit nothing.",
+      "agent": "claude",
+      "permission": "read-only",
+      "workspace": "root"
+    }
+  ]
+}

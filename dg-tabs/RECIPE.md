@@ -46,9 +46,9 @@ Files (this folder, `mods/dg-tabs/`):
 - `icon-for.js`: `iconFor(name, isDir, open)` and `iconPath(key)` returning a path under `mods/dg-tabs/icons/`. `icon-map.js` is a generated 84 KB table (extension/file-name to icon key, from material-icon-theme, MIT). The `icons/*.svg` set it points to is NOT in this folder; see Watch out.
 - `win-min.svg`, `win-max.svg`, `win-restore.svg`, `win-close.svg`: Windows caption icons.
 
-Shipped mods and assets used: `menu` (tab context popup), `pane` (`mods/pane/close.svg`), `files` (`mods/files/file.svg`), `changes` (`mods/changes/changes.svg`), `workspace-chrome` (`mods/workspace-chrome/spinner.svg`), plus the panel icons `mods/dg-prs/pull-request.svg`, `mods/dg-loadout/loadout.svg`, `mods/dg-tasks/tasks.svg`, `mods/dg-inbox/inbox.svg`.
+Shipped mods and assets used: `menu` (tab context popup), `pane` (`mods/pane/close.svg`), `files` (`mods/files/file.svg`), `changes` (`mods/changes/changes.svg`), `workspace-chrome` (`mods/workspace-chrome/spinner.svg`), plus the panel icons `mods/dg-prs/pull-request.svg`, `mods/dg-skills/loadout.svg`, `mods/dg-tasks/tasks.svg`, `mods/dg-inbox/inbox.svg`.
 
-Sibling mods in this repo it talks to (all optional; each degrades to nothing when absent): `dg-new-menu` (the "+" popup), `dg-files` (context popup, settings), `dg-file-view` (owns `file-view.slots`), `dg-spaces` (`tabGroups`, `profile`), `dg-inbox`, `dg-prs`, `dg-loadout`, `dg-tasks` (panel buttons).
+Sibling mods in this repo it talks to (all optional; each degrades to nothing when absent): `dg-new-menu` (the "+" popup), `dg-files` (context popup, settings), `dg-file-view` (owns `file-view.slots`), `dg-spaces` (`tabGroups`, `profile`), `dg-inbox`, `dg-prs`, `dg-skills`, `dg-tasks` (panel buttons).
 
 Herdr functions imported: `spaces, agents, panes, run, openOverlay, theme, window, shared, setShared, layout, settings, nextCommand, checking, exec, hc, notify`; plus Node `crypto.randomBytes`.
 - `run` commands: `space.select`, `tab.select`, `tab.close`, `tab.rename`, `tab.move`, `space.move`, `layout.select`, `layout.show`, `layout.hide`, `window.minimize`, `window.maximize`, `window.close`.
@@ -58,7 +58,7 @@ Herdr functions imported: `spaces, agents, panes, run, openOverlay, theme, windo
 `shared()` keys written: `file-view.slots` only (after a tab merge, repoints slots from the moved tab to the target and sets `preview:false`; on double-click it pins a preview).
 `localStorage`: `panels`.
 
-Panel buttons Prs, Loadout, Tasks and Inbox are always added to the enabled list on top of `workspace.panels`. Layout dependencies: nodes with ids `sidebar` (size), `panel` (hide/show) and `panel-body` (a stack whose children are named `files`, `changes`, `prs`, `dg-loadout`, `dg-tasks`, `dg-inbox`).
+Panel buttons Prs, Loadout, Tasks and Inbox are always added to the enabled list on top of `workspace.panels`. Layout dependencies: nodes with ids `sidebar` (size), `panel` (hide/show) and `panel-body` (a stack whose children are named `files`, `changes`, `prs`, `dg-skills`, `dg-tasks`, `dg-inbox`).
 
 Differences from upstream tabs:
 - Tabs are listed across the Spaces group: reads `space-folders.tabGroups`, so the bar may show tabs of several spaces; selecting one selects its space first.

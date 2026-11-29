@@ -8,7 +8,7 @@ One ranked list of everything that needs you, in a right-hand panel: agents that
 
 A vertical panel, full width of its host, on the theme background, 12.5px text.
 
-- **Header row** (14px side padding): filter chips `All`, `Asks`, `Agents`, `PRs`, `Tasks`, each 24px high, pill-shaped (radius 12), 11.5px, with a dim count after the label. The active chip has the theme `selected` fill and `input` border. A chip whose source is turned off in settings is not drawn. Right side: a dim `Show seen` / `Hide seen` link and, when anything is unseen, `Mark all seen`.
+- **Header row** (14px side padding): filter chips `All`, `Asks`, `Agents`, `PRs`, `Tasks`, `Skills`, each 24px high, pill-shaped (radius 12), 11.5px, with a dim count after the label. The active chip has the theme `selected` fill and `input` border. A chip whose source is turned off in settings is not drawn. Right side: a dim `Show seen` / `Hide seen` link and, when anything is unseen, `Mark all seen`.
 - **Hints**: `N more in other profiles` (dim, 11px) when a space profile hides rows; a red error line; a dim classifier note.
 - **List** (scrolls, with a vertical scrollbar), grouped under headings `NEEDS YOU NOW`, `REVIEW`, `NEW FOR YOU`, each with a count. Empty list: `Nothing needs you.`
 - **Plain row**: a 64px-wide kind badge (10px semibold, centered, `raised` background; text color by tone: error red, done green, blocked muted-amber-by-theme, accent), then a bold truncated title, the age at the right (`now`, `5m`, `2h`, `3d`), an optional one-line muted body, and small buttons `Seen` (if unseen) and `Dismiss`. Seen rows are drawn at 60% opacity.
@@ -62,15 +62,21 @@ Programs run:
 
 Files outside the mod folder, under `~/.config/herdr-app/data/inbox/` (appHome): `settings.json` (read; written by the settings mod), `state.json` (read once, then written, debounced 300ms; `{version:1, seen, dismissed, answered, classified}`, pruned to `retentionDays` default 14, answered capped at 100), `decisions/<space-slug>.md` (appended decision log, one line per answer), `tmp-<hash>.txt` (classifier prompt, deleted after).
 
-Settings defaults: `classifier {agent:"claude", model:"", effort:""}`, `profiles {}` (per-profile classifier), `asks {enabled:true, plainText:false, decisionsLog:true}`, `sources {agents,asks,prs,tasks: true}`, `notify "asks"`, `autoSeen true`, `autoSeenSeconds 5`, `retentionDays 14`.
+Settings defaults: `classifier {agent:"claude", model:"", effort:""}`, `profiles {}` (per-profile classifier), `asks {enabled:true, plainText:false, decisionsLog:true}`, `sources {agents,asks,prs,tasks,skills: true}`, `notify "asks"`, `autoSeen true`, `autoSeenSeconds 5`, `retentionDays 14`.
 
 Binary lookup: `herdr-tasks` on PATH if `herdr-tasks version` exits 0, else `~/.local/bin/herdr-tasks`.
 
+Skills source (items.js `skillItems`, loaded by `loadSkills` every 30 s and once at start): all rows in REVIEW, kinds `SKILL-EVOLVE` and `SKILLS`, group `skills`.
+- Marker `~/.local/state/skill-learning/nudges/<tool>-<session>.json` `{v:1,tool,session,cwd,calls,corrections,why,at}` -> `SKILL-EVOLVE`, title `<cwd basename> · <tool>`, body "N tool calls, M corrections since the last review: run /skill-evolve", key `skill-<tool>:<session>:<at>`. Malformed or missing files are skipped.
+- `<~/.claude/skills resolved with readlink -f>/.maintenance.log` (JSONL `{at,event,...}`): `check` with non-empty `archive_due` -> "N skills ready to archive: a, b"; `archive` with `auto:true` and moved skills -> "Auto-archived a, b. Restore: Skills > Archived, or `skill_usage.py restore <id>`"; `check` with `doctor_fail > 0` -> "Skill doctor: N failing". Keys `skills-due|auto|doctor-<at>`.
+- Rows older than `retentionDays` are left out. A click sets shared `loadout.tab` = `{tab:"skills", section:"maintenance", seq}`, runs `layout.select {stack:"panel-body", child:"loadout"}` and `layout.show {id:"panel"}`.
+- Toast per new row (`notify` not `off`), none on the first read (`newSkillItems`).
+
 ## Watch out
 
-- **Runs programs**: `hc` (reads agent terminals, types keys and text into them), `herdr-tasks`, `mkdir`, `rm`. Answering a card literally presses keys in the agent's terminal.
+- **Runs programs**: `hc` (reads agent terminals, types keys and text into them), `herdr-tasks`, `mkdir`, `rm`, `readlink -f` and `ls` (skills source). Answering a card literally presses keys in the agent's terminal.
 - **Network / model**: no direct network access. Plain-text detection (off by default, `asks.plainText`) calls a model through `herdr-tasks ask`; capped at 6 calls per minute, each message classified once (hash cached in `state.json`), only when the last message looks like a question.
-- **Reads/writes outside its folder**: `~/.config/herdr-app/data/inbox/*` only (and the terminal contents of every supported agent).
+- **Reads/writes outside its folder**: `~/.config/herdr-app/data/inbox/*` only (and the terminal contents of every supported agent). The skills source reads, never writes, `~/.local/state/skill-learning/nudges/*.json` and the skills folder's `.maintenance.log`.
 - **Depends on sibling mods** (it shows nothing for a source whose producer is absent; asks and agents still work):
   - `dg-status-bar` produces `forge.notifs` and `forge.focusPrKey`.
   - `dg-prs` consumes `forge.focusPrKey` and must be the `prs` child of the panel stack.

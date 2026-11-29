@@ -2,7 +2,8 @@
 // Only command, script and set tasks are ours; prompt tasks belong to herdr-automations.
 
 import { homedir } from "node:os";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 
 export interface Step {
   id: string;
@@ -73,5 +74,70 @@ export function setPaused(file: string, id: string, paused: boolean): boolean {
   const tmp = `${file}.tmp`;
   writeFileSync(tmp, JSON.stringify(j, null, 2) + "\n");
   renameSync(tmp, file);
+  return true;
+}
+
+export interface OwnSpec { folder: string; tasks: any[] }
+
+/** Fields a mod owns and overwrites on every sync; everything else (schedule, paused, catchUpMinutes, ...) is the user's once the task exists. */
+export const MANAGED_FIELDS = ["name", "kind", "command", "prompt", "agent", "permission", "workspace"] as const;
+
+/**
+ * Pure: the store after a mod syncs the tasks it owns (ids starting `<owner>.`). Upserts spec.tasks under folders[spec.folder],
+ * removes owned ids that are no longer in the spec (in any folder), leaves foreign ids alone. Input is not mutated.
+ * `changed` is false when the result is identical to the input.
+ */
+export function syncOwned(store: any, owner: string, spec: OwnSpec): { store: any; changed: boolean } {
+  const prefix = `${owner}.`;
+  if (!owner || owner.includes("/")) throw new Error(`bad owner "${owner}"`);
+  if (typeof spec?.folder !== "string" || !spec.folder || !Array.isArray(spec.tasks)) throw new Error('spec must be {"folder": "...", "tasks": [...]}');
+  const ids = new Set<string>();
+  for (const t of spec.tasks) {
+    if (!t || typeof t.id !== "string" || !t.id.startsWith(prefix)) throw new Error(`task id "${t?.id}" must start with "${prefix}"`);
+    if (ids.has(t.id)) throw new Error(`duplicate task id "${t.id}"`);
+    ids.add(t.id);
+  }
+  const before = JSON.stringify(store);
+  const next = JSON.parse(before ?? "{}");
+  next.folders ??= {};
+  const owned = (t: any) => typeof t?.id === "string" && t.id.startsWith(prefix);
+  const existing = new Map<string, any>();
+  for (const [folder, list] of Object.entries<any>(next.folders)) {
+    if (!Array.isArray(list)) continue;
+    for (const t of list) if (owned(t) && folder === spec.folder) existing.set(t.id, t);
+    // owned ids not in the spec, or sitting in another folder, go
+    next.folders[folder] = list.filter((t) => !owned(t) || (folder === spec.folder && ids.has(t.id)));
+  }
+  const list: any[] = (next.folders[spec.folder] ??= []);
+  for (const t of spec.tasks) {
+    const cur = existing.get(t.id);
+    if (cur) {
+      for (const k of MANAGED_FIELDS) { if (k in t) cur[k] = t[k]; else delete cur[k]; }
+    } else {
+      const add: any = { id: t.id };
+      for (const k of MANAGED_FIELDS) if (k in t) add[k] = t[k];
+      for (const k of Object.keys(t)) if (!(k in add)) add[k] = t[k]; // initial user fields (schedule, paused, catchUpMinutes)
+      list.push(add);
+    }
+  }
+  // a folder we only created to hold nothing is not worth a change
+  if (!list.length && !(spec.folder in JSON.parse(before ?? "{}").folders ?? {})) delete next.folders[spec.folder];
+  return { store: next, changed: JSON.stringify(next) !== before };
+}
+
+/** Atomic write of the store (tmp + rename), as setPaused does. */
+export function writeStore(file: string, store: any) {
+  mkdirSync(dirname(file), { recursive: true });
+  const tmp = `${file}.tmp`;
+  writeFileSync(tmp, JSON.stringify(store, null, 2) + "\n");
+  renameSync(tmp, file);
+}
+
+/** CLI side of `own`: read the store (or start one), sync, write only if something changed. Returns whether it wrote. */
+export function applyOwned(file: string, owner: string, spec: OwnSpec): boolean {
+  const store = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { version: 1, folders: {} };
+  const { store: next, changed } = syncOwned(store, owner, spec);
+  if (!changed) return false;
+  writeStore(file, next);
   return true;
 }

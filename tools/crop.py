@@ -26,7 +26,7 @@ RIGHT_PANEL_MODS = (
     "dg-changes",
     "dg-files",
     "dg-prs",
-    "dg-loadout",
+    "dg-skills",
     "dg-tasks",
     "dg-inbox",
 )

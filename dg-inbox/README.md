@@ -39,7 +39,7 @@ The stack is `panel-body` inside a node with id `panel`. The `dg-tabs` mod adds 
 
 ## Usage
 
-- Filter chips: `All`, `Asks`, `Agents`, `PRs`, `Tasks`, each with a count. A chip is hidden when its source is turned off in settings.
+- Filter chips: `All`, `Asks`, `Agents`, `PRs`, `Tasks`, `Skills`, each with a count. A chip is hidden when its source is turned off in settings.
 - Rows are grouped as `NEEDS YOU NOW`, `REVIEW` and `NEW FOR YOU`, newest first.
 - Click a row to open it (focus the agent, show the PR or the task) and mark it seen.
 - `Seen` marks one row, `Mark all seen` marks all, `Dismiss` hides a row, `Show seen` / `Hide seen` toggles seen rows.
@@ -49,6 +49,7 @@ The stack is `panel-body` inside a node with id `panel`. The `dg-tabs` mod adds 
 - Informational rows are marked seen after the panel has been visible for a few seconds (default 5). Asks, failures and review requests never are.
 - Settings (sources, notify, auto-seen, plain-text detection, retention days) live in `~/.config/herdr-app/data/inbox/settings.json`. The `dg-settings` mod has an Inbox section that edits it.
 - Seen, dismissed and answered marks are stored in `~/.config/herdr-app/data/inbox/state.json`. Answers are also logged under `decisions/<space>.md` (when `decisionsLog` is on).
+- Skills source (`sources.skills`, on by default, polled every 30 s): rows in REVIEW from the skill-maintenance hooks. `SKILL-EVOLVE` for each nudge marker (`<folder> · <tool>`, "N tool calls, M corrections since the last review: run /skill-evolve"), and `SKILLS` for a weekly check with skills ready to archive, an auto-archive, or failing doctor checks. Rows older than `retentionDays` are dropped. A click opens the Skills panel (`dg-skills`) on its Maintenance section. Each new row raises a toast unless `notify` is `off`, never on the first read after start. Inbox only reads `~/.local/state/skill-learning/nudges/*.json` and `<~/.claude/skills resolved>/.maintenance.log`; it never writes them.
 
 ## Requirements
 

@@ -93,7 +93,7 @@ function location() {
   const pane = f?.pane ? allPanes.find((p) => p.pane === f.pane) : null;
   const spaceTabIds = new Set((space?.tabs ?? []).map((t) => t.id));
   const fallback = allPanes.find((p) => spaceTabIds.has(p.tab) && p.cwd)?.cwd;
-  // Same rule as the Loadout and Files panels. (`space.folder` is not used first: it can be a group folder
+  // Same rule as the Skills and Files panels. (`space.folder` is not used first: it can be a group folder
   // shared by several spaces.)
   return { cwd: pane?.cwd || f?.cwd || fallback || space?.folder, space: space?.id };
 }

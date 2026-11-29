@@ -30,6 +30,7 @@ main() {
 
   for name in "${names[@]}"; do link_mod "$name"; done
   if [ "$want_tasks" -eq 1 ] && printf '%s\n' "${names[@]}" | grep -qx dg-tasks; then install_tasks; fi
+  if [ "$want_tasks" -eq 1 ]; then for name in "${names[@]}"; do own_tasks "$name" add; done; fi
   if [ "$want_setup" -eq 1 ]; then install_setup; fi
   echo "Done. Restart Herdr if it does not pick the mods up."
 }
@@ -89,9 +90,23 @@ install_tasks() {
   case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) echo "  add ~/.local/bin to PATH so the Tasks panel finds herdr-tasks" ;; esac
 }
 
+own_tasks() {
+  local name="$1" mode="$2" file="$root/$1/mods/$1/tasks.json" bin="$tasks_dir/bin/herdr-tasks"
+  [ -f "$file" ] || return 0
+  if ! command -v bun > /dev/null 2>&1 || [ ! -x "$bin" ]; then
+    echo "  $name: bun or herdr-tasks missing; its tasks were not synced (run ./install.sh $name again)" >&2
+    return 0
+  fi
+  if [ "$mode" = add ]; then "$bin" own "$name" "$file"; else "$bin" own "$name" --remove; fi \
+    || echo "  $name: herdr-tasks own failed" >&2
+}
+
 uninstall_all() {
   for name in "$@"; do
-    [ -L "$home/mods/$name" ] && rm "$home/mods/$name" && echo "  unlinked $name"
+    if [ -L "$home/mods/$name" ]; then
+      rm "$home/mods/$name" && echo "  unlinked $name"
+      own_tasks "$name" remove
+    fi
   done
   if [ -L "$home/layouts/dg-workbench-layout.json" ]; then
     rm "$home/layouts/dg-workbench-layout.json" && echo "  unlinked layout dg-workbench-layout"
