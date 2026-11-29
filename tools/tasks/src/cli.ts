@@ -8,6 +8,7 @@
 //   herdr-tasks pause|resume <task-id> | --all     pause one task, or every task (a global flag the daemon honours)
 //   herdr-tasks worktrees prune           remove clean worktrees that never got commits of their own
 //   herdr-tasks import-automations [file] one-time import of a herdr-automations automations.yaml
+//   herdr-tasks own <owner> <file> | <owner> --remove   sync the tasks a mod owns ({"folder","tasks":[...]}, ids start "<owner>."); idempotent, user fields kept
 //   herdr-tasks seen <run-id> | --all     mark runs as read
 //   herdr-tasks next "<cron>" [--count n] --json     validate a cron and list the next runs
 //   herdr-tasks service install|uninstall|status
@@ -22,7 +23,7 @@ import { cronProblem, nextRuns } from "./cron.ts";
 import { nextRun } from "./schedule.ts";
 import { paths } from "./paths.ts";
 import * as service from "./service.ts";
-import { loadTasks, setPaused } from "./tasks.ts";
+import { applyOwned, loadTasks, setPaused } from "./tasks.ts";
 import { pruneWorktrees } from "./worktree.ts";
 import { importAutomations } from "./import.ts";
 import { HEADLESS } from "./agents.ts";
@@ -145,6 +146,21 @@ async function main() {
         renameSync(tmp, p.tasks);
       }
       json({ file, dryRun: flag("--dry-run"), ...report });
+      return;
+    }
+
+    case "own": {
+      const owner = sub && !sub.startsWith("--") ? sub : die("own needs an owner and a file, or --remove");
+      if (flag("--remove")) {
+        if (!existsSync(p.tasks)) return;
+        const wrote = applyOwned(p.tasks, owner, { folder: "@*", tasks: [] });
+        console.log(wrote ? `removed ${owner}.* tasks` : "nothing to remove");
+        return;
+      }
+      const file = args[2] && !args[2].startsWith("--") ? args[2] : die("own needs an owner and a file, or --remove");
+      if (!existsSync(file)) die(`no such file: ${file}`);
+      const spec = JSON.parse(readFileSync(file, "utf8"));
+      console.log(applyOwned(p.tasks, owner, spec) ? `synced ${owner}.* tasks` : "unchanged");
       return;
     }
 

@@ -25,7 +25,7 @@ snap() {
 }
 
 # dg-desktop-toast goes last: its toast stays on screen and would cover the next shots
-all=(dg-files dg-changes dg-prs dg-loadout dg-tasks dg-inbox dg-tabs dg-spaces dg-agents
+all=(dg-files dg-changes dg-prs dg-skills dg-tasks dg-inbox dg-tabs dg-spaces dg-agents
   dg-workspace-chrome dg-status-bar dg-file-view dg-file-picker dg-new-tab dg-settings dg-new-menu dg-desktop-toast)
 mods=("${@:-${all[@]}}")
 
@@ -37,7 +37,7 @@ for mod in "${mods[@]}"; do
     dg-desktop-toast)
       act space.new --name api-gateway --folder "$FH/web-app" --argv '["codex","blocked"]'; sleep 1; snap "$mod"
       act space.select --index 1 ;;
-    dg-files | dg-changes | dg-prs | dg-loadout | dg-tasks | dg-inbox)
+    dg-files | dg-changes | dg-prs | dg-skills | dg-tasks | dg-inbox)
       panel "${mod#dg-}"; [ "$mod" = dg-inbox ] && sleep "${INBOX_WAIT:-45}"  # PR alerts need a second sync
       snap "$mod" ;;
     dg-tabs | dg-spaces | dg-agents | dg-workspace-chrome | dg-status-bar)

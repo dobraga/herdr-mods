@@ -3,15 +3,16 @@
 //
 // It is a read layer over the other mods, except for answering an agent. It runs nothing on open; the only model call is the
 // optional plain-text question classifier (settings: Inbox), through `herdr-tasks ask` with the agent/model chosen per space profile.
+// The skills source reads ~/.local/state/skill-learning/nudges/*.json and <~/.claude/skills resolved>/.maintenance.log (never writes them).
 // Files: ~/.config/herdr-app/data/inbox/{settings.json,state.json,decisions/<space>.md}. Logic lives in items.js and asks.js (tested in Node).
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
 import { agents, layout, spaces, appHome, checking, exec, hc, home, notify, readTextFile, run, setShared, shared, theme, writeTextFile } from "herdr";
-import { buildItems, rank, autoSeenItems, profilesOfFolder, hiddenElsewhere, inProfile, normalizeSettings, parseState, serializeState, pruneState, profileOf, classifierFor, needsYouCount, SECTIONS } from "./items.js";
+import { skillItems, parseMarker, parseMaintenanceLog, newSkillItems, buildItems, rank, autoSeenItems, profilesOfFolder, hiddenElsewhere, inProfile, normalizeSettings, parseState, serializeState, pruneState, profileOf, classifierFor, needsYouCount, SECTIONS } from "./items.js";
 import { parseDialog, lastMessage, parseStopped, classifyPrompt, parseClassifier, answerPlan, composeAnswers, decisionLine, dialogId, hash, SUPPORTED_APPS } from "./asks.js";
 
-const FILTERS = [["all", "All"], ["asks", "Asks"], ["agents", "Agents"], ["prs", "PRs"], ["tasks", "Tasks"]];
+const FILTERS = [["all", "All"], ["asks", "Asks"], ["agents", "Agents"], ["prs", "PRs"], ["tasks", "Tasks"], ["skills", "Skills"]];
 const MAX_CLASSIFY_PER_MIN = 6;
 
 function findNode(node, id) {
@@ -25,6 +26,7 @@ function since(ms) {
   const m = Math.floor(Math.max(0, Date.now() - ms) / 60_000);
   return m < 1 ? "now" : m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
 }
+const nudgeDir = (h) => `${h}/.local/state/skill-learning/nudges`;
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "space";
 
 export default class Inbox extends View {
@@ -34,6 +36,8 @@ export default class Inbox extends View {
     this.settings = normalizeSettings({});
     this.state = parseState("");
     this.runs = [];
+    this.skills = []; // rows from the skills source (items.js skillItems)
+    this.skillKeys = null; // null until the first read, so a restart does not toast old rows
     this.cards = new Map(); // key -> ask card
     this.sig = new Map(); // address -> "status:seq" already inspected
     // InputState.new cannot run in render or after an await: a pool is made here and lent to the cards (8 open asks at most).
@@ -47,12 +51,12 @@ export default class Inbox extends View {
     cx.spawn(async (cx) => {
       this.bin = await this.locate();
       await this.loadFiles();
-      await Promise.all([this.loadRuns(), this.scan(cx)]);
+      await Promise.all([this.loadRuns(), this.loadSkills(), this.scan(cx)]);
       cx.notify();
     });
     cx.timer.every(400, (cx) => this.scan(cx)); // cheap: a terminal is only read when its status or seq changed
     cx.timer.every(15000, async (cx) => { await this.loadFiles(); cx.notify(); });
-    cx.timer.every(30000, async (cx) => { await this.loadRuns(); cx.notify(); });
+    cx.timer.every(30000, async (cx) => { await Promise.all([this.loadRuns(), this.loadSkills()]); cx.notify(); });
     cx.timer.every(60000, (cx) => cx.notify());
     cx.timer.every(1000, (cx) => this.autoSeen(cx));
   }
@@ -114,6 +118,24 @@ export default class Inbox extends View {
       if (r.code === 0) this.runs = JSON.parse(r.stdout);
       try { this.taskFolder = new Map((JSON.parse(ls?.stdout || "{}").tasks ?? []).map((t) => [t.id, t.folder])); } catch { this.taskFolder = new Map(); }
     } catch { this.runs = []; }
+  }
+
+  // Nudge markers and the maintenance log written by the skill hooks (dotfiles). Read only; a missing file is just no rows.
+  async loadSkills() {
+    if (!this.settings.sources.skills) { this.skills = []; this.skillKeys = null; return; }
+    try {
+      const dir = (await exec("readlink", ["-f", `${home()}/.claude/skills`])).stdout.trim();
+      const log = dir ? await readTextFile(`${dir}/.maintenance.log`).catch(() => "") : "";
+      const nudges = nudgeDir(home());
+      const ls = await exec("ls", ["-1", nudges]).catch(() => null);
+      const files = ls?.code === 0 ? ls.stdout.split("\n").filter((f) => f.endsWith(".json")) : [];
+      const markers = (await Promise.all(files.map(async (f) => parseMarker((await readTextFile(`${nudges}/${f}`).catch(() => "")) ?? "")))).filter(Boolean);
+      this.skills = skillItems({ markers, log: parseMaintenanceLog(log ?? ""), now: Date.now(), retentionDays: this.settings.retentionDays });
+    } catch { this.skills = []; }
+    if (this.settings.notify !== "off") {
+      for (const i of newSkillItems(this.skillKeys, this.skills, this.settings.notify)) notify({ title: `${i.kind}: ${i.title}`, body: String(i.body).slice(0, 160), level: "info" });
+    }
+    this.skillKeys = new Set(this.skills.map((i) => i.key));
   }
 
   // ---- scanning agents for asks ----
@@ -391,6 +413,10 @@ export default class Inbox extends View {
     } else if (item.group === "tasks") {
       run("layout.select", { stack: "panel-body", child: "tasks" });
       run("layout.show", { id: "panel" });
+    } else if (item.group === "skills") {
+      setShared("loadout.tab", { tab: "skills", section: "maintenance", seq: Date.now() });
+      run("layout.select", { stack: "panel-body", child: "loadout" });
+      run("layout.show", { id: "panel" });
     } else if (item.data?.address) {
       run("agent.focus", { terminal: item.data.address });
     }
@@ -405,7 +431,7 @@ export default class Inbox extends View {
     return buildItems({
       profileOfSpace: (id) => profileOf({ id }, sf),
       folderProfiles: (task) => profilesOfFolder(this.taskFolder?.get(task), spaces(), sf),
-      agents: agents(), notifs: Array.isArray(shared("forge.notifs")) ? shared("forge.notifs") : [], runs: this.runs,
+      agents: agents(), notifs: Array.isArray(shared("forge.notifs")) ? shared("forge.notifs") : [], runs: this.runs, skills: this.skills,
       asks: [...this.cards.values()], settings: this.settings, state: this.state,
     });
   }

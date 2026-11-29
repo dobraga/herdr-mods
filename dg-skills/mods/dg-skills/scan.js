@@ -41,12 +41,17 @@ export function buildSpecs(cwd) {
 }
 
 // $1.. = groups of five (kind tool scope label path). Output is NUL separated records:
-//   T tool scope path                       the path exists (tool is set up)
+//   T tool scope path                       the path exists AND the tool's CLI is found (tool is set up)
 //   S tool scope label dir link head        a skill folder with SKILL.md (first lines)
 //   F kind tool scope label path content    a config file
+//
+// A tool counts only when its CLI exists: `command -v <cli>` or ~/.local/bin/<cli> (agy may be only a shell function).
+// A leftover ~/.codex with no codex CLI is skipped entirely. "shared" is not a program and is always allowed.
 export const SCAN_SCRIPT = String.raw`
+has() { command -v "$1" >/dev/null 2>&1 || [ -x "$HOME/.local/bin/$1" ]; }
 while [ $# -ge 5 ]; do
   kind=$1; tool=$2; scope=$3; label=$4; path=$5; shift 5
+  case $tool in shared) ;; *) has "$tool" || continue;; esac
   case $path in "~/"*) path=$HOME/\${path#"~/"};; esac
   [ -e "$path" ] || continue
   printf 'T\0%s\0%s\0%s\0' "$tool" "$scope" "$path"
@@ -160,6 +165,9 @@ function tryJson(text) {
 // records (from parseRecords) + cwd => { tools, skills, mcps }
 export function buildInventory(records, cwd, pluginRecords = []) {
   const found = new Set(); // tools that contribute at least one skill or MCP server
+  // A tool is present only when the scan marked it with a T record (its CLI was found); "shared" is always allowed.
+  const present = new Set(["shared"]);
+  for (const r of [...records, ...pluginRecords]) if (r.t === "T") present.add(r.tool);
   const skills = new Map();
   const mcps = new Map();
   const addSkill = (r, scope = r.scope, label = r.label) => {
@@ -184,7 +192,8 @@ export function buildInventory(records, cwd, pluginRecords = []) {
     }
   };
   for (const r of [...records, ...pluginRecords]) {
-    if (r.t === "T") continue; // an existing folder or file alone does not make a tool "set up"
+    if (r.t === "T") continue;
+    if (!present.has(r.tool)) continue; // tool without a T record: its CLI is missing, ignore its rows
     if (r.t === "S") { addSkill(r); continue; }
     if (r.t !== "F") continue;
     if (r.kind === "plugins") continue; // consumed by pluginSpecs()
@@ -231,7 +240,7 @@ export function parseMcpList(stdout) {
     const m = /^(claude\.ai .+?): (\S+) - (.*)$/.exec(line.trim());
     if (!m) continue;
     const st = m[3];
-    const status = /connected/i.test(st) && !/disconnected/i.test(st) ? "connected" : /auth/i.test(st) ? "auth" : "failed";
+    const status = /⊘|disabled for this project/i.test(st) ? "disabled" : /connected/i.test(st) && !/disconnected/i.test(st) ? "connected" : /auth/i.test(st) ? "auth" : "failed";
     out.push({ name: m[1].replace(/^claude\.ai /, ""), url: safeUrl(m[2]), status });
   }
   return out;
@@ -255,3 +264,42 @@ export function pluginSpecs(records, cwd) {
 }
 
 export const flattenSpecs = (specs) => specs.flatMap((s) => [s.kind, s.tool, s.scope, s.label, s.path]);
+
+// Order: project/local, personal global (incl. Shared), plugin, builtin last.
+export function rowRank(r) {
+  if (r?.label === "builtin") return 3;
+  if (r?.scope === "project" || r?.scope === "local") return 0;
+  if (r?.scope === "plugin") return 2;
+  return 1;
+}
+
+// Inside a group: pinned, then scheduled, then everything else.
+export function stateRank(state) {
+  return state === "pinned" ? 0 : state === "scheduled" ? 1 : 2;
+}
+
+// stateOf(row) => report state ("pinned", "scheduled", ...) or null/undefined (counts as "other"); keeps this module pure.
+export function sortRows(rows, stateOf = () => null) {
+  return [...rows].sort((a, b) =>
+    rowRank(a) - rowRank(b)
+    || stateRank(stateOf(a)) - stateRank(stateOf(b))
+    || String(a.name ?? "").localeCompare(String(b.name ?? ""), undefined, { sensitivity: "base" })
+    || String(a.label ?? "").localeCompare(String(b.label ?? "")));
+}
+
+export const SCOPE_CHIPS = [
+  { id: "all", title: "All" },
+  { id: "project", title: "Project" },
+  { id: "global", title: "Global" },
+  { id: "plugin", title: "Plugin" },
+  { id: "builtin", title: "Builtin" },
+];
+
+export function scopeMatches(r, scope) {
+  if (scope === "all" || !scope) return true;
+  if (scope === "builtin") return r?.label === "builtin";
+  if (scope === "project") return r?.scope === "project" || r?.scope === "local";
+  if (scope === "global") return r?.scope === "global" && r?.label !== "builtin";
+  if (scope === "plugin") return r?.scope === "plugin";
+  return false;
+}

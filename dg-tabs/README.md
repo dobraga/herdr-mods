@@ -63,8 +63,8 @@ Optional keys for next/previous tab:
 
 ## Requirements
 
-- The layout needs nodes with ids `sidebar`, `panel` and `panel-body` (children named `files`, `changes`, `prs`, `dg-loadout`, `dg-tasks`, `dg-inbox`) for the panel buttons to work.
-- Optional sibling mods in this repo, each degrading to nothing when absent: `dg-new-menu`, `dg-files`, `dg-file-view`, `dg-spaces`, `dg-inbox`, `dg-prs`, `dg-loadout`, `dg-tasks`.
+- The layout needs nodes with ids `sidebar`, `panel` and `panel-body` (children named `files`, `changes`, `prs`, `dg-skills`, `dg-tasks`, `dg-inbox`) for the panel buttons to work.
+- Optional sibling mods in this repo, each degrading to nothing when absent: `dg-new-menu`, `dg-files`, `dg-file-view`, `dg-spaces`, `dg-inbox`, `dg-prs`, `dg-skills`, `dg-tasks`.
 - Programs it runs: `hc` on PATH (installed with Herdr), only when a tab is dragged into a split. It runs `hc label` and pipes JSON to `hc connect` through `/bin/sh`, and rewrites the live `herdr-app` layout document. No network access, and no files read outside its folder.
 - Material file icons (`icons/*.svg`) are not shipped in this folder; set `files-tabs.settings.materialIcons` to `false` to get the plain file icon.
 

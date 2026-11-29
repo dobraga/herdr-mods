@@ -6,7 +6,7 @@ export const DEFAULT_SETTINGS = {
   // Per space profile (space-folders: personal, work...): { [profileId]: { agent, model, effort } }; missing = the default above.
   profiles: {},
   asks: { enabled: true, plainText: false, decisionsLog: true },
-  sources: { agents: true, asks: true, prs: true, tasks: true },
+  sources: { agents: true, asks: true, prs: true, tasks: true, skills: true },
   notify: "asks",
   autoSeen: true,
   autoSeenSeconds: 5,
@@ -84,7 +84,7 @@ export const SECTIONS = ["NEEDS YOU NOW", "REVIEW", "NEW FOR YOU"];
  * Builds the rows. Every item is plain data (no closures): `{ key, group, section, kind, tone, title, body, time, data }`.
  * `asks` are cards already read from terminals (see asks.js); an agent that has a card is not listed a second time.
  */
-export function buildItems({ agents = [], notifs = [], runs = [], asks = [], settings, state, profileOfSpace = () => null, folderProfiles = () => null }) {
+export function buildItems({ agents = [], notifs = [], runs = [], asks = [], skills = [], settings, state, profileOfSpace = () => null, folderProfiles = () => null }) {
   const s = settings ?? DEFAULT_SETTINGS;
   const out = [];
   const asked = new Set(asks.map((a) => a.address));
@@ -112,6 +112,7 @@ export function buildItems({ agents = [], notifs = [], runs = [], asks = [], set
       out.push({ key: `task-${r.run_id}`, group: "tasks", section: bad ? 0 : 2, kind: "TASK", tone: bad ? "error" : "done", title: `${r.name ?? r.task} ${r.status}`, body: r.error || r.reason || "", time: toMs(r.at), read: Boolean(r.seen), profiles: folderProfiles(r.task), data: { runId: r.run_id, task: r.task, status: r.status, outputFile: r.output_file } });
     }
   }
+  if (s.sources.skills) out.push(...skills);
   // An ask's key is its question, which an agent can ask again later: a dismissal hides only the card it was made on
   // (dismissed at or after the card appeared), never a later ask of the same question.
   const dismissed = (i) => { const at = state?.dismissed?.[i.key]; return Boolean(at) && (i.group !== "asks" || at >= i.time); };
@@ -142,3 +143,73 @@ export const hiddenElsewhere = (items, profile) => (profile ? items.filter((i) =
 export const autoSeenItems = (items, profile = null, { agentsTab = false } = {}) =>
   items.filter((i) => inProfile(i, profile) && !i.dismissed && !i.seen && i.group !== "asks"
     && ((i.section === 2 && i.group !== "agents") || (agentsTab && i.group === "agents" && i.kind === "DONE")));
+
+// ---- skills source (dg-skills' maintenance): nudge markers and ~/.claude/skills/.maintenance.log, read only ----
+
+/** One nudge marker (`{v:1,tool,session,cwd,calls,corrections,why,at}`), or null when it is not one. */
+export function parseMarker(text) {
+  try {
+    const j = JSON.parse(text);
+    const at = Date.parse(j?.at);
+    if (!j || typeof j !== "object" || !j.tool || !j.session || !Number.isFinite(at)) return null;
+    return { tool: String(j.tool), session: String(j.session), cwd: str(j.cwd, ""), calls: Number(j.calls) || 0, corrections: Number(j.corrections) || 0, why: str(j.why, ""), at };
+  } catch { return null; }
+}
+
+/** The JSONL maintenance log: valid lines only (`at` as ms, `event` a string), in file order. */
+export function parseMaintenanceLog(text) {
+  const out = [];
+  for (const line of String(text ?? "").split("\n")) {
+    try {
+      const j = JSON.parse(line);
+      const at = Date.parse(j?.at);
+      if (j && typeof j === "object" && typeof j.event === "string" && Number.isFinite(at)) out.push({ ...j, at });
+    } catch {}
+  }
+  return out;
+}
+
+const names = (v) => (Array.isArray(v) ? v.map((x) => (typeof x === "string" ? x : x?.name)).filter(Boolean) : []);
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+const base = (p) => String(p).replace(/\/+$/, "").split("/").pop() || String(p);
+
+/** Rows for the Inbox, all in REVIEW, newest first by `time`. Anything older than `retentionDays` is left out; ids are unique. */
+export function skillItems({ markers = [], log = [], now = Date.now(), retentionDays = 14 } = {}) {
+  const cutoff = now - retentionDays * 86_400_000;
+  const out = [];
+  const seen = new Set();
+  const add = (key, kind, title, body, time) => {
+    if (time < cutoff || seen.has(key)) return;
+    seen.add(key);
+    out.push({ key, group: "skills", section: 1, kind, tone: "accent", title, body, time, data: { tab: "skills", section: "maintenance" } });
+  };
+  for (const m of markers) {
+    add(`skill-${m.tool}:${m.session}:${m.at}`, "EVOLVE", `${m.cwd ? base(m.cwd) : "session"} · ${m.tool}`,
+      `${plural(m.calls, "tool call")}, ${plural(m.corrections, "correction")} since the last review: run /skill-evolve`, m.at);
+  }
+  const lg = Array.isArray(log) ? log : [];
+  let last = -1;
+  lg.forEach((e, i) => { if (e?.event === "check") last = i; });
+  lg.forEach((e, i) => {
+    if (e?.event === "check") {
+      if (i !== last) return;
+      // names a later archive (auto or manual) or pin already dealt with leave the list
+      const gone = new Set();
+      for (const l of lg.slice(i + 1)) {
+        if (l?.event === "archive") names(l.moved).forEach((n) => gone.add(n));
+        else if (l?.event === "pin" && typeof l.name === "string") gone.add(l.name);
+      }
+      const due = names(e.archive_due).filter((n) => !gone.has(n));
+      if (due.length) add(`skills-due-${e.at}`, "SKILLS", "Skills maintenance", `${plural(due.length, "skill")} ready to archive: ${due.join(", ")}`, e.at);
+      const fail = Number(e.doctor_fail) || 0;
+      if (fail > 0) add(`skills-doctor-${e.at}`, "SKILLS", "Skills maintenance", `Skill doctor: ${fail} failing`, e.at);
+    } else if (e?.event === "archive" && e.auto === true) {
+      const moved = names(e.moved);
+      if (moved.length) add(`skills-auto-${e.at}`, "SKILLS", "Skills maintenance", `Auto-archived ${moved.join(", ")}. Restore: Skills > Archived, or \`skill_usage.py restore <id>\``, e.at);
+    }
+  });
+  return out;
+}
+
+/** Rows to toast: none on the first scan (`prev` null, so a restart does not toast old rows), none when notify is off, else the keys not seen before. */
+export const newSkillItems = (prev, items, notifyMode) => (prev === null || notifyMode === "off" ? [] : items.filter((i) => !prev.has(i.key)));

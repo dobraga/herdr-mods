@@ -1,0 +1,19 @@
+{
+  "folder": "@*",
+  "tasks": [
+    {
+      "id": "dg-skills.weekly",
+      "name": "Skills weekly check",
+      "kind": "command",
+      "command": "~/.claude/hooks/skill_usage.py prune --auto",
+      "schedule": { "cron": "0 9 * * 1" },
+      "catchUpMinutes": 1440
+    },
+    {
+      "id": "dg-skills.consolidate",
+      "name": "Skills: propose consolidation",
+      "kind": "command",
+      "command": "r=$(~/.claude/hooks/skill_usage.py report --json) || exit 1; printf '%s\\n' \"$r\" | PATH=\"$HOME/.local/bin:$PATH\" claude -p 'Read stdin: it is the skill usage report (JSON). Read ~/.claude/skills/skill-evolve/SKILL.md section 7 Consolidate, then the SKILL.md of the skills listed in the report (skip .trash). Propose merges of near-duplicate skills in Markdown: for each, the umbrella skill, the skills absorbed, the rules moved and the evidence. Edit nothing: applying happens later in a chat with /skill-evolve.' --tools Read,Grep,Glob --strict-mcp-config --output-format text"
+    }
+  ]
+}

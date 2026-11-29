@@ -66,7 +66,7 @@ Network: none off the machine. The audio client uses `fetch` to `http://127.0.0.
 
 Files outside its folder: reads any file the slot points to; writes only the edited file and, on Stage/Unstage hunk, the git index of that checkout; writes previews to `<appHome>/data/file-view-cache/` (pruned to 90 files / 80 MB); a temp file `herdr-audio-*.json` while starting audio.
 
-Sibling mods: `dg-file-view` provides the tab; `dg-changes`, `dg-file-picker`, `dg-tasks`, `dg-loadout` create slots and call `tab.new {mod: "dg-file-view", props: {slotId, ...entry, beforeTabs}}` after writing `file-view.slots`; `dg-tabs` and `dg-spaces` read `file-view.slots` for tab names/icons and close preview tabs; `dg-settings` writes `files-tabs.settings` (diffTint).
+Sibling mods: `dg-file-view` provides the tab; `dg-changes`, `dg-file-picker`, `dg-tasks`, `dg-skills` create slots and call `tab.new {mod: "dg-file-view", props: {slotId, ...entry, beforeTabs}}` after writing `file-view.slots`; `dg-tabs` and `dg-spaces` read `file-view.slots` for tab names/icons and close preview tabs; `dg-settings` writes `files-tabs.settings` (diffTint).
 
 ## Watch out
 

@@ -22,7 +22,7 @@ Each mod is a top-level folder with a `README.md` (everything it does), a `RECIP
 | [`dg-file-picker`](dg-file-picker/README.md) | Ctrl+P popup to find a file in the active space |
 | [`dg-changes`](dg-changes/README.md) | Git changes of the active space, staged apart from unstaged |
 | [`dg-prs`](dg-prs/README.md) | Your open GitHub and Bitbucket Cloud pull requests across profiles |
-| [`dg-loadout`](dg-loadout/README.md) | Skills, MCP servers and plugins configured for the folder (Claude, Antigravity, Codex, Gemini) |
+| [`dg-skills`](dg-skills/README.md) | Skills, MCP servers and plugins configured for the folder (Claude, Antigravity, Codex, Gemini) |
 | [`dg-tasks`](dg-tasks/README.md) | Scripts and scheduled tasks for the folder (needs the scheduler) |
 | [`dg-tabs`](dg-tabs/README.md) | The top tab bar |
 | [`dg-new-tab`](dg-new-tab/README.md) · [`dg-new-menu`](dg-new-menu/README.md) | The new-tab dialog and the "+" menu |
@@ -67,9 +67,9 @@ The diff view in `dg-file-view` is adapted from [herdr-powertools](https://githu
 
 ### Loadout and tasks
 
-**What your AI setup has, and what runs on a schedule.** `dg-loadout` inventories skills, MCP servers and plugins; `dg-tasks` runs scripts and scheduled tasks.
+**What your AI setup has, and what runs on a schedule.** `dg-skills` inventories skills, MCP servers and plugins; `dg-tasks` runs scripts and scheduled tasks.
 
-![dg-loadout](dg-loadout/preview.png)
+![dg-skills](dg-skills/preview.png)
 ![dg-tasks](dg-tasks/preview.png)
 
 ### Window chrome
