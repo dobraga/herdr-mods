@@ -193,7 +193,17 @@ function splitMdBlocks(text) {
     else cur.push(line);
   }
   flush();
-  return blocks;
+  return blocks.map(mdEdgePipes);
+}
+
+// The renderer only draws a table whose rows all start and end with "|"; GFM also allows them without.
+// Adds the edge pipes to a pipe-less table block (header + delimiter row + body); other blocks pass through.
+function mdEdgePipes(block) {
+  const lines = block.split("\n");
+  if (lines.length < 2 || isFencedBlock(block)) return block;
+  const delim = /^\s*:?-+:?\s*(\|\s*:?-+:?\s*)+$/;
+  if (!lines[0].includes("|") || !delim.test(lines[1])) return block;
+  return lines.map((l) => (l.trim() && l.includes("|") ? `${l.trim().startsWith("|") ? "" : "| "}${l.trimEnd()}${l.trimEnd().endsWith("|") ? "" : " |"}` : l)).join("\n");
 }
 
 const mermaidCode = (b) => {
