@@ -178,12 +178,12 @@ Mods: validated by build/tests only, NOT tested live. Live steps for the user (o
 8. `./install.sh --uninstall dg-skills`: the `dg-skills.*` tasks are gone from Tasks. `./install.sh dg-skills` brings them back.
 
 ## Todo
-- [ ] User answers Q1-Q4 and approves; orchestrator runs revu again
-- [ ] Create branch `feat/skills-maintenance` in herdr-mods
-- [ ] Group A: E1, E2, E4 · B: E3 · C: T1, R · D: M1, M3, I · E: M2 · F: V (all Verification green)
-- [ ] User does live steps 1-8; log any wrong effort score in `docs/tasks/lessons.md`
-- [ ] PR for herdr-mods; dotfiles commit only when asked
-- [ ] Move this plan to `docs/tasks/archive/YYYY-MM-skills-maintenance-mod.md` in the same PR once merged
+- [x] User answers Q1-Q4 and approves; orchestrator runs revu again
+- [x] Create branch `feat/skills-maintenance` in herdr-mods
+- [x] Group A: E1, E2, E4 · B: E3 · C: T1, R · D: M1, M3, I · E: M2 · F: V (all Verification green)
+- [ ] User does live steps 1-8; log any wrong effort score in `docs/tasks/lessons.md` (pending: the user, steps in PR #4)
+- [x] PR for herdr-mods; dotfiles commit only when asked
+- [x] Move this plan to `docs/tasks/archive/YYYY-MM-skills-maintenance-mod.md` in the same PR once merged
 
 ## Rollback
 - herdr-mods:

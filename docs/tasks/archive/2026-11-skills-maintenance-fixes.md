@@ -121,10 +121,10 @@ Mods: validated by build/tests only, NOT tested live. Live steps for the user:
 4. The Maintenance doctor dot has no `.maintenance.json` warning. Check whether the Maintenance line still wraps; if it does, add it to the follow-ups.
 
 ## Todo
-- [ ] User answers Q1-Q4 and approves; orchestrator runs revu
-- [ ] Group A: C, I, H · B: G, D · C: V (all Verification green)
-- [ ] User does live steps 1-4; log wrong effort scores in `docs/tasks/lessons.md`
-- [ ] When asked, update the PR #4 description with `gh pr edit 4`, adding:
+- [x] User answers Q1-Q4 and approves; orchestrator runs revu
+- [x] Group A: C, I, H · B: G, D · C: V (all Verification green)
+- [ ] User does live steps 1-4; log wrong effort scores in `docs/tasks/lessons.md` (pending: the user, steps in PR #4)
+- [x] When asked, update the PR #4 description with `gh pr edit 4`, adding:
   - *Fixes:*
     - consolidate is a command task running `claude -p --tools Read,Grep,Glob --strict-mcp-config`: the runner refuses claude read-only outside a worktree, and `@*` tasks run in `$HOME`;
     - the button reports failed/running/done from history;
@@ -135,7 +135,7 @@ Mods: validated by build/tests only, NOT tested live. Live steps for the user:
     - test guard: owned task specs must pass the runner's read-only rule.
   - *Note:* after updating, switch the layout or restart Herdr, because a running Herdr keeps the old mod code. Drop the "SKILL-EVOLVE may look cramped" note. Dotfiles companion: the doctor change (commit when asked).
 - [ ] Follow-ups: runner-level claude read-only (Q1-C); the Maintenance line wrap if it persists; a doctor row can outlive its fix until the next weekly check
-- [ ] Move this plan and plan-skills-maintenance-mod to `docs/tasks/archive/YYYY-MM-<slug>.md` in PR #4 once every item is checked and it is merged
+- [x] Move this plan and plan-skills-maintenance-mod to `docs/tasks/archive/YYYY-MM-<slug>.md` in PR #4 once every item is checked and it is merged
 
 ## Rollback
 - herdr-mods: `git checkout -- <owned files>` (or `git revert <commit>`), then `rm tools/tasks/test/owned_specs.test.ts docs/tasks/lessons.md` if they are new. Restart Herdr, or run `./install.sh dg-skills`, to re-sync the old prompt task. The old task fails as before but changes nothing.

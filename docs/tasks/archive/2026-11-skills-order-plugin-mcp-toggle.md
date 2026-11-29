@@ -99,11 +99,11 @@ Mods: validated by build/tests only, NOT tested live. Live steps for the user (o
 6. Failure path: in a folder that is not a git repo, try `project` scope on a user-installed plugin. Any CLI refusal shows red with the CLI message, and nothing else changes.
 
 ## Todo
-- [ ] User answers Q1-Q5 and approves; orchestrator runs revu
-- [ ] Group A: P1, P2 (+H if Q2 = B) · B: M, D · C: V (all Verification green)
-- [ ] User does live steps 1-6; log wrong effort scores in `docs/tasks/lessons.md`
-- [ ] Update the PR #4 description (order + Builtin chip, plugin toggles, MCP limitation, "validated by build/tests only") with `gh pr edit 4` when asked
-- [ ] When every item is checked and PR #4 is merged, move this plan to `docs/tasks/archive/YYYY-MM-skills-order-plugin-mcp-toggle.md` in that PR
+- [x] User answers Q1-Q5 and approves; orchestrator runs revu
+- [x] Group A: P1, P2 (+H if Q2 = B) · B: M, D · C: V (all Verification green)
+- [ ] User does live steps 1-6; log wrong effort scores in `docs/tasks/lessons.md` (pending: the user, steps in PR #4)
+- [x] Update the PR #4 description (order + Builtin chip, plugin toggles, MCP limitation, "validated by build/tests only") with `gh pr edit 4` when asked
+- [x] When every item is checked and PR #4 is merged, move this plan to `docs/tasks/archive/YYYY-MM-skills-order-plugin-mcp-toggle.md` in that PR
 
 ## Rollback
 - Code: `git revert <commit>` on `feat/skills-maintenance` (or `git checkout HEAD~1 -- dg-skills/`), then `rm dg-skills/mods/dg-skills/toggles.js dg-skills/tests/{scan,toggles}.test.mjs` if they are uncommitted. The symlinked mod picks it up on the next start.
