@@ -143,7 +143,7 @@ export default class Skills extends View {
         m.exists = (await exec("test", ["-f", this.py]).catch(() => ({ code: 1 }))).code === 0;
         if (!m.exists) { m.report = null; m.doctor = null; m.log = []; m.error = null; return; }
         const [rep, doc] = await Promise.all([
-          exec(this.py, ["report", "--json"], { timeout: 20000 }),
+          exec(this.py, ["report", "--json", "--evals"], { timeout: 20000 }),
           exec(this.py, ["doctor", "--json"], { timeout: 20000 }).catch(() => null),
         ]);
         const report = parseReport(rep.stdout);

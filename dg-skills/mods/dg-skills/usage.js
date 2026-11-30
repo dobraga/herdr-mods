@@ -14,6 +14,16 @@ export const LOG_KEEP = 200;
 
 export const emptyReport = () => ({ ok: false, skillsDir: "", generatedAt: "", staleDays: 0, archiveDays: 0, autoArchive: false, skills: [], trash: [] });
 
+/** Trigger-eval score from `report --evals` ({ precision, recall, cases, commit }), or null. */
+function parseTrigger(t) {
+  if (!t || typeof t !== "object" || typeof t.precision !== "number" || typeof t.recall !== "number") return null;
+  return { precision: t.precision, recall: t.recall, cases: Math.max(0, num(t.cases)), commit: str(t.commit) };
+}
+
+export function triggerText(tr) {
+  return tr ? `trigger p${tr.precision.toFixed(2)}/r${tr.recall.toFixed(2)}${tr.commit ? ` @${tr.commit}` : ""}` : "";
+}
+
 export function parseReport(text) {
   const j = typeof text === "string" ? tryJson(text) : text;
   if (!j || typeof j !== "object" || Array.isArray(j) || j.v !== REPORT_VERSION) return emptyReport();
@@ -27,6 +37,7 @@ export function parseReport(text) {
       firstSeen: str(s.first_seen),
       ageDays: typeof s.age_days === "number" && Number.isFinite(s.age_days) ? s.age_days : null,
       state: STATES.includes(s.state) ? s.state : "active",
+      trigger: parseTrigger(s.trigger),
     });
   }
   const trash = [];
@@ -156,7 +167,8 @@ export function badge(entry, now = Date.now()) {
   if (!entry) return null;
   const last = entry.lastUsed ? ageLabel(entry.lastUsed, now) : "never used";
   const uses = `${entry.uses} ${entry.uses === 1 ? "use" : "uses"}`;
-  return { state: entry.state, text: STATE_LABEL[entry.state], uses, last, tip: `${uses} · ${entry.lastUsed ? `last used ${last}` : "never used"}` };
+  const trig = triggerText(entry.trigger);
+  return { state: entry.state, text: STATE_LABEL[entry.state], uses, last, tip: `${uses} · ${entry.lastUsed ? `last used ${last}` : "never used"}${trig ? ` · ${trig}` : ""}` };
 }
 
 /** Button enablement for the details of a skill: Pin/Unpin and Archive (two-step confirm; `confirming` = name awaiting the 2nd click). */

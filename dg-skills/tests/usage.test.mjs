@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseReport, parseDoctor, parsePrune, parseLog, logLine, lastLines, ageLabel, lastCheck, matchSkill, badge, actions, archiveClick, doctorView, stateCounts, passesFilter, archivedRows, maintenanceView } from "../mods/dg-skills/usage.js";
+import { parseReport, parseDoctor, parsePrune, parseLog, logLine, lastLines, ageLabel, lastCheck, matchSkill, badge, triggerText, actions, archiveClick, doctorView, stateCounts, passesFilter, archivedRows, maintenanceView } from "../mods/dg-skills/usage.js";
 
 const NOW = Date.parse("2026-11-29T12:00:00Z");
 const DAY = 86400000;
@@ -131,6 +131,20 @@ test("badge: every state, uses and last used", () => {
   assert.equal(badge(rep.skills[3], NOW).uses, "9 uses");
   assert.equal(badge({ name: "x", uses: 1, lastUsed: null, state: "active" }, NOW).uses, "1 use");
   assert.equal(badge(null), null);
+});
+
+test("trigger score: parsed from report, shown in the badge tip, junk ignored", () => {
+  const rep = parseReport({ v: 1, skills: [
+    { name: "a", uses: 1, trigger: { precision: 1, recall: 0.67, cases: 6, commit: "abc1234" } },
+    { name: "b", uses: 1, trigger: { precision: "x" } },
+    { name: "c", uses: 1 },
+  ] });
+  assert.deepEqual(rep.skills[0].trigger, { precision: 1, recall: 0.67, cases: 6, commit: "abc1234" });
+  assert.equal(rep.skills[1].trigger, null);
+  assert.equal(rep.skills[2].trigger, null);
+  assert.match(badge(rep.skills[0], NOW).tip, /trigger p1\.00\/r0\.67 @abc1234$/);
+  assert.doesNotMatch(badge(rep.skills[2], NOW).tip, /trigger/);
+  assert.equal(triggerText(null), "");
 });
 
 test("actions: pin/unpin, archive enablement and reasons, 2-step confirm", () => {
