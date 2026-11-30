@@ -32,6 +32,9 @@ const LANG = {
   toml: "yaml", yml: "yaml", jsonc: "json", svelte: "html", vue: "html",
   mdx: "markdown", sh: "bash", zsh: "bash", fish: "bash",
 };
+// The native Editor has no grammar for these, so they stay uncoloured there. They are drawn read-only with
+// syntax.js instead (the same colours as the diff), through renderCodeSearchView.
+const OWN_SYNTAX_EXTS = new Set(["tf", "tfvars", "hcl"]);
 const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "webp", "gif", "bmp", "ico", "tiff", "tif", "avif", "heic", "heif"]);
 const AUDIO_EXTS = new Set(["mp3", "wav", "flac", "ogg", "oga", "opus", "m4a", "aac", "wma", "aiff", "aif"]);
 const VIDEO_EXTS = new Set(["mp4", "mkv", "webm", "mov", "avi", "m4v", "wmv", "flv", "mpeg", "mpg", "ogv"]);
@@ -577,6 +580,7 @@ export default class FileView extends View {
     this.mdPlain = ScrollHandle.new();
     this.codeScroll = VirtualListScrollHandle.new();
     this.searchLines = [];
+    this.ownSyntax = false;
     this.mdBlocks = [];
     this.fileSearchInput = InputState.new({ placeholder: "Find in file…" });
     this.pdfPageSlider = SliderState.new({ min: 1, max: 1000, step: 1, value: 1 });
@@ -1339,6 +1343,9 @@ export default class FileView extends View {
             constant: t.ansi6,
           },
         });
+        this.ownSyntax = OWN_SYNTAX_EXTS.has(ext);
+        this.searchLines = this.ownSyntax ? value.split("\n") : [];
+        this.codeTok = null;
         if (canEdit) {
           this.code.on("change", (_e, cx) => {
             const current = this.code?.value() ?? "";
@@ -3264,7 +3271,7 @@ export default class FileView extends View {
                 ? this.fileSearchOpen && this.fileSearchQuery.trim() && this.mdBlocks.length > MD_PLAIN_MAX
                   ? this.renderMdSearchView(t)
                   : this.renderMdPreview(cx, slot, fullPath)
-                : this.code && this.fileSearchOpen && this.fileSearchQuery.trim()
+                : this.code && ((this.fileSearchOpen && this.fileSearchQuery.trim()) || this.ownSyntax)
                   ? this.renderCodeSearchView(t)
                   : this.code
                   ? Editor.new(this.code).flex_1().min_h(0)
