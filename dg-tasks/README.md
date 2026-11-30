@@ -40,10 +40,10 @@ The mod ships with `"place": "none"`, so it is not placed anywhere by default. A
 - **Scripts:** detected from `package.json`, `Makefile`, `justfile` and `pyproject.toml`, each with a source badge. Nothing runs when the panel opens.
 - **Filters:** All, Scripts, Commands, Prompts, Sets, Scheduled.
 - **`+`:** new task. Kinds are Command, Prompt (agent, model, effort, permission) and Set (ordered steps that pass results along).
-- **`▶`:** runs a command or script in a new tab next to the current one (`sh -c`). "Run beside" splits the pane instead. Prompts and sets run through `herdr-tasks` in the background.
+- **`▶`:** on a saved task runs it through `herdr-tasks` in the background (Running… and History, like a scheduled run); on a detected script it opens a new tab (`sh -c`).
 - **Clock button / WHEN:** run manually or on a schedule (presets or a cron expression, with a live "Next:" preview and a catch-up option for missed runs).
 - **Star:** pins a task or script to the top.
-- **Detail view:** Run now, Schedule, Pause/Resume, Pin, Edit, Delete (asks for a second click), plus the last 30 runs. A failed set offers "Retry from <step>".
+- **Detail view:** Run (▾ on a command: "Run in new tab"), Schedule, Pause/Resume, Pin, Edit, Delete (asks for a second click), plus the last 30 runs. A failed set offers "Retry from <step>".
 - **Inbox / Next:** unread finished runs and upcoming scheduled tasks. Clicking a run marks it read and opens its output.
 - **Toasts:** failed and missed runs raise a toast. The `notify` setting is `failures` (default), `late`, `all` or `off`, stored in `data/tasks/settings.json` under the Herdr app home (the Settings mod has a Tasks section for it).
 - **Storage:** tasks are saved in `data/tasks/tasks.json` under the Herdr app home. Run history lives in `~/.local/state/herdr/tasks`.

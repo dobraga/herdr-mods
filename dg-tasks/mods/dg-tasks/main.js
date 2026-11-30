@@ -138,6 +138,7 @@ export default class Tasks extends View {
     this.known = null;
     this.knownCmd = null;
     this.deleting = null;
+    this.runMenu = null;
     this.folder = null;
     this.spaceId = undefined;
     this.gitRoot = null;
@@ -234,7 +235,7 @@ export default class Tasks extends View {
         } catch (e) {
           this.list = null;
           this.error = /ENOENT|not found|No such file/i.test(String(e?.message ?? e))
-            ? "herdr-tasks is not installed: scheduling and background runs are off. Run now in a tab still works."
+            ? "herdr-tasks is not installed: scheduling and background runs are off. Run in new tab and the ▶ on detected scripts still work."
             : String(e?.message ?? e);
         }
       }
@@ -321,9 +322,8 @@ export default class Tasks extends View {
   }
 
   // Run a command/script in a new tab named after it, opened in its folder and placed after the current tab.
-  runInTab(name, command, folder, cx, split = false) {
+  runInTab(name, command, folder, cx) {
     const argv = ["sh", "-c", command];
-    if (split) { run("pane.split", { direction: "right", argv }); return; }
     const space = spaces().find((s) => s.active);
     if (!space) return;
     const before = space.tabs.findIndex((t) => t.active);
@@ -359,10 +359,12 @@ export default class Tasks extends View {
     openFileTab({ spaceId: spaces().find((s) => s.active)?.id, root: run.output_file.slice(0, i), path: run.output_file.slice(i + 1), name: run.output_file.slice(i + 1) });
   }
 
-  runRow(r, cx, split = false) {
-    if (r.kind === "prompt" || r.kind === "set") return this.runNow(r, cx);
+  // The default run goes through the scheduler (Running… and History), like a scheduled occurrence. `inTab` runs a
+  // command in a terminal tab instead, outside the history.
+  runRow(r, cx, inTab = false) {
+    if (!inTab || r.kind !== "command") return this.runNow(r, cx);
     const base = r.folder.startsWith("@") ? (this.folder || home()) : r.folder;
-    this.runInTab(r.name, r.command, r.cwd ? `${base}/${r.cwd}` : base, cx, split);
+    this.runInTab(r.name, r.command, r.cwd ? `${base}/${r.cwd}` : base, cx);
   }
 
   open(r, cx) {
@@ -833,13 +835,19 @@ export default class Tasks extends View {
     return v_flex().p(14).gap(10)
       .child(h_flex().gap(8).items_center().child(this.kindIcon(r, t)).child(div().flex_1().min_w(0).truncate().text_size(15).font_semibold().child(r.name)))
       .child(h_flex().gap(6).flex_wrap()
-        .child(this.button("d-run", this.isRunning(r.id) ? "Running…" : "Run now", t, (cx) => this.runRow(r, cx), { solid: !this.isRunning(r.id) }))
-        .when(r.kind === "command", (el) => el.child(this.button("d-split", "Run beside", t, (cx) => this.runRow(r, cx, true))))
+        .child(h_flex().gap(1)
+          .child(this.button("d-run", this.isRunning(r.id) ? "Running…" : "Run", t, (cx) => { this.runMenu = null; this.runRow(r, cx); }, { solid: !this.isRunning(r.id) }))
+          .when(r.kind === "command", (el) => el.child(this.button("d-run-more", this.runMenu === r.id ? "▴" : "▾", t, (cx) => { this.runMenu = this.runMenu === r.id ? null : r.id; cx.notify(); }, { px: 6, solid: !this.isRunning(r.id) }))))
         .when(manage, (el) => el.child(this.button("d-sched", r.schedule ? "Reschedule" : "Schedule", t, (cx) => this.edit(r, cx, { step: 2 }))))
         .when(Boolean(r.schedule), (el) => el.child(this.button("d-pause", r.paused ? "Resume" : "Pause", t, (cx) => this.togglePause(r, cx))))
         .when(manage, (el) => el.child(this.button("d-pin", r.pinned ? "Unpin" : "Pin", t, (cx) => this.togglePin(r, cx))))
         .when(manage, (el) => el.child(this.button("d-edit", "Edit", t, (cx) => this.edit(r, cx))))
         .child(this.button("d-del", deleting ? "Confirm delete" : "Delete", t, (cx) => this.remove(r, deleting, cx), { danger: true })))
+      .when(r.kind === "command" && this.runMenu === r.id, (el) => el.child(
+        h_flex().id("d-run-tab").h(26).px(8).items_center().rounded(6).text_size(12).cursor_pointer().gap(8).bg(t.popover).border(1).border_color(t.border)
+          .hover((x) => x.bg(t.hover)).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click((_e, cx) => { this.runMenu = null; this.runRow(r, cx, true); })
+          .child("Run in new tab").child(div().text_size(10).text_color(t.dim).child("terminal, not in History"))))
       .child(v_flex().gap(4)
         .child(kv("Kind", r.kind === "prompt" ? "Agent prompt" : r.kind === "set" ? "Set of steps" : "Shell command"))
         .child(kv("Folder", r.folder === "@*" ? "Global (all projects)" : r.folder.startsWith("@") ? `All ${profileName(r.folder.slice(1))} projects` : tilde(r.folder)))
