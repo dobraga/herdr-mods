@@ -12,6 +12,7 @@ const CSS = set("important media import keyframes supports font-face");
 const SQL = set("select from where and or not null insert into values update set delete create table alter drop index join left right inner outer on group by order having limit offset as distinct union case when then else end primary key foreign references default");
 const RUBY = set("alias and begin break case class def do else elsif end ensure false for if in module next nil not or redo rescue retry return self super then true undef unless until when while yield require require_relative attr_accessor attr_reader attr_writer include extend");
 const LUA = set("and break do else elseif end false for function goto if in local nil not or repeat return then true until while");
+const HCL = set("resource data variable output locals module provider terraform moved import removed check backend required_providers for in if else dynamic content lifecycle provisioner connection");
 const NONE = new Set();
 
 const C_LINE = ["//"], HASH = ["#"];
@@ -27,6 +28,7 @@ const LANGS = {
   py: mk(PY, { line: HASH }),
   sh: mk(SH, { line: HASH }),
   yaml: mk(NONE, { line: HASH }),
+  hcl: mk(HCL, { line: ["#", "//"], block: [["/*", "*/"]], quotes: "\"" }), // Terraform
   sql: mk(SQL, { line: ["--"], block: [["/*", "*/"]], fold: true }),
   ruby: mk(RUBY, { line: HASH }),
   lua: mk(LUA, { line: ["--"], block: [["--[[", "]]"]] }),
@@ -50,7 +52,8 @@ add("ruby", "rb rake gemspec");
 add("lua", "lua");
 add("hash", "r jl ex exs pl pm nim cr");
 add("dash", "hs elm");
-add("yaml", "yml yaml toml ini conf cfg env properties hcl tf tfvars gitconfig");
+add("yaml", "yml yaml toml ini conf cfg env properties gitconfig");
+add("hcl", "hcl tf tfvars");
 add("sql", "sql");
 add("md", "md markdown");
 add("html", "html htm xhtml xml svg vue svelte xsd plist");
@@ -62,7 +65,7 @@ export function languageOf(path) {
   return key ? LANGS[key] : null;
 }
 
-const TAGS = { javascript: "js", typescript: "js", python: "py", shell: "sh", console: "sh", powershell: "sh", docker: "sh", dockerfile: "sh", makefile: "sh", rust: "rs", golang: "go", yml: "yaml", toml: "yaml", terraform: "yaml", markdown: "md", kotlin: "clike", csharp: "clike", "c++": "clike", objc: "clike", julia: "hash", elixir: "hash", perl: "hash", haskell: "dash", ruby: "ruby" };
+const TAGS = { javascript: "js", typescript: "js", python: "py", shell: "sh", console: "sh", powershell: "sh", docker: "sh", dockerfile: "sh", makefile: "sh", rust: "rs", golang: "go", yml: "yaml", toml: "yaml", terraform: "hcl", markdown: "md", kotlin: "clike", csharp: "clike", "c++": "clike", objc: "clike", julia: "hash", elixir: "hash", perl: "hash", haskell: "dash", ruby: "ruby" };
 // A fenced block's language tag ("js", "python", "bash") to a language, or null.
 export function languageByTag(tag) {
   const t = String(tag ?? "").trim().split(/[\s{]/)[0].toLowerCase();
