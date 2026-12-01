@@ -56,7 +56,12 @@ async function repoStatus(root, on, { after, visiting, urgent, allowInactive }, 
 }
 
 function location() {
-  const space = spaces().find((s) => s.active), f = focused();
+  const space = spaces().find((s) => s.active), live = focused();
+  // With no terminal in the shown space, focused() can still report the previous space's pane: ignore it.
+  const f = live && space && live.space !== space.id ? null : live;
+  // A folder with no space was clicked in the sidebar (until another space or pane is shown).
+  const pv = shared("space-folders.preview");
+  if (pv && pv.space === (space?.id ?? null) && pv.pane === (live?.pane ?? null)) return { cwd: pv.path, folder: pv.path, on: pv.on, space: space?.id };
   const allPanes = panes();
   const pane = f?.pane ? allPanes.find((p) => p.pane === f.pane) : null;
   const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
