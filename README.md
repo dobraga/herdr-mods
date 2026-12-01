@@ -30,6 +30,7 @@ Each mod is a top-level folder with a `README.md` (everything it does), a `RECIP
 | [`dg-workspace-chrome`](dg-workspace-chrome/README.md) | The strip at the top of the sidebar and its Settings footer |
 | [`dg-settings`](dg-settings/README.md) | A modal Settings with a left nav, replacing the native one |
 | [`dg-desktop-toast`](dg-desktop-toast/README.md) | A replacement for Herdr's notification toast |
+| [`dg-session-restore`](dg-session-restore/README.md) | Offers to resume Claude sessions after a restart |
 | [`dg-workbench-layout`](dg-workbench-layout/README.md) | The layout that puts them all together |
 
 Eight are modified forks of Herdr's own mods (Apache-2.0, see [NOTICE](NOTICE)). Mods work together through shared state; each recipe lists what it assumes.
