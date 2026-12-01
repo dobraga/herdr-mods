@@ -5,6 +5,7 @@ import { props, shared, setShared, spaces, panes, focused, run, exec, readTextFi
 import { colorRows, languageByTag, languageOf, tokenize } from "./syntax.js";
 import { parse, added, unified, split, widest, hunkPatch } from "./diff-model.js";
 import { guard, applyArgs } from "./git-guard.js";
+import { diffArgs as buildDiffArgs, countSpec, slotKey as keyOfSlot } from "./diff-args.js";
 import { words, markTokens, newBudget } from "./diff-words.js";
 import { layoutUnified, layoutSplit, colsFor, pickLayout, DIFF_LINE_H } from "./diff-layout.js";
 import { inspectFile, launchApp, setDefaultApp, revealInFolder, visibleApps, renderOpenWithScreen } from "./open-with-ui.js";
@@ -46,6 +47,7 @@ const MAX_CHARS = 400000;
 const GAP_LINES = 80, EXPANDED_LINES = 640;
 const READ_CONTEXT = `git cat-file blob "$1" | LC_ALL=C awk -v first="$2" -v last="$3" 'NR >= first {print substr($0, 1, 8004)} NR == last {exit}'`;
 // Line count of the new side when it is the index (a staged diff): args: path.
+const COUNT_BLOB = `git cat-file blob "$1" | awk 'END {print NR}'`;
 const COUNT_INDEX = `git cat-file blob ":$1" | awk 'END {print NR}'`;
 // Checkouts (keyed by on + root) with a hunk being staged or unstaged: one apply at a time per checkout.
 const staging = new Set();
@@ -459,6 +461,7 @@ export default class FileView extends View {
             root: p.root,
             on: p.on ?? null,
             stage: p.stage ?? null,
+            commit: p.commit ?? null,
             name: p.name ?? p.path.split(/[\\/]/).pop(),
             preview: p.preview ?? true,
             updatedAt: p.updatedAt ?? 0,
@@ -695,7 +698,7 @@ export default class FileView extends View {
   }
 
   slotKey(slot) {
-    return `${slot.kind}:${slot.root}:${slot.path}:${slot.on ?? ""}:${slot.stage ?? ""}`;
+    return keyOfSlot(slot);
   }
 
   slot() {
@@ -845,7 +848,8 @@ export default class FileView extends View {
             !this.openWithManual &&
             slot.kind !== "open-with" &&
             !this.unsupported &&
-            !this.mediaMode
+            !this.mediaMode &&
+            slot.stage !== "commit"
           ) {
             this.load(slot, cx);
           }
@@ -1122,14 +1126,16 @@ export default class FileView extends View {
           const gitRoot = top.stdout.trim();
           const git = (args) => exec("git", [...READ, ...args], { cwd: gitRoot, on });
           const relFromGit = fullPath.startsWith(gitRoot + "/") ? fullPath.slice(gitRoot.length + 1) : slot.path;
-          const status = await git(["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--", relFromGit]);
-          const head = await git(["rev-parse", "--verify", "HEAD"]);
+          const isCommit = slot.stage === "commit" && !!slot.commit;
+          // A commit is immutable: no status/HEAD probe, never a fresh (untracked) file.
+          const status = isCommit ? null : await git(["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--", relFromGit]);
+          const head = isCommit ? { code: 1, stdout: "" } : await git(["rev-parse", "--verify", "HEAD"]);
           if (seq !== this.loadSeq) return;
-          const entry = status.stdout.split("\0").filter(Boolean)[0] ?? "";
+          const entry = status ? status.stdout.split("\0").filter(Boolean)[0] ?? "" : "";
           const xy = entry.slice(0, 2);
-          const fresh = xy === "??" || (head.code !== 0 && xy.includes("A"));
+          const fresh = !isCommit && (xy === "??" || (head.code !== 0 && xy.includes("A")));
 
-          const key = `${fullPath}\0${slot.stage ?? ""}\0${fresh}\0${this.diffWhole}`;
+          const key = `${fullPath}\0${slot.stage ?? ""}\0${isCommit ? "" : fresh}\0${this.diffWhole}${isCommit ? `\0${slot.commit.sha}` : ""}`;
           let raw, doc = null, message = null, diffArgs = null;
           if (fresh) {
             const text = await readTextFile(fullPath, { on }).catch(() => null);
@@ -1140,7 +1146,7 @@ export default class FileView extends View {
             else if (!text) message = "Empty file";
             else doc = added(text.slice(0, MAX_CHARS));
           } else {
-            diffArgs = ["--literal-pathspecs", "diff", "--full-index", "--src-prefix=a/", "--dst-prefix=b/", "--no-renames", ...(this.diffWhole ? ["-U100000"] : []), ...(slot.stage === "staged" ? ["--cached"] : slot.stage === "changes" ? [] : head.code === 0 ? ["HEAD"] : []), "--no-ext-diff", "--no-textconv", "--no-color", "--", relFromGit];
+            diffArgs = buildDiffArgs(slot, relFromGit, { whole: this.diffWhole, hasHead: head.code === 0 });
             const r = await git(diffArgs);
             if (seq !== this.loadSeq) return;
             if (r.code !== 0) throw new Error(r.stderr || "git diff failed");
@@ -1148,7 +1154,8 @@ export default class FileView extends View {
             doc = parse(raw);
             if (!doc.hunks.length) {
               doc = null;
-              if (entry) message = "Binary file changed or no text diff available";
+              if (isCommit) message = "No changes to this file in this commit";
+              else if (entry) message = "Binary file changed or no text diff available";
             }
           }
           // Stage/unstage hunk: only the Changes/Staged views (not `git diff HEAD`), not whole-file mode, not a
@@ -1176,7 +1183,10 @@ export default class FileView extends View {
           // Length of the new file, so the gap after the last hunk can be offered (not for whole-file mode, a
           // cut diff, or a file with no old blob to read the lines from). Skipped when it cannot be read.
           if (doc && !this.diffWhole && !fresh && doc.oldBlob && !doc.cut && !doc.newFile && !doc.deletedFile) {
-            const n = await (slot.stage === "staged"
+            const spec = countSpec(slot, relFromGit);
+            const n = await (isCommit
+              ? exec("sh", ["-c", COUNT_BLOB, "dg-file-view", spec], { cwd: gitRoot, on })
+              : slot.stage === "staged"
               ? exec("sh", ["-c", COUNT_INDEX, "dg-file-view", relFromGit], { cwd: gitRoot, on })
               : exec("awk", ["END {print NR}", fullPath], { cwd: gitRoot, on })
             ).catch(() => null);
@@ -2948,6 +2958,9 @@ export default class FileView extends View {
               .when(mode === "file" && this.dirty, (el) =>
                 el.child(div().w(7).h(7).flex_none().rounded(99).bg(t.accent)),
               )
+              .when(slot.stage === "commit" && slot.commit, (el) =>
+                el.child(div().truncate().text_size(11.5).text_color(t.dim).child(`${String(slot.commit.sha).slice(0, 7)} · ${slot.commit.title ?? ""}`)),
+              )
               .when(Boolean(slot.root), (el) => el.child(div().truncate().text_size(11.5).text_color(t.dim).child(shortRoot(slot.root))))
               .when(slot.preview, (el) =>
                 el.child(div().px(6).py(1).rounded(4).border(1).border_color(t.border).text_size(10).text_color(t.dim).child("preview")),
@@ -2983,7 +2996,7 @@ export default class FileView extends View {
                 .child(chip("fv-find-open", "Find", false, (_e, cx) => this.openFileSearch(cx))),
             ),
           )
-          .when(slot.kind === "diff" || mode === "diff", (el) =>
+          .when((slot.kind === "diff" || mode === "diff") && slot.stage !== "commit", (el) =>
             el.child(
               h_flex()
                 .gap(2)
