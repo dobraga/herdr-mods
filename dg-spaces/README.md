@@ -10,7 +10,7 @@ It replaces Herdr's own `spaces` mod.
 
 1. Install the mod (see below) and restart Herdr.
 2. Put it in a layout block in place of the `spaces` mod: `{ "mod": "dg-spaces" }`.
-3. Click the folder-plus button in the "Spaces" header, name a folder, save, then drag a space onto it.
+3. Click the folder-plus button in the "Spaces" header, name a folder, save, and set its start path or rules to collect spaces.
 
 ## Install
 
