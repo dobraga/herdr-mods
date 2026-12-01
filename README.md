@@ -20,7 +20,7 @@ Each mod is a top-level folder with a `README.md` (everything it does), a `RECIP
 | [`dg-files`](dg-files/README.md) | The working folder as a lazy file tree |
 | [`dg-file-view`](dg-file-view/README.md) | One tab per file: code editor, Markdown, image, audio, video, PDF, git diff |
 | [`dg-file-picker`](dg-file-picker/README.md) | Ctrl+P popup to find a file in the active space |
-| [`dg-changes`](dg-changes/README.md) | Git changes of the active space, staged apart from unstaged |
+| [`dg-changes`](dg-changes/README.md) | Git changes of the active space, staged apart from unstaged, and a commit history with a lane graph |
 | [`dg-prs`](dg-prs/README.md) | Your open GitHub and Bitbucket Cloud pull requests across profiles |
 | [`dg-skills`](dg-skills/README.md) | Skills, MCP servers and plugins configured for the folder (Claude, Antigravity, Codex, Gemini) |
 | [`dg-tasks`](dg-tasks/README.md) | Scripts and scheduled tasks for the folder (needs the scheduler) |
@@ -34,6 +34,7 @@ Each mod is a top-level folder with a `README.md` (everything it does), a `RECIP
 
 Eight are modified forks of Herdr's own mods (Apache-2.0, see [NOTICE](NOTICE)). Mods work together through shared state; each recipe lists what it assumes.
 The diff view in `dg-file-view` is adapted from [herdr-powertools](https://github.com/stefanoginella/herdr-powertools) (Apache-2.0, see [NOTICE](NOTICE)).
+The commit history in `dg-changes` is adapted from the `git-panel` package of [herdr-powertools](https://github.com/stefanoginella/herdr-powertools) (Apache-2.0, see [NOTICE](NOTICE)).
 
 ## The tour
 
@@ -60,7 +61,7 @@ The diff view in `dg-file-view` is adapted from [herdr-powertools](https://githu
 
 ### Git and pull requests
 
-**Changes and PRs of the folder.** `dg-changes` separates staged from unstaged, and `dg-prs` lists GitHub and Bitbucket Cloud pull requests across profiles.
+**Changes, history and PRs of the folder.** `dg-changes` separates staged from unstaged and shows the commit graph (click a commit's file for its diff), and `dg-prs` lists GitHub and Bitbucket Cloud pull requests across profiles.
 
 ![dg-changes](dg-changes/preview.png)
 ![dg-prs](dg-prs/preview.png)

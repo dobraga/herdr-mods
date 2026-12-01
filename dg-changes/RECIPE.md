@@ -1,6 +1,6 @@
 # Changes Tabs
 
-A Git changes sidebar for the active space. It lists every changed file of the repo (or of every repo, when the space folder holds several), split into Staged and Changes. You stage, unstage, discard, commit, fetch, pull, push and switch branch from it. Clicking a file opens its diff as a tab in the main area, VS Code style: one click is a reusable preview tab, a double click pins it.
+A Git changes sidebar for the active space. It lists every changed file of the repo (or of every repo, when the space folder holds several), split into Staged and Changes. You stage, unstage, discard, commit, fetch, pull, push and switch branch from it. Clicking a file opens its diff as a tab in the main area, VS Code style: one click is a reusable preview tab, a double click pins it. The same panel also has a History mode: the repo's commit graph, with a click on a commit's file opening that commit's diff.
 
 ![Changes Tabs](preview.png)
 
@@ -8,13 +8,14 @@ A Git changes sidebar for the active space. It lists every changed file of the r
 
 A rounded (10px) panel with a 1px `border` outline, `background` fill, 13px text, filling its slot, top to bottom:
 
-- **Header, 42px:** "Changes" (semibold), a small bordered count chip (`N files`, or `N files · M repos` for several repos), in multi-repo mode an "Expand all"/"Collapse all" text button, then a spacer and the totals `+N` (`ansi2`, green) and `−N` (`ansi1`, red).
+- **Header, 42px:** a `Changes | History` chip pair (the active one filled), a small bordered count chip (`N files`, or `N files · M repos` for several repos), in multi-repo mode an "Expand all"/"Collapse all" text button, then a spacer and the totals `+N` (`ansi2`, green) and `−N` (`ansi1`, red).
 - **Branch bar, 34px** (single repo only; each repo block has its own in multi-repo): `branch.svg` icon (12px, `dim`), the branch name with a `▾` (11.5px, `muted`), an optional PR chip, then three 22px buttons Fetch, Pull, Push. Pull reads `↓N Pull` and Push reads `↑N Push` when behind/ahead, and those get the `accent` border and `selected` fill. Push is highlighted too when the branch has no upstream.
 - **List** (scrolls, 6px padding, custom vertical scrollbar): two sections, `STAGED  n` and `CHANGES  n` (11px semibold `muted`; a section is hidden when empty). The Changes header has a discard-all `↩` and stage-all `+`; the Staged header has unstage-all `−`. Each file row is 28px: a status letter (`A` green, `D` red, `U` red for conflicts, `M` in the `blocked` color), the directory part (`dim`, truncated) then the file name, `+N`/`−N` line counts (11px), a discard `↩` (Changes only, not for conflicts) and a stage `+` or unstage `−` 20px button. The row whose diff is open in the active tab has the `selected` fill.
 - **Multi-repo list:** one bordered, rounded (8px) block per repo with a 30px `chrome` header: `▸`/`▾`, repo name (semibold 12px), branch (`dim`), `↓N` (`ansi3`), `↑N` (`ansi2`), `+N`/`−N`, a count chip. Below the header: branch bar, the two sections, commit box. A repo with no changes starts collapsed.
 - **Commit box:** a 32px bordered text input ("Commit message", border turns `accent` while typing) and a 32px "Commit" button (`solid` fill, `solid_foreground` text when enabled, `raised`/`dim` when disabled). One per repo; in single-repo mode it is pinned at the bottom.
 - **Footer notes:** "Showing the first 1,000 changed files per repo" when truncated; a red (`ansi1`) error line with a `✕` dismiss when a git command failed.
 - **Empty states:** "Loading changes…", "Not a git repository", "No folder", "No uncommitted changes".
+- **History mode** (replaces the branch bar, lists, footer and commit box): repo chips (multi-repo only, wrapping, the shown one selected), then a virtual list. A commit row has a lane graph (up to 6 lane columns, a colour per lane, HEAD a ring, merges hollow, others dots), up to two ref pills (the current branch filled, `+N` for the rest), the subject (truncated; merges `muted`), an author initials circle and `ago`. An `Uncommitted changes (N)` row sits on top with dashed lines to HEAD while there are changes. The open commit expands under its row into its message (up to 8 lines, then `…`, with `author · when · short sha`) and its files (status letter, dir dim, name, `+N/−N`; the active commit-diff tab is highlighted; 300 files then `…`). A `Load more` row ends the list when more commits exist. An empty repo has no Uncommitted row.
 - **Popups:** a branch picker (280px wide, filter input "Filter branches…", rows 28px, current branch has `✓`, remote-only branches tagged `origin`) and a file context menu (190px wide).
 
 ## How it behaves
@@ -22,6 +23,9 @@ A rounded (10px) panel with a 1px `border` outline, `background` fill, 13px text
 - **Context:** follows the focused pane's cwd (falling back to the focused terminal, any pane of the space, then the space folder) and the space's machine. When it changes, the list reloads. Works on remote machines (`on`), except the folder watch.
 - **Repo discovery:** the focused repo first, then the space folder if it is a repo, then every `<folder>/*/.git` one level down (directory or worktree file), alphabetical, no duplicates. More than one repo switches to multi-repo layout. A repo whose folder was deleted is dropped.
 - **Refresh:** a folder watch on each repo marks it dirty, and a 500ms timer refreshes when dirty, when 10s have passed since the last scan, or when the window regains focus. Nothing runs while the window is inactive. Slow `git status` calls back off (up to 60s). Scans are shared between copies of the mod. Reads use `--no-optional-locks`, so the refresh never writes under `.git`.
+- **Modes:** `Changes` (default) or `History`, switched in the header. The choice is stored in `localStorage` key `dg-changes.mode` (try/catch, default `changes`). History shows the focused repo unless a repo chip picks another; that choice resets with the context and is not stored.
+- **History sync:** History has no timer or watch. After each Changes refresh, and only in History with the window active, it runs one `for-each-ref`; it re-runs `git log` (500 commits per page, 5000 at most through `Load more`) only when refs, HEAD, branch or the page limit moved. A change in the uncommitted paths rebuilds the layout with no git call. Switching mode or repo syncs at once. Remote spaces (`on`) pass `on` to every read and rely on the 10 s poll.
+- **History clicks:** a commit toggles its expansion (message and files load once; the detail cache keeps 60). `Uncommitted changes` switches to Changes mode. A file opens a `dg-file-view` tab with `kind: "diff"`, `stage: "commit"`, `commit: {sha, from, title}` and the name `<file> @ <short sha>`; a second click on the same file within 400 ms pins it. Items from an older list version are ignored.
 - **Auto-fetch:** every 30s, repos with an upstream that have not been fetched for 5 minutes get a silent `git fetch --prune` (no toast, errors ignored).
 - **File click:** opens (or reuses) a `dg-file-view` tab with `kind: "diff"`. Single click makes/replaces the one preview tab of the space; double click pins. A diff already open for the same file is just selected. Right click opens the context menu: "Open with…" (local machines only), "Copy relative path", "Copy full path" (to the clipboard).
 - **Stage / unstage:** `git add -- <path>` or `git add -A`; `git restore --staged -- <path>` (or `git rm --cached -r -q --` before the first commit).
@@ -39,13 +43,18 @@ Files (flat folder `mods/dg-changes/`):
 - `mod.json`: `{ "place": "none", "cloned_from": { "name": "changes", "version": "0.1.16" } }`. No slot of its own; the layout places it.
 - `main.js`: default export `class ChangesTabs extends View`. It renders one of three UIs by `props()`: `props.contextMenu` (file menu popup), `props.branchMenu` (branch picker popup), otherwise the panel. Popups are opened with `openOverlay({ mod: "dg-changes", kind: "popup", width, height, props })` and receive `props.overlay` to close themselves.
 - `repos.js`: `normalizeRemoteSlug(url)` (github/bitbucket remote to `provider:owner/repo`, lowercase), `repoName`, `mergeRepoRoots`, `discoverRepoRoots`. Kept identical to `prs-panel/repos.js`.
+- `git-log.js`: pure parsers for `git log`, `for-each-ref`, `--name-status` and `--numstat` (`READ`, `logArgs`, `parseLog`, `refArgs`, `parseRefs`, `parseNumstat`, `parseNameStatus`), plus `ago`, `initials`, `when`, `hash` and `pills(refs, {branch, head})`.
+- `lanes.js`: `layout(commits)` gives each commit a lane column, colour and line segments (`TOP`/`MID`/`BOTTOM`); `passing(row)` lists the lanes running past a row.
+- `slots.js`: `sameTarget(slot, target)` and `retarget(target)`, the match and reuse rules `openFileTab` uses for `file-view.slots`, now including `commit`.
+- `history.js`: History state and reads with no herdr imports (`exec` injected): `newHistory`, `sync` (log re-read only when the stamp moved), `loadMore`, `detail` (message and files; a root commit diffs against git's empty tree), `items` (list entries and keys).
+- `history-view.js`: gpui drawing of the History list (rows, lane cells, pills, detail rows, Load more).
 - `changes.svg`: 24px stroke icon (two nodes joined by a bent arrow). The mod itself does not reference it.
 
 Modules and herdr API: `gpui-kit` (`View`, `div`, `svg`), `gpui-base` (`v_flex`, `h_flex`, `InputState`, `Input`, `Scrollbar`), `herdr` (`spaces`, `panes`, `focused`, `exec`, `watchFolder`, `theme`, `run`, `shared`, `setShared`, `props`, `openOverlay`, `closeOverlay`, `notify`, `window`). Theme tokens: `background`, `border`, `foreground`, `muted`, `dim`, `accent`, `selected`, `hover`, `raised`, `chrome`, `popover`, `solid`, `solid_foreground`, `blocked`, `working`, `ansi1`/`ansi2`/`ansi3`.
 
 Commands via `run`: `tab.new` (`{ name, space, mod: "dg-file-view", props }`), `tab.rename`, `tab.select`, `layout.select` (`{ stack: "panel-body", child: "prs" }`), `layout.show` (`{ id: "panel" }`).
 
-Programs run through `exec` (all with `cwd` = repo root, `on` = machine): `git` (`status --porcelain=v1 -z --untracked-files=all`, `rev-parse`, `config --get remote.origin.url`, `rev-list --left-right --count @{u}...HEAD`, `diff --numstat [--cached]`, `for-each-ref`, `add`, `restore`, `rm --cached`, `clean`, `commit`, `fetch --prune`, `pull`, `push`, `switch`) and `find <folder> -mindepth 2 -maxdepth 2 -name .git`. No `hc`.
+Programs run through `exec` (all with `cwd` = repo root, `on` = machine): `git` (`status --porcelain=v1 -z --untracked-files=all`, `rev-parse`, `config --get remote.origin.url`, `rev-list --left-right --count @{u}...HEAD`, `diff --numstat [--cached]`, `for-each-ref`, `add`, `restore`, `rm --cached`, `clean`, `commit`, `fetch --prune`, `pull`, `push`, `switch`, and in History `log`, `for-each-ref`, `show`, `diff --name-status`/`--numstat`, `hash-object`) and `find <folder> -mindepth 2 -maxdepth 2 -name .git`. No `hc`.
 
 Shipped/sibling mods used:
 - `dg-file-view` (sibling in this repo) renders the diffs. Needs its `kind` values `diff` and `open-with`.
@@ -53,9 +62,10 @@ Shipped/sibling mods used:
 - `dg-prs` (optional): target of the PR chip.
 
 `shared()` keys:
-- Read and written: `file-view.slots`, a map `slotId -> { spaceId, tabId, kind, path, root, on, name, preview, updatedAt }`. This mod creates entries (id `fv-<time>-<rand>`), re-uses or re-pins them, and prunes dead ones (tab gone, or no `tabId` after 5s). `dg-file-view` fills in `tabId` and keeps them up to date.
+- Read and written: `file-view.slots`, a map `slotId -> { spaceId, tabId, kind, path, root, on, name, preview, updatedAt, stage, commit }`. A commit tab has `stage: "commit"` and `commit: {sha, from, title}`; `sameTarget`/`retarget` (`slots.js`) decide reuse and include `commit`. This mod creates entries (id `fv-<time>-<rand>`), re-uses or re-pins them, and prunes dead ones (tab gone, or no `tabId` after 5s). `dg-file-view` fills in `tabId` and keeps them up to date.
 - Read: `forge.state` (`byBranch["<provider:owner/repo>::<branch>"]` with `key`, `number`, `title`, `ciState`, `reviewState`, `conflicts`). Written by `dg-status-bar`, read by `dg-prs`.
 - Written: `forge.focusPrKey` `{ key, seq }`, consumed by `dg-prs`.
+- Storage: `localStorage` key `dg-changes.mode` (`changes` | `history`), read and written in try/catch.
 
 Network and files: no direct network from JS, but `git fetch`, `pull` and `push` (buttons, plus the 5-minute auto-fetch) talk to the repo's remotes with the person's own git credentials. It reads no files itself (no `readTextFile`) and writes none; git works inside the repos it lists, which can be outside the mod folder.
 
@@ -69,6 +79,7 @@ Derived from Herdr's changes mod (Apache-2.0), see ../NOTICE.
 - Added the file context menu (copy paths, Open with…) and the PR chip linked to the PRs panel.
 - `mod.json` gets `cloned_from`. Upstream keeps `{ "place": "none" }`.
 - Kept from upstream: the shared `repoStatus` scan cache (`Symbol.for("herdr.repoStatus.v2")`), the watch/poll/back-off refresh logic and the `git status` flags.
+- History (from git-panel): the git-log parsers, the lane layout and the history rows are taken; the upstream refresh timer and watch are not (History rides on Changes' refresh), and History has no git write action. Added here: the `Changes | History` chip and remembered mode, repo chips, the commit diff tab, `pills()` and `passing()`, the Uncommitted row and the 400 ms double-click pin.
 
 ## Watch out
 
@@ -81,6 +92,10 @@ Derived from Herdr's changes mod (Apache-2.0), see ../NOTICE.
 - Render must not create `InputState`; the inputs are created in `refresh()` (`inputFor`). A fresh build that creates them in `render` fails.
 - Keep `repos.js` identical to `prs-panel/repos.js` (mods cannot import each other).
 - Needs `git` on the PATH of the machine in `on`; no other non-Herdr program is required (no `gh`, `hc`, `bb.py`).
+- History is read-only: it never stages, commits, checks out or resets; every git call is a read (`--no-optional-locks`, log, for-each-ref, show, diff, hash-object).
+- Commit tabs need `dg-file-view` updated together: an older `dg-file-view` would ignore `stage: "commit"` and show `git diff HEAD` for that slot.
+- History pages 500 commits at a time and stops at 5000 (`Load more`); older commits are not listed.
+- History is refreshed by Changes' refresh only: it is not driven by the folder watch on its own, and it is stale in an inactive window until it is active again.
 
 ## Done when
 
@@ -93,3 +108,11 @@ Derived from Herdr's changes mod (Apache-2.0), see ../NOTICE.
 - In a folder holding two or more repos, each appears as a collapsible block, empty ones start collapsed, and "Collapse all"/"Expand all" works.
 - A branch with an open PR in `forge.state` shows the PR chip, and clicking it opens the PRs panel.
 - Right click on a row shows "Copy relative path" and "Copy full path" (plus "Open with…" locally).
+- History: in a repo with merges and tags, `History` shows lanes with colours, a HEAD ring, hollow merges, branch and tag pills (current branch filled), initials and `ago`; the mode survives a reload.
+- A commit expands into its message and files and the lanes keep going; a click on a file opens a `file @ sha` preview tab showing that commit's diff with no Stage buttons and no Diff/File chips; another file retargets it; a double click pins it.
+- With uncommitted changes an `Uncommitted changes (N)` row is on top; clicking it switches to Changes.
+- In Changes, an earlier commit preview tab is reused by a staged or unstaged file without keeping its commit.
+- A commit made in a terminal appears within a few seconds; an idle window runs no repeated `git log`.
+- At about 240 px wide subjects truncate and lanes stay at most 6 columns.
+- In a multi-repo folder the repo chips switch the History repo; `Load more` adds 500 commits, up to 5000.
+- `bun test dg-changes/tests` passes and `herdr-app check dg-changes/mods/dg-changes` prints `check passed`.

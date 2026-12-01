@@ -4,7 +4,7 @@
 
 A Git changes sidebar for the active Herdr space. It lists every changed file of the repo (or of every repo, when the space folder holds several), split into Staged and Changes, with `+N`/`-N` line counts. You can stage, unstage, discard, commit, fetch, pull, push and switch branch without leaving Herdr. Clicking a file opens its diff as a tab in the main area, VS Code style: one click is a reusable preview tab, a double click pins it.
 
-Derived from Herdr's changes mod (Apache-2.0), see [NOTICE](../NOTICE).
+Derived from Herdr's changes mod (Apache-2.0), see [NOTICE](../NOTICE). The commit history (History mode) is adapted from [herdr-powertools](https://github.com/stefanoginella/herdr-powertools)'s `git-panel` (Apache-2.0), see [NOTICE](../NOTICE).
 
 ## Quick start
 
@@ -39,6 +39,7 @@ The mod's `place` is `none`, so the layout has to mount it. Add a block to your 
 ## Usage
 
 - **Header:** file count, and the total `+N` / `-N` of all changes. With several repos there is an "Expand all" / "Collapse all" button.
+- **Changes | History:** the header chips switch mode (remembered). History shows the repo's commit graph: lanes, branch and tag pills, author initials and age, with an `Uncommitted changes` row on top when there are changes. Click a commit to expand its message and files, click a file to open that commit's diff (double click pins the tab), and `Load more` at the end pages the log. With several repos, repo chips pick the one shown.
 - **Repos:** follows the focused pane's folder. If the space folder holds several repos (`<folder>/*/.git`), each gets its own collapsible block; repos without changes start collapsed.
 - **Files:** click opens a diff preview tab, double click pins it, right click gives "Copy relative path", "Copy full path" and (local only) "Open with...".
 - **Stage / unstage:** the `+` / `-` buttons on a row or on the section header (all files).
