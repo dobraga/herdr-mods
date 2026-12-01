@@ -23,17 +23,17 @@
 // items(h) -> { keys, sizes, list, width }, `keys.length === sizes.length === list.length`,
 // keys unique. Every entry is { key, kind, size, ... }; `size` is its height in px.
 //   commit      { key: sha, kind: "commit", size: ROW, i (position in h.commits/h.rows), sha,
-//                 subject, author, time (seconds), merge (2+ parents), current (this is HEAD),
+//                 subject, author, time (seconds), merge (2+ parents), current (this is HEAD), open (its detail rows follow),
 //                 row (the layout row: { lane, color, lines }), pills (pill[]) }
 //   work        { key: "work", kind: "work", size: ROW, count (dirty), row }
 //   msg         { key: "m:<sha>", kind: "msg", size: 10 + MSG_LINE * (lines.length + 1), sha,
 //                 lines (the message's lines, at most MSG_MAX; none while loading or on error),
 //                 truncated (more lines than MSG_MAX: put "…" at the end of the last one),
-//                 loading, error (string|null), author, time, through }
+//                 loading, error (string|null), author, time, through, color (the commit row's lane colour) }
 //   file        { key: "f:<sha>:<n>", kind: "file", size: FILE_ROW, sha, n, path, mark ("A" "M"
-//                 "D"...), add, del, binary, from (what the diff starts at), through }
+//                 "D"...), add, del, binary, from (what the diff starts at), through, color }
 //   more-files  { key: "x:<sha>", kind: "more-files", size: FILE_ROW, sha, hidden (files past
-//                 FILES), through }
+//                 FILES), through, color }
 //   more        { key: "more", kind: "more", size: ROW }  (last; there are older commits to read)
 // `through` is `passing(row of the commit)` (lanes.js): the lanes to draw straight through a
 // detail entry. The detail entries follow their commit, in the order msg, file..., more-files.
@@ -183,7 +183,7 @@ export function items(h) {
     }
     push({
       key: c.sha, kind: "commit", size: ROW, i, sha: c.sha, subject: c.subject, author: c.author, time: c.time,
-      merge: c.parents.length > 1, current: c.sha === h.head, row, pills: h.pills.get(c.sha) ?? [],
+      merge: c.parents.length > 1, current: c.sha === h.head, open: h.open === c.sha, row, pills: h.pills.get(c.sha) ?? [],
     });
     if (h.open !== c.sha) return;
     const d = h.details.get(c.sha) ?? { loading: true, body: "", files: [], from: null, error: null };
@@ -192,13 +192,13 @@ export function items(h) {
     const lines = all.slice(0, MSG_MAX);
     push({
       key: `m:${c.sha}`, kind: "msg", size: 10 + MSG_LINE * (lines.length + 1), sha: c.sha, lines, truncated: all.length > MSG_MAX,
-      loading: Boolean(d.loading), error: d.error ?? null, author: c.author, time: c.time, through,
+      loading: Boolean(d.loading), error: d.error ?? null, author: c.author, time: c.time, through, color: row.color,
     });
     d.files.slice(0, FILES).forEach((f, n) => push({
       key: `f:${c.sha}:${n}`, kind: "file", size: FILE_ROW, sha: c.sha, n, path: f.path, mark: f.mark, add: f.add, del: f.del,
-      binary: f.binary, from: d.from, through,
+      binary: f.binary, from: d.from, through, color: row.color,
     }));
-    if (d.files.length > FILES) push({ key: `x:${c.sha}`, kind: "more-files", size: FILE_ROW, sha: c.sha, hidden: d.files.length - FILES, through });
+    if (d.files.length > FILES) push({ key: `x:${c.sha}`, kind: "more-files", size: FILE_ROW, sha: c.sha, hidden: d.files.length - FILES, through, color: row.color });
   });
   if (h.more) push({ key: "more", kind: "more", size: ROW });
   return { keys, sizes, list, width: h.width };

@@ -242,6 +242,9 @@ test("items: keys unique, keys.length === sizes.length, with open, files, more-f
   const commit = it.list[1];
   assert.equal(commit.kind, "commit");
   assert.equal(commit.current, true);
+  assert.equal(commit.open, true);
+  assert.ok(it.list.filter((x) => x.kind === "commit").every((x) => x.open === (x.sha === tip)));
+  assert.ok([msgItem, ...files, x].every((d) => d.color === commit.row.color));
   assert.equal(commit.merge, false);
   assert.equal(commit.i, 1);
   assert.equal(commit.pills[0].name, "main");

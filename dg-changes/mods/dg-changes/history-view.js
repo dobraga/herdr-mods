@@ -131,8 +131,13 @@ function pill(p, t, color) {
 // Rows are pinned to the list's width so the subject and the labels shrink around the lanes.
 const frame = (wide, height) => h_flex().w(wide > 0 ? wide : "auto").max_w_full().min_w(0).overflow_hidden().h(height).flex_none();
 
+// A detail row of the open commit: a faint background, then (after the lane lines) a 2px bar in the
+// commit's lane colour and a little indent. Same height as before: nothing here adds to it.
+const group = (el, it, t, width) => el.bg(t.raised).child(through(it, t, width))
+  .child(div().flex_none().w(2).h(it.size).bg(it.color != null ? laneColor(t, it.color) : t.accent).mr(4));
+
 function commitRow(it, t, wide, width) {
-  const el = frame(wide, ROW).pr(10).gap(6).items_center().cursor_pointer().child(cell(it.row, it, t, width, it.current));
+  const el = frame(wide, ROW).pr(10).gap(6).items_center().cursor_pointer().when(it.open, (e) => e.bg(t.selected)).child(cell(it.row, it, t, width, it.current));
   const pills = it.pills ?? [];
   if (pills.length) {
     el.child(h_flex().flex_shrink(1).min_w(0).max_w("45%").gap(4).items_center().overflow_hidden()
@@ -140,7 +145,7 @@ function commitRow(it, t, wide, width) {
       .when(pills.length > 2, (e) => e.child(div().flex_none().text_size(10.5).text_color(t.dim).child(`+${pills.length - 2}`))));
   }
   return el
-    .child(div().flex_1().min_w(0).truncate().text_color(it.merge ? t.muted : t.foreground).child(it.subject))
+    .child(div().flex_1().min_w(0).truncate().text_color(it.merge ? t.muted : t.foreground).when(it.open, (e) => e.font_semibold()).child(it.subject))
     .child(author(it.author, t))
     .child(div().flex_none().min_w(AGO).flex().justify_end().text_size(10.5).text_color(t.dim).child(ago(it.time)));
 }
@@ -154,7 +159,7 @@ function msgRow(it, t, wide, width) {
   const body = it.error ? [div().h(17).truncate().text_color(t.ansi1).child(it.error)]
     : it.loading ? [div().h(17).text_color(t.dim).child("Loading…")]
     : it.lines.map((l, i) => div().h(17).flex_none().truncate().text_color(t.foreground).child(it.truncated && i === it.lines.length - 1 ? `${l}…` : l));
-  return frame(wide, it.size).items_start().pr(10).child(through(it, t, width))
+  return group(frame(wide, it.size).items_start().pr(10).gap(4), it, t, width)
     .child(v_flex().flex_1().min_w(0).py(5).text_size(12).children(body)
       .child(div().h(17).flex_none().truncate().text_size(10.5).text_color(t.dim).child([it.author, when(it.time), it.sha.slice(0, 7)].filter(Boolean).join(" · "))));
 }
@@ -162,7 +167,7 @@ function msgRow(it, t, wide, width) {
 // Looks like a row of the Changes list (main.js): status letter, dim directory and name, +N/−N.
 function fileRow(it, t, wide, width, active) {
   const parts = it.path.split("/"), name = parts.pop();
-  return frame(wide, it.size).pr(10).gap(8).items_center().cursor_pointer().when(active, (e) => e.bg(t.selected)).child(through(it, t, width))
+  return group(frame(wide, it.size).pr(10).gap(8).items_center().cursor_pointer(), it, t, width).when(active, (e) => e.bg(t.selected))
     .child(div().w(14).flex_none().text_size(11).text_color(it.mark === "A" ? t.ansi2 : it.mark === "D" ? t.ansi1 : it.mark === "U" ? t.ansi1 : t.blocked).child(it.mark))
     .child(h_flex().flex_1().min_w(0).text_size(12)
       .child(div().text_color(t.dim).truncate().child(parts.length ? parts.join("/") + "/" : ""))
@@ -173,7 +178,7 @@ function fileRow(it, t, wide, width, active) {
 }
 
 function moreFilesRow(it, t, wide, width) {
-  return frame(wide, it.size).pr(10).gap(8).items_center().child(through(it, t, width))
+  return group(frame(wide, it.size).pr(10).gap(8).items_center(), it, t, width)
     .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(`${it.hidden} more files`));
 }
 
