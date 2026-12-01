@@ -1,6 +1,6 @@
 # Plan: commit history and commit diffs in dg-changes
 
-Status: IMPLEMENTED on branch feat/changes-history (commits bbfaf54..6f98c97); T1-T9 done and verified (102 bun tests, 95 node tests, herdr-app check passes for both mods); live check steps 1-7 NOT yet done by the person; UI validated by build/tests only, NOT tested live.
+Status: IMPLEMENTED on branch feat/changes-history (commits bbfaf54..6f98c97); T1-T9 done and verified (102 bun tests, 95 node tests, herdr-app check passes for both mods); live check steps 1-7 done by the person (2026-12-01); archived.
 
 ## Scope
 
@@ -149,7 +149,7 @@ Python tests (`open-with`) are not run: no Python file changes.
 - [x] T7 main.js wiring
 - [x] T8 NOTICE + READMEs + RECIPEs
 - [x] T9 verify (all Verification commands pass)
-- [ ] Live check steps 1-7 done by the person
+- [x] Live check steps 1-7 done by the person (tested live by the person, 2026-12-01)
 
 After the live steps pass, this file moves to `docs/tasks/archive/2026-12-plan-commit-history.md` in the same PR.
 
