@@ -1,9 +1,18 @@
 // Git changes sidebar: lists changed files, commits, and opens diffs in main tabs (VS Code preview/pinned).
 // Multirepo: when the space folder holds several Git repos, each one gets its own collapsible block.
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, Scrollbar, VirtualListScrollHandle } from "gpui-base";
 import { spaces, panes, focused, exec, watchFolder, theme, run, shared, setShared, props, openOverlay, closeOverlay, notify, window } from "herdr";
 import { normalizeRemoteSlug, discoverRepoRoots, repoName } from "./repos.js";
+import { sameTarget, retarget } from "./slots.js";
+import { newHistory, sync, loadMore, detail, resolve, FILES } from "./history.js";
+import { historyBody } from "./history-view.js";
+
+// "changes" | "history", kept in localStorage (the History repo choice is not persisted).
+const MODE_KEY = "dg-changes.mode";
+const readMode = () => { try { return localStorage.getItem(MODE_KEY) === "history" ? "history" : "changes"; } catch { return "changes"; } };
+// The last commit-file click, so a second click on the same file within 400 ms pins its tab.
+let lastFileClick = { key: null, at: 0 };
 
 function joinPath(root, rel) {
   if (!root) return rel;
@@ -75,7 +84,7 @@ const key = () => JSON.stringify(location());
 const AUTO_FETCH_MS = 5 * 60 * 1000; // background `git fetch` so the ↓/↑ indicators stay current
 const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
 
-function openFileTab({ spaceId, kind, path, root, on, name, pin, stage = null }) {
+function openFileTab({ spaceId, kind, path, root, on, name, pin, stage = null, commit = null }) {
   if (!spaceId || !root || !path) return;
   const slots = { ...(shared("file-view.slots") ?? {}) };
   const allSpaces = spaces();
@@ -97,10 +106,8 @@ function openFileTab({ spaceId, kind, path, root, on, name, pin, stage = null })
     s.spaceId === spaceId &&
     ((s.tabId && spaceTabIds.has(s.tabId) && liveFileTabs.has(s.tabId)) || (!s.tabId && now - (s.updatedAt ?? 0) <= 5000));
 
-  const normOn = on ?? null;
-  const existing = Object.values(slots).find(
-    (s) => isLiveInSpace(s) && s.root === root && s.path === path && s.kind === kind && (s.on ?? null) === normOn && (s.stage ?? null) === stage,
-  );
+  const target = { kind, path, root, on, stage, commit, name };
+  const existing = Object.values(slots).find((s) => isLiveInSpace(s) && sameTarget(s, target));
   if (existing) {
     if (pin && existing.preview) {
       existing.preview = false;
@@ -114,7 +121,7 @@ function openFileTab({ spaceId, kind, path, root, on, name, pin, stage = null })
 
   const previewSlot = Object.values(slots).find((s) => isLiveInSpace(s) && s.preview);
   if (previewSlot) {
-    Object.assign(previewSlot, { kind, path, root, on: normOn, stage, name, preview: !pin, updatedAt: now });
+    Object.assign(previewSlot, retarget(target), { preview: !pin, updatedAt: now });
     setShared("file-view.slots", slots);
     if (previewSlot.tabId) {
       run("tab.rename", { id: previewSlot.tabId, name });
@@ -124,7 +131,7 @@ function openFileTab({ spaceId, kind, path, root, on, name, pin, stage = null })
   }
 
   const slotId = `fv-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-  const entry = { spaceId, tabId: null, kind, path, root, on: normOn, stage, name, preview: !pin, updatedAt: now };
+  const entry = { spaceId, tabId: null, ...retarget(target), preview: !pin, updatedAt: now };
   slots[slotId] = entry;
   setShared("file-view.slots", slots);
   run("tab.new", { name, space: spaceId, mod: "dg-file-view", props: { slotId, ...entry, beforeTabs: [...spaceTabIds] } });
@@ -138,7 +145,7 @@ function activeOpenDiff(spaceId, root, on) {
   const match = Object.values(slots).find(
     (s) => s?.tabId === activeTabId && s.root === root && s.kind === "diff" && (s.on ?? null) === (on ?? null),
   );
-  return match ? { path: match.path, stage: match.stage ?? null } : null;
+  return match ? { path: match.path, stage: match.stage ?? null, sha: match.commit?.sha ?? null } : null;
 }
 
 export default class ChangesTabs extends View {
@@ -159,6 +166,11 @@ export default class ChangesTabs extends View {
     this.inputs = new Map(); // root -> InputState (survives context changes, so a typed message is not lost)
     this.collapsed = {}; // root -> bool; unset = collapsed only when the repo has no changes
     this.syncAction = null; // { root, action }
+    this.mode = readMode();
+    this.history = newHistory(); // one repo's commit history (history.js), shown in History mode
+    this.historyRoot = null; // the repo History shows; null = the focused repo
+    this.historyScroll = VirtualListScrollHandle.new();
+    this.acx = cx; // init's AsyncContext: the history list's item clicks get no cx of their own
     this.handle = cx.focus_handle();
     this.refresh(cx);
     cx.timer.every(500, (cx) => this.refreshIfDue(cx));
@@ -242,7 +254,7 @@ export default class ChangesTabs extends View {
   // Reads one repo. Never throws: a broken repo shows its error in its own block and does not hide the others.
   async loadRepo(root, on, state, request, cx, scans) {
     const git = (args) => exec("git", [...READ, ...args], { cwd: root, on });
-    const base = { root, name: repoName(root), files: [], branch: null, repoSlug: null, ahead: 0, behind: 0, hasUpstream: false, hasHead: false, limited: false, error: null };
+    const base = { root, name: repoName(root), files: [], branch: null, head: null, repoSlug: null, ahead: 0, behind: 0, hasUpstream: false, hasHead: false, limited: false, error: null };
     try {
       const after = request.visiting || request.force ? Date.now() + 1 : state.dirty.get(root) || (state.last.get(root) ?? -1) + 1;
       const scan = await repoStatus(root, on, { ...request, after }, cx, () => this.current(state));
@@ -292,7 +304,7 @@ export default class ChangesTabs extends View {
         if (!fresh && xy[0] !== " ") files.push({ path, status: letter(xy[0], false), section: "staged", fresh: false, add: 0, del: 0, ...stagedStats[path] });
         if (fresh || xy[1] !== " ") files.push({ path, status: letter(xy[1], fresh), section: "changes", fresh, add: 0, del: 0, ...workStats[path] });
       }
-      return { ...base, files, branch, repoSlug, ahead, behind, hasUpstream, hasHead: head.code === 0, limited: entries.length > 1000 };
+      return { ...base, files, branch, head: head.code === 0 ? head.stdout.trim() : null, repoSlug, ahead, behind, hasUpstream, hasHead: head.code === 0, limited: entries.length > 1000 };
     } catch (e) { return { ...base, error: String(e) }; }
   }
 
@@ -309,6 +321,7 @@ export default class ChangesTabs extends View {
       this.note = null;
       this.pendingDiscard = null;
       this.loading = false;
+      this.historyRoot = null; // the History repo choice lives per context
     }
     const state = this.state, now = Date.now();
     if (!cwd) {
@@ -342,6 +355,8 @@ export default class ChangesTabs extends View {
         this.repos = repos;
         this.error = null;
         for (const r of repos) if (!r.error) this.watch(r.root, state, cx);
+        // History has no timer or watch of its own: it follows this refresh.
+        if (window()?.active !== false) this.syncHistory(cx);
       } catch (e) { if (this.current(state)) this.error = String(e); }
       finally { if (this.state === state) this.loading = false; cx.notify(); }
     });
@@ -393,6 +408,105 @@ export default class ChangesTabs extends View {
       name,
       pin,
     });
+  }
+
+  setMode(mode, cx) {
+    if (this.mode === mode) return;
+    this.mode = mode;
+    try { localStorage.setItem(MODE_KEY, mode); } catch {}
+    this.syncHistory(cx);
+    cx.notify();
+  }
+
+  // The repo History shows. When the chosen one is gone, the focused repo (else the first), with a fresh state.
+  historyRepo() {
+    const r = this.repos.find((x) => x.root === this.historyRoot) ?? this.repos[0];
+    if (r && r.root !== this.historyRoot) {
+      this.historyRoot = r.root;
+      if (this.history.root !== r.root) this.history = newHistory();
+    }
+    return r ?? null;
+  }
+
+  pickHistoryRepo(root, cx) {
+    if (root === this.historyRoot) return;
+    this.historyRoot = root;
+    this.history = newHistory();
+    this.syncHistory(cx);
+    cx.notify();
+  }
+
+  historyGit(root, on) {
+    return (args) => exec("git", args, { cwd: root, on, timeout: 30000 });
+  }
+
+  // Reads what moved for the History repo (history.js sync). One at a time; a call made meanwhile runs after it.
+  syncHistory(cx) {
+    if (this.mode !== "history") return;
+    if (this.historySyncing) { this.historyAgain = true; return; }
+    const r = this.historyRepo();
+    if (!r || r.error) return;
+    const h = this.history, root = r.root, on = this.on ?? null;
+    const args = { root, on, head: r.head, branch: r.branch, dirty: new Set(r.files.map((f) => f.path)).size };
+    this.historySyncing = true;
+    cx.spawn(async (cx) => {
+      let changed = false;
+      try { changed = await sync(h, this.historyGit(root, on), args); }
+      finally {
+        this.historySyncing = false;
+        if (changed && h === this.history) cx.notify();
+        if (this.historyAgain) { this.historyAgain = false; this.syncHistory(cx); }
+      }
+    });
+  }
+
+  // on_item_click of the history list (history-view.js); `h` and `version` are what was drawn.
+  historyClick(key, h, version) {
+    const cx = this.acx;
+    if (!cx || h !== this.history || h.version !== version) return;
+    if (key === "work") return this.setMode("changes", cx);
+    if (key === "more") {
+      if (loadMore(h)) this.syncHistory(cx);
+      return;
+    }
+    if (key.startsWith("m:") || key.startsWith("x:")) return;
+    if (key.startsWith("f:")) {
+      const target = resolve(h, key);
+      if (!target) return;
+      const now = Date.now(), pin = lastFileClick.key === key && now - lastFileClick.at <= 400;
+      lastFileClick = { key, at: now };
+      openFileTab({
+        spaceId: this.spaceId ?? spaces().find((s) => s.active)?.id,
+        kind: "diff",
+        stage: "commit",
+        commit: { sha: target.sha, from: target.from, title: target.title },
+        path: target.path,
+        root: h.root,
+        on: h.on,
+        name: `${target.path.split("/").pop() || target.path} @ ${target.sha.slice(0, 7)}`,
+        pin,
+      });
+      cx.notify();
+      return;
+    }
+    if (!h.index.has(key)) return;
+    h.open = h.open === key ? null : key;
+    if (h.open) {
+      const git = this.historyGit(h.root, h.on);
+      cx.spawn(async (cx) => {
+        await detail(h, git, key);
+        if (h === this.history) cx.notify();
+      });
+    }
+    cx.notify();
+  }
+
+  // The file item of the open commit whose diff is the active tab, or null.
+  historyActiveKey(spaceId) {
+    const h = this.history, active = h.open ? activeOpenDiff(spaceId, h.root, h.on) : null;
+    if (active?.stage !== "commit" || active.sha !== h.open) return null;
+    const n = h.details.get(h.open)?.files?.findIndex((f) => f.path === active.path) ?? -1;
+    return n >= 0 && n < FILES ? `f:${h.open}:${n}` : null;
   }
 
   syncGit(r, action, cx) {
@@ -891,6 +1005,54 @@ export default class ChangesTabs extends View {
 
     const single = !multi ? repos[0] : null;
     const emptyText = this.error || (this.loading ? "Loading changes…" : "No folder");
+    const changesMode = this.mode !== "history";
+
+    // A clickable chip, in the style of the multirepo header's quick action.
+    const chip = (id, label, selected, fn) =>
+      div()
+        .id(id)
+        .h(20)
+        .px(7)
+        .flex()
+        .items_center()
+        .rounded(5)
+        .border_1()
+        .border_color(selected ? t.accent : t.border)
+        .bg(selected ? t.selected : t.raised)
+        .text_size(10.5)
+        .text_color(selected ? t.foreground : t.muted)
+        .cursor_pointer()
+        .hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_click((_e, cx) => fn(cx))
+        .child(label);
+
+    // History mode: repo chips (2+ repos), then the commit list of one repo.
+    const historyPane = () => {
+      const hr = this.historyRepo(), h = this.history, version = h.version;
+      return v_flex()
+        .flex_1()
+        .min_h(0)
+        .when(multi, (e) =>
+          e.child(
+            h_flex()
+              .flex_none()
+              .flex_wrap()
+              .gap(4)
+              .px(10)
+              .py(6)
+              .border_b(1)
+              .border_color(t.border)
+              .children(repos.map((r) => chip(`history-repo-${r.root}`, r.name, r.root === hr?.root, (cx) => this.pickHistoryRepo(r.root, cx)))),
+          ),
+        )
+        .child(
+          !hr
+            ? div().p(14).text_color(t.dim).child(emptyText)
+            : hr.error
+              ? div().p(14).text_color(t.ansi1).child(hr.error)
+              : historyBody({ h, t, scroll: this.historyScroll, activeKey: this.historyActiveKey(spaceId), onClick: (key) => this.historyClick(key, h, version) }),
+        );
+    };
 
     return v_flex()
       .id("changes-tabs")
@@ -916,9 +1078,14 @@ export default class ChangesTabs extends View {
           .items_center()
           .border_b(1)
           .border_color(t.border)
-          .child(div().font_semibold().child("Changes"))
+          .child(
+            h_flex()
+              .gap(4)
+              .child(chip("changes-mode-changes", "Changes", changesMode, (cx) => this.setMode("changes", cx)))
+              .child(chip("changes-mode-history", "History", !changesMode, (cx) => this.setMode("history", cx))),
+          )
           .child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(multi ? `${fileCount} files · ${repos.length} repos` : `${fileCount} files`))
-          .when(multi, (e) =>
+          .when(multi && changesMode, (e) =>
             e.child(
               div()
                 .id("changes-toggle-all")
@@ -941,8 +1108,9 @@ export default class ChangesTabs extends View {
           .child(div().text_size(11).text_color(t.ansi2).child(`+${add}`))
           .child(div().text_size(11).text_color(t.ansi1).child(`−${del}`)),
       )
-      .when(Boolean(single) && !single.error, (el) => el.child(branchBar(single)))
-      .child(
+      .when(changesMode && Boolean(single) && !single.error, (el) => el.child(branchBar(single)))
+      .when(!changesMode, (el) => el.child(historyPane()))
+      .when(changesMode, (el) => el.child(
         div()
           .flex_1()
           .min_h(0)
@@ -962,8 +1130,8 @@ export default class ChangesTabs extends View {
               .when(!repos.length, (e) => e.child(div().p(8).text_color(t.dim).child(emptyText))),
           )
           .child(Scrollbar.vertical("changes-list").absolute().inset_0()),
-      )
-      .when(limited, (el) => el.child(div().px(12).py(4).text_size(11).text_color(t.dim).child("Showing the first 1,000 changed files per repo")))
+      ))
+      .when(changesMode && limited, (el) => el.child(div().px(12).py(4).text_size(11).text_color(t.dim).child("Showing the first 1,000 changed files per repo")))
       .when(Boolean(this.note), (e) =>
         e.child(
           h_flex()
@@ -987,6 +1155,6 @@ export default class ChangesTabs extends View {
             ),
         ),
       )
-      .when(Boolean(single) && !single.error, (el) => el.child(commitBox(single)));
+      .when(changesMode && Boolean(single) && !single.error, (el) => el.child(commitBox(single)));
   }
 }
