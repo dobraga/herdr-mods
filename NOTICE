@@ -25,3 +25,12 @@ patch only ever carries content edits; git-guard takes the expected checkout roo
 object; words takes a per-file budget and markTokens merges word marks into syntax tokens;
 diff-layout.js (wrapping, unified and split layout, Auto) is written for this mod and is not from
 upstream. Each ported file carries its own header naming what changed.
+dg-changes's commit history (History mode) is partly adapted from herdr-powertools
+(https://github.com/stefanoginella/herdr-powertools, packages/git-panel, Apache License 2.0,
+Copyright 2026 Stefano Ginella). The modules git-log.js, lanes.js, history.js and history-view.js in
+dg-changes/mods/dg-changes/ are ported from its git.js, lanes.js and main.js (history and row
+drawing). Changes from upstream: History is read-only, has no timer or watch of its own (it rides on
+the Changes refresh), and adds pills() for ref labels, the Uncommitted row, the commit detail items
+and passing() for lane lines through expanded rows. Each ported file carries its own header naming
+what changed. The upstream commit read for this port is 8e617533991ad1e653fdf5f1870379969bc1046c (main, retrieved 2026-12-01); the
+ported code is not necessarily at exactly that revision.
