@@ -3,9 +3,8 @@
 // its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
 // switch, right-click for its menu, drag to reorder.
 //
-// Folders (Herdr's own spaces mod, cloned): spaces dragged onto a folder's
-// header go in it, dropped on a space they join its folder, dropped below the
-// list they leave. A folder folds; right-click colors, edits or deletes it.
+// Folders (Herdr's own spaces mod, cloned): spaces join a folder by its "+" or
+// its rules, never by drag. A folder folds; right-click colors, edits or deletes it.
 // A folder can start its new spaces in a folder, and collect the spaces
 // working in folders matching its rules. A folder on this computer collects
 // another machine too, with its header and spaces, when a rule matches the
@@ -614,18 +613,6 @@ export default class Spaces extends View {
     saveFolders(machine, { ...f, list: f.list.map((x) => x.id === id ? { ...x, folded: !x.folded } : x) });
   }
 
-  // A space dropped into a folder (or out of one, with null): only one of its own
-  // machine's. Out of a folder its rules would put it in, it stays out ("").
-  drop(index, id) {
-    const s = spaces()[index], machine = s?.machine ?? null, f = folders(machine);
-    if (!s || (id && !f.list.some((x) => x.id === id))) return;
-    const of = { ...f.of };
-    if (id) of[localId(s)] = id;
-    else if (folderOf(s, f, panes())) of[localId(s)] = "";
-    else delete of[localId(s)];
-    saveFolders(machine, { ...f, of });
-  }
-
   // A space made from a folder (its + or its menu) goes in it: the first new space
   // on that machine, once Herdr has made it. Returns that space's id, also for
   // one made in no folder (a machine's +), so join leaves it alone.
@@ -727,27 +714,6 @@ export default class Spaces extends View {
   setFolderProfile(machine, folderId, profileId) {
     const f = folders(machine);
     saveFolders(machine, { ...f, list: f.list.map((x) => x.id === folderId ? { ...x, profile: profileId ?? null } : x) });
-  }
-
-  dropOnProfile(profileId) {
-    const target = profileId ?? null;
-    if (this.pressed !== null) {
-      const s = spaces()[this.pressed], machine = s?.machine ?? null, f = folders(machine), ps = panes();
-      if (!s) return;
-      const fid = folderOf(s, f, ps);
-      if (fid) {
-        this.setFolderProfile(machine, fid, target);
-      } else {
-        const nextMap = { ...f.spaceProfiles };
-        if (target) nextMap[localId(s)] = target;
-        else delete nextMap[localId(s)];
-        saveFolders(machine, { ...f, spaceProfiles: nextMap });
-      }
-      return;
-    }
-    if (this.moving) {
-      this.setFolderProfile(this.moving.machine, this.moving.id, target);
-    }
   }
 
   saveProfile() {
@@ -901,7 +867,6 @@ export default class Spaces extends View {
 
   folderHead(f, n, machine, inside, t, collapsed, nested = false) {
     const status = URGENT.find((s) => inside.some((r) => r.w.status === s));
-    const target = this.pressed !== null && this.overFolder === f.id;
     // The folder shown in Changes/Files while it has no space (see the click below).
     const isPreview = previewed()?.folder === f.id;
     // A folder dragged over this one: a line where it would go, as for spaces.
@@ -909,9 +874,8 @@ export default class Spaces extends View {
     // As tall as a space's row, with an 18px tile where a space has its avatar.
     const head = h_flex().relative().id(`folder-${f.id}`).h(30).flex_none().px(collapsed ? 2 : 8).when(!collapsed, (el) => el.pl(indent(null, nested))).gap(9).items_center().rounded(8)
       .text_color(t.foreground).cursor_pointer()
-      .when(target, (el) => el.bg(t.selected).border_1().border_color(t.accent))
-      .when(!target && isPreview, (el) => el.bg(t.selected))
-      .when(!target && !isPreview, (el) => el.hover((s) => s.bg(t.hover)))
+      .when(isPreview, (el) => el.bg(t.selected))
+      .when(!isPreview, (el) => el.hover((s) => s.bg(t.hover)))
       .when(Boolean(moving) && moving.id === f.id && this.overMove !== f.id, (el) => el.opacity(0.5))
       .when(Boolean(aimed), (el) => el.child(div().absolute().left(0).right(0).h(2).bg(t.accent)
         .when(moving.index < n, (line) => line.bottom(0)).when(moving.index > n, (line) => line.top(0))))
@@ -922,8 +886,7 @@ export default class Spaces extends View {
         if (this.moving && (this.overMove !== over || this.overProfile !== null)) { this.overMove = over; this.overProfile = null; cx.notify(); }
       })
       .on_mouse_up("left", (_e, cx) => {
-        if (this.pressed !== null) this.drop(this.pressed, f.id);
-        else if (this.moving && this.moving.id !== f.id && this.overMove === f.id) this.reorder(machine, this.moving.id, f.id);
+        if (this.moving && this.moving.id !== f.id && this.overMove === f.id) this.reorder(machine, this.moving.id, f.id);
         this.pressed = null; this.over = null; this.overFolder = null; this.moving = null; this.overMove = null; this.overProfile = null;
         cx.notify();
       })
@@ -1439,8 +1402,8 @@ export default class Spaces extends View {
           this.pressed = null;
           this.over = null;
           this.overProfile = null;
-          // Dropped on a space: it goes to that place, and into that space's folder.
-          if (from !== null && over === i && from !== i) { this.drop(from, folder); run("space.move", { id: spaces()[from].id, index: i + 1 }); }
+          // Dropped on a space: it goes to that place (its folder stays).
+          if (from !== null && over === i && from !== i) { run("space.move", { id: spaces()[from].id, index: i + 1 }); }
           else if (from === i) { endPreview(); run("space.select", { id: w.id }); }
           cx.notify();
         })
@@ -1548,9 +1511,6 @@ export default class Spaces extends View {
       changed = true;
     }
     if (changed) setShared("space.colors", kept);
-    // While a space in a folder is dragged, a place to drop it out of the folder.
-    const dragged = this.pressed !== null ? sp[this.pressed] : null;
-    const leaving = Boolean(dragged && folderOf(dragged, folders(dragged.machine ?? null), ps));
     const dragging = this.pressed !== null || this.moving !== null;
     const prof = activeProfile();
     const profilesList = getProfiles();
@@ -1559,7 +1519,6 @@ export default class Spaces extends View {
     const profChip = (pid, label) => {
       const on = prof === pid;
       const keyId = pid ?? "all";
-      const dropOver = dragging && this.overProfile === keyId;
       const alert = pid && !on ? this.profileAlert(pid, sp, ps) : null;
       return h_flex()
         .id(`profile-chip-${keyId}`)
@@ -1571,24 +1530,11 @@ export default class Spaces extends View {
         .cursor_pointer()
         .text_size(11.5)
         .border_1()
-        .border_color(dropOver ? t.accent : on ? t.border : t.chrome)
-        .bg(dropOver ? t.selected : on ? t.selected : t.chrome)
+        .border_color(on ? t.border : t.chrome)
+        .bg(on ? t.selected : t.chrome)
         .text_color(on ? t.foreground : t.muted)
         .when(on, (el) => el.font_medium())
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_mouse_move((_e, cx) => {
-          if (dragging && this.overProfile !== keyId) {
-            this.overProfile = keyId; this.over = null; this.overFolder = null; this.overMove = null;
-            cx.notify();
-          }
-        })
-        .on_mouse_up("left", (_e, cx) => {
-          if (dragging) {
-            this.dropOnProfile(pid);
-            this.pressed = null; this.over = null; this.overFolder = null; this.moving = null; this.overMove = null; this.overProfile = null;
-            cx.notify();
-          }
-        })
         .on_click(() => this.pickProfile(pid))
         .when(Boolean(pid), (el) =>
           el.on_mouse_down("right", (_e, cx) => {
@@ -1662,17 +1608,11 @@ export default class Spaces extends View {
       .child(v_flex().flex_1().min_h(0).px(8).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
         // A block above growing, or the window resizing, shrinks this list and can push the active space out.
         .on_size_change((_size, cx) => { if (this.activeAt >= 0) { this.scroll.scroll_to_item(this.activeAt); cx.notify(); } })
-        // Released anywhere but on a space or a folder: out of its folder.
+        // Released anywhere else: the drag ends.
         .on_mouse_up("left", (_e, cx) => {
-          if (this.pressed !== null) this.drop(this.pressed, null);
           this.pressed = null; this.over = null; this.overFolder = null; this.moving = null; this.overMove = null; this.overProfile = null;
           cx.notify();
         })
-        .children(rows)
-        .when(leaving && !collapsed, el => el.child(div().id("folder-out").mt(6).h(34).flex_none().flex().items_center().justify_center()
-          .rounded(8).border_1().border_dashed().border_color(this.overFolder === "out" ? t.accent : t.border)
-          .text_size(12).text_color(this.overFolder === "out" ? t.foreground : t.dim)
-          .on_mouse_move((_e, cx) => { if (this.overFolder !== "out") { this.overFolder = "out"; this.over = null; cx.notify(); } })
-          .child("Drop here to take it out of its folder"))));
+        .children(rows));
   }
 }
