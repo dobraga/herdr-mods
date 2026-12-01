@@ -1,6 +1,6 @@
 # Plan: commit history and commit diffs in dg-changes
 
-Status: DRAFT, awaiting approval.
+Status: IMPLEMENTED on branch feat/changes-history (commits bbfaf54..6f98c97); T1-T9 done and verified (102 bun tests, 95 node tests, herdr-app check passes for both mods); live check steps 1-7 NOT yet done by the person; UI validated by build/tests only, NOT tested live.
 
 ## Scope
 
@@ -139,17 +139,28 @@ Python tests (`open-with`) are not run: no Python file changes.
 
 ## Todo
 
-- [ ] Create branch `feat/changes-history` off `main`
-- [ ] T1 git-log.js + tests
-- [ ] T2 lanes.js + tests
-- [ ] T3 slots.js + tests
-- [ ] T4 dg-file-view commit source
-- [ ] T5 history.js + tests
-- [ ] T6 history-view.js
-- [ ] T7 main.js wiring
-- [ ] T8 NOTICE + READMEs + RECIPEs
-- [ ] T9 verify (all Verification commands pass)
+- [x] Create branch `feat/changes-history` off `main`
+- [x] T1 git-log.js + tests
+- [x] T2 lanes.js + tests
+- [x] T3 slots.js + tests
+- [x] T4 dg-file-view commit source
+- [x] T5 history.js + tests
+- [x] T6 history-view.js
+- [x] T7 main.js wiring
+- [x] T8 NOTICE + READMEs + RECIPEs
+- [x] T9 verify (all Verification commands pass)
 - [ ] Live check steps 1-7 done by the person
+
+After the live steps pass, this file moves to `docs/tasks/archive/2026-12-plan-commit-history.md` in the same PR.
+
+## As built (deviations)
+
+- (a) `history.js` adds an exported `resolve(h, key)`, extra state (`tree`, `head`, `branch`, `logged`, `gen`) and `items().width`; `detail()` checks the git exit code (error + retry). Commit items carry `open`; msg/file/more-files items carry `color` (the commit's lane colour).
+- (b) `history-view.js` exports one entry `historyBody({h, t, scroll, activeKey, onClick})`, discards `cx` from `on_item_click`, and has the 1px-div fallback when `window.paint_path` is unavailable.
+- (c) `dg-changes/main.js` keeps init's AsyncContext (`this.acx`) for notify/spawn in click handlers [UNVERIFIED: live step 2; fix is `(key, cx) => onClick?.(key, cx)` in `history-view.js`]. Opening a commit does not bump `h.version` (if live step 2 shows layout glitches, bump it on open/detail).
+- (d) `slots.js` `retarget()` does not set `preview`/`updatedAt`; `main.js` adds them.
+- (e) Follow-up requested by the person after seeing it: the open commit row gets the selected background and bold subject, and its message/file rows are grouped with a raised background and a 2px lane-colour bar (option 1 of 3; options 2 "dim the others" and 3 "sticky header" not built).
+- (f) Diff reviews of T4, T5, T7 had no Blockers; T5's two Majors (detail exit codes, gen-race tests) were fixed.
 
 ## Rollback
 
@@ -157,5 +168,5 @@ Everything lives on `feat/changes-history`; before merge, drop the branch. After
 
 ## Open questions
 
-- M10: `passing(row)` and the `through` field only draw lane lines across expanded detail rows; the goal does not need them. Keep the visual continuity (extra export and draw path), or drop `passing`/`through` and leave the expanded rows without lane lines?
-- M11: the details cache (60), the path `Map` cleared past 4000, `MOST = 5000` and `loadMore` have no measured need. Keep the upstream-like behaviour for safety on large repos, or start with `PAGE` paging and the per-commit read only, and add the caches and the cap if a real repo needs them?
+- M10: `passing(row)` and the `through` field only draw lane lines across expanded detail rows; the goal does not need them. Keep the visual continuity (extra export and draw path), or drop `passing`/`through` and leave the expanded rows without lane lines? Decision (2026-12-01): kept as built (the plan was approved with them); revisit after the live check.
+- M11: the details cache (60), the path `Map` cleared past 4000, `MOST = 5000` and `loadMore` have no measured need. Keep the upstream-like behaviour for safety on large repos, or start with `PAGE` paging and the per-commit read only, and add the caches and the cap if a real repo needs them? Decision (2026-12-01): kept as built (the plan was approved with them); revisit after the live check.
