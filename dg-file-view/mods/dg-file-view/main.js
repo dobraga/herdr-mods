@@ -2700,7 +2700,7 @@ export default class FileView extends View {
     }
     if (width === 0 && !this.diffMeasure) {
       this.diffMeasure = true;
-      setTimeout(() => { this.diffMeasure = false; cx.notify(); }, 50);
+      cx.timer.after(50, (cx) => { this.diffMeasure = false; cx.notify(); });
     }
     return this.diffLayout;
   }
