@@ -15,7 +15,7 @@ import { groupTabs, tabKey, worktreesFirst } from "./groups.js";
 import { iconFor, iconPath } from "./icon-for.js"; // copy of files-tabs' (as tabs-folders keeps one)
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { spaces, agents, machines, panes, run, openOverlay, closeOverlay, props, exec, hc, theme, shared, setShared, watchFolder, window, layout, pickFolder, home, appHome, checking, nextCommand, readTextFile } from "herdr";
+import { spaces, focused, agents, machines, panes, run, openOverlay, closeOverlay, props, exec, hc, theme, shared, setShared, watchFolder, window, layout, pickFolder, home, appHome, checking, nextCommand, readTextFile } from "herdr";
 
 // Sidebar style from Settings → Look: "tree" (a header per worktree, split tabs one pane per line)
 // or "compact" (one line per tab, a split tab's panes as icons, a worktree's branch on the right).
@@ -110,6 +110,15 @@ async function expand(machine, path) {
 // (see adopt). machine null is this computer and goes to Herdr as "": left out,
 // a click's space.new lands on the machine in front. Only undefined (the
 // Spaces header's +) leaves the choice to Herdr.
+// Going to a space or tab by hand ends a folder preview (even when it is already the shown one).
+const endPreview = () => { if (shared("space-folders.preview")) setShared("space-folders.preview", null); };
+
+// The folder being previewed (Changes/Files show it while it has no space), or null: it ends when the shown space or pane changes.
+const previewed = () => {
+  const pv = shared("space-folders.preview");
+  return pv && pv.space === (spaces().find((x) => x.active)?.id ?? null) && pv.pane === (focused()?.pane ?? null) ? pv : null;
+};
+
 async function newSpaceIn(machine, id) {
   setShared("space-folders.new", {
     machine,
@@ -893,13 +902,16 @@ export default class Spaces extends View {
   folderHead(f, n, machine, inside, t, collapsed, nested = false) {
     const status = URGENT.find((s) => inside.some((r) => r.w.status === s));
     const target = this.pressed !== null && this.overFolder === f.id;
+    // The folder shown in Changes/Files while it has no space (see the click below).
+    const isPreview = previewed()?.folder === f.id;
     // A folder dragged over this one: a line where it would go, as for spaces.
     const moving = this.moving, aimed = moving && moving.id !== f.id && this.overMove === f.id;
     // As tall as a space's row, with an 18px tile where a space has its avatar.
     const head = h_flex().relative().id(`folder-${f.id}`).h(30).flex_none().px(collapsed ? 2 : 8).when(!collapsed, (el) => el.pl(indent(null, nested))).gap(9).items_center().rounded(8)
       .text_color(t.foreground).cursor_pointer()
       .when(target, (el) => el.bg(t.selected).border_1().border_color(t.accent))
-      .when(!target, (el) => el.hover((s) => s.bg(t.hover)))
+      .when(!target && isPreview, (el) => el.bg(t.selected))
+      .when(!target && !isPreview, (el) => el.hover((s) => s.bg(t.hover)))
       .when(Boolean(moving) && moving.id === f.id && this.overMove !== f.id, (el) => el.opacity(0.5))
       .when(Boolean(aimed), (el) => el.child(div().absolute().left(0).right(0).h(2).bg(t.accent)
         .when(moving.index < n, (line) => line.bottom(0)).when(moving.index > n, (line) => line.top(0))))
@@ -915,7 +927,16 @@ export default class Spaces extends View {
         this.pressed = null; this.over = null; this.overFolder = null; this.moving = null; this.overMove = null; this.overProfile = null;
         cx.notify();
       })
-      .on_click(() => this.toggleFolder(machine, f.id))
+      .on_click(() => {
+        this.toggleFolder(machine, f.id);
+        // Also go to the folder's space (when none of its spaces is shown), so Changes, Files... follow it, with or without tabs.
+        const mine = inside.filter((r) => !r.virtual);
+        if (mine.length && !mine.some((r) => r.w.active)) run("space.select", { id: mine[0].w.id });
+        // A folder with no space: Changes and Files show its start path until the shown space or pane changes.
+        const start = f.path;
+        if (mine.length || !start) setShared("space-folders.preview", null);
+        else expand(machine, start).then((path) => setShared("space-folders.preview", { folder: f.id, path, on: machine ?? null, space: spaces().find((x) => x.active)?.id ?? null, pane: focused()?.pane ?? null })).catch(() => {});
+      })
       .on_mouse_down("right", () => openOverlay({ mod: "dg-spaces", kind: "popup", width: 230, height: 210, props: { folderMenu: f.id, machine } }));
     // Built like a space's avatar: a filled 18px tile in the folder's color, its mark in white.
     const tile = h_flex().size(18).flex_none().rounded(5).items_center().justify_center().bg(f.color ? (MARK[f.color] ?? f.color) : t.dim)
@@ -1229,9 +1250,10 @@ export default class Spaces extends View {
       const tabPs = group(tab);
       const multi = tabPs.length > 1;
       const lead = tabPs.find((p) => p.program?.agent) ?? tabPs[0];
-      const current = host.active && tab.active;
+      const current = host.active && tab.active && !previewed();
       const gap = n > 0 && (multi || group(tabs[n - 1].tab).length > 1) ? 4 : 0;
       const select = (pane) => {
+        endPreview();
         if (!host.active) run("space.select", { id: host.id });
         if (!tab.active) run("tab.select", { id: tab.id });
         if (pane && multi) run("pane.focus", { pane: pane.pane });
@@ -1325,14 +1347,15 @@ export default class Spaces extends View {
       return div().size(6).rounded(3).bg(t.dim);
     };
     const select = ({ w: host, tab }) => {
+      endPreview();
       if (!host.active) run("space.select", { id: host.id });
       if (!tab.active) run("tab.select", { id: tab.id });
     };
     return lines.map((line, n) => {
-      const current = line.some((e) => e.w.active && e.tab.active);
+      const current = !previewed() && line.some((e) => e.w.active && e.tab.active);
       const blocked = line.some((e) => e.tab.status === "blocked");
       const icons = line.map((e) => {
-        const on = e.w.active && e.tab.active;
+        const on = e.w.active && e.tab.active && !previewed();
         const working = e.tab.status === "working" || ps.some((p) => p.tab === e.tab.id && p.status === "working");
         return div().id(`space-ctab-${e.tab.id}`).relative().flex_none().p(3).rounded(4)
           .when(on, (el) => el.bg(t.selected))
@@ -1355,7 +1378,12 @@ export default class Spaces extends View {
         .rounded(6)
         .text_size(11.5)
         .text_color(t.muted)
+        .cursor_pointer()
         .when(current, (el) => el.bg(t.raised))
+        .when(!current, (el) => el.hover((s) => s.bg(t.hover)))
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        // The whole line is a target: it goes to the line's current tab, else its first.
+        .on_click((_e, cx) => { cx.stop_propagation(); select(line.find((e) => e.w.active && e.tab.active) ?? line[0]); })
         .child(div().flex_none().text_color(t.dim).child(n === lines.length - 1 ? "└─" : "├─"))
         .child(h_flex().flex_1().min_w(0).gap(2).items_center().children(icons))
         .when(Boolean(line.branch), (el) => el.child(h_flex().flex_none().max_w(110).gap(4).items_center().text_color(t.dim)
@@ -1366,7 +1394,7 @@ export default class Spaces extends View {
   }
 
   row({ w, i, g, tree, folder, nested, items, virtual }, t) {
-    const on = w.active;
+    const on = w.active && !previewed();
     const blockedCount = this.blocked?.get(w.id) ?? (w.status === "blocked" ? 1 : 0);
     const doneCount = this.done?.get(w.id) ?? (w.status === "done" ? 1 : 0);
     const tabs = items ?? w.tabs ?? [];
@@ -1413,13 +1441,14 @@ export default class Spaces extends View {
           this.overProfile = null;
           // Dropped on a space: it goes to that place, and into that space's folder.
           if (from !== null && over === i && from !== i) { this.drop(from, folder); run("space.move", { id: spaces()[from].id, index: i + 1 }); }
-          else if (from === i) run("space.select", { id: w.id });
+          else if (from === i) { endPreview(); run("space.select", { id: w.id }); }
           cx.notify();
         })
         .on_mouse_down("right", () => this.menu(w)))
       .when(Boolean(virtual), (el) => el.cursor_pointer().on_click((_e, cx) => {
         const first = items?.[0];
         if (!first) return;
+        endPreview();
         if (!first.w.active) run("space.select", { id: first.w.id });
         if (!first.tab.active) run("tab.select", { id: first.tab.id });
       }))

@@ -10,7 +10,9 @@ import { annotate, toggleClick, toggleExpired, pluginToggleArgs, toggleSuccessTe
 import { parseReport, parseDoctor, parsePrune, parseLog, matchSkill, badge, actions, archiveClick, passesFilter, maintenanceView, consolidateOutcome } from "./usage.js";
 
 function location() {
-  const space = spaces().find((s) => s.active), f = focused();
+  const space = spaces().find((s) => s.active), live = focused();
+  // With no terminal in the shown space, focused() can still report the previous space's pane: ignore it.
+  const f = live && space && live.space !== space.id ? null : live;
   const allPanes = panes();
   const pane = f?.pane ? allPanes.find((p) => p.pane === f.pane) : null;
   const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;

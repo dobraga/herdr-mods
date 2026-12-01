@@ -88,7 +88,9 @@ function until(iso) {
 const duration = (sec) => (!Number.isFinite(sec) ? "—" : sec < 60 ? `${sec}s` : sec < 3600 ? `${Math.round(sec / 60)}m` : `${Math.floor(sec / 3600)}h${String(Math.round((sec % 3600) / 60)).padStart(2, "0")}`);
 
 function location() {
-  const space = spaces().find((s) => s.active), f = focused();
+  const space = spaces().find((s) => s.active), live = focused();
+  // With no terminal in the shown space, focused() can still report the previous space's pane: ignore it.
+  const f = live && space && live.space !== space.id ? null : live;
   const allPanes = panes();
   const pane = f?.pane ? allPanes.find((p) => p.pane === f.pane) : null;
   const spaceTabIds = new Set((space?.tabs ?? []).map((t) => t.id));
