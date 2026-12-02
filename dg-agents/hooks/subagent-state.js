@@ -21,7 +21,7 @@ else {
 }
 
 // `view <file> <agent|shell> [record]`: follow a sub-agent transcript (or a shell's output) as
-// readable lines. The mod runs it in a helper terminal and peeks it. Exits once the record says done.
+// readable lines. The mod runs it in a helper terminal and peeks it. Stays open 10 min after the record says done.
 function view() {
   const [, , , file, kind, rec] = process.argv;
   const c = (n, t) => `\x1b[${n}m${t}\x1b[0m`;
@@ -40,7 +40,7 @@ function view() {
       return [];
     });
   };
-  let pos = 0, buf = "", first = true;
+  let pos = 0, buf = "", first = true, ended = false;
   const done = () => { try { return JSON.parse(fs.readFileSync(rec, "utf8")).status === "done"; } catch { return Boolean(rec) && kind !== "shell"; } };
   const tick = () => {
     let st; try { st = fs.statSync(file); } catch { return console.log(c(2, "(waiting for output)")); }
@@ -59,7 +59,12 @@ function view() {
       if (skip) lines.shift();
       for (const l of lines) for (const o of fmt(l)) console.log(o);
     }
-    if (kind !== "shell" && done()) { console.log(c(2, "-- finished --")); process.exit(0); }
+    // Stay open after the agent ends so the peek can still be read; a viewer nobody closes exits later.
+    if (kind !== "shell" && !ended && done()) {
+      ended = true;
+      console.log(c(2, "-- finished (this view closes in 10 min) --"));
+      setTimeout(() => process.exit(0), 10 * 60 * 1000);
+    }
   };
   tick();
   setInterval(tick, 700);
