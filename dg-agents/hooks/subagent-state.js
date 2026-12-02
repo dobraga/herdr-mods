@@ -28,12 +28,15 @@ function description(p) {
 }
 
 function run(p) {
+  if (process.env.DG_AGENTS_DEBUG) fs.appendFileSync(path.join(root, "debug.log"), JSON.stringify(p) + "\n");
   if (!terminal || !p.agent_id) return;
   const dir = path.join(root, terminal);
   const file = path.join(dir, `${p.agent_id}.json`);
   fs.mkdirSync(dir, { recursive: true });
   let prev = {};
   try { prev = JSON.parse(fs.readFileSync(file, "utf8")); } catch {}
+  // A Stop with no Start and no agent_type isn't a sub-agent we saw run (it showed up as a ghost "agent" row).
+  if (!p.agent_type && !prev.startedAt) return;
   const stop = p.hook_event_name === "SubagentStop";
   const now = Date.now();
   const rec = {
