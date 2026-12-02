@@ -27,6 +27,20 @@ function view() {
   const c = (n, t) => `\x1b[${n}m${t}\x1b[0m`;
   const short = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
   let task = false;
+  // Markdown as ANSI: headings, code fences and `code`, **bold**, quotes; line breaks kept.
+  const inline = (t) => t.replace(/`([^`]+)`/g, (_, x) => `\x1b[33m${x}\x1b[0m`).replace(/\*\*([^*]+)\*\*/g, (_, x) => `\x1b[1m${x}\x1b[0m`);
+  const md = (text) => {
+    let code = false;
+    return String(text).split("\n").map((l) => {
+      if (/^\s*```/.test(l)) { code = !code; return c(2, l.trim() || "```"); }
+      if (code) return c(33, "  " + l);
+      const h = l.match(/^(#{1,6})\s+(.*)/);
+      if (h) return c(h[1].length === 1 ? "1;36" : "1;34", `${h[1]} ${h[2]}`);
+      if (/^\s*>/.test(l)) return c(2, l);
+      if (/^\s*\|/.test(l)) return c(2, l);
+      return inline(l);
+    });
+  };
   const fmt = (ln) => {
     if (kind === "shell") return [ln];
     let o; try { o = JSON.parse(ln); } catch { return []; }
@@ -34,7 +48,10 @@ function view() {
     if (o.type === "user" && !task && typeof m === "string") { task = true; return [c(1, "Task: ") + short(m, 600), ""]; }
     if (!Array.isArray(m)) return [];
     return m.flatMap((b) => {
-      if (o.type === "assistant" && b.type === "text" && b.text) return [short(b.text, 600)];
+      if (o.type === "assistant" && b.type === "text" && b.text) return [...md(b.text), ""];
+      // A background agent hands its report over through this tool: show it as text.
+      if (b.type === "tool_use" && b.name === "SubagentHandback" && b.input?.message) return [c(2, "-- report --"), ...md(b.input.message), ""];
+      if (b.type === "tool_result" && /Report delivered/.test(JSON.stringify(b.content))) return [];
       if (b.type === "tool_use") return [c(36, `> ${b.name}`) + "  " + short(b.input?.command ?? b.input?.file_path ?? b.input?.pattern ?? b.input?.description ?? JSON.stringify(b.input), 200)];
       if (b.type === "tool_result") return [c(2, "    " + short(Array.isArray(b.content) ? b.content.map((x) => x.text ?? "").join(" ") : b.content, 200))];
       return [];
