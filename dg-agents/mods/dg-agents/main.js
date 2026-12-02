@@ -156,8 +156,8 @@ export default class Agents extends View {
   // Detail window of a native sub-agent or background shell: its newest activity first.
   initDetail(cx) {
     this.lines = ["Loading..."];
-    const load = () => readTextFile(props().detail.file).then((raw) => {
-      const lines = raw == null ? ["(no output file yet)"] : (props().detail.shell ? shellLines(raw) : activityLines(raw));
+    const load = () => readTextFile(props().file).then((raw) => {
+      const lines = raw == null ? ["(no output file yet)"] : (props().shell ? shellLines(raw) : activityLines(raw));
       if (lines.join("\n") === this.lines.join("\n")) return;
       this.lines = lines;
       cx.notify();
@@ -167,7 +167,7 @@ export default class Agents extends View {
   }
 
   detailView(t) {
-    const d = props().detail;
+    const d = props();
     return v_flex().size_full().bg(t.chrome).text_size(12).text_color(t.foreground)
       .child(h_flex().flex_none().px(12).py(8).gap(8).items_center()
         .child(svg(`mods/workspace-chrome/${d.shell ? "terminal" : "layers"}.svg`).size(14).flex_none().text_color(t.dim))
@@ -279,7 +279,7 @@ export default class Agents extends View {
 
   openDetail(k) {
     if (!k.file) return run("pane.focus", { terminal: k.parent });
-    openOverlay({ mod: "agents", kind: "window", key: "agents-detail", width: 640, height: 440, props: { detail: { file: k.file, shell: Boolean(k.shell), title: k.name || "sub-agent" } } });
+    openOverlay({ mod: "agents", kind: "dialog", width: 640, height: 440, props: { detail: true, file: k.file, shell: Boolean(k.shell), title: k.name || "sub-agent" } });
   }
 
   subRow(t, s, shown, compact) {
