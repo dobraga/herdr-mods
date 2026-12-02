@@ -76,12 +76,11 @@ export default class SettingsCustom extends View {
       this.filter = this.fontInput.value();
       cx.notify();
     });
-    this.ignoreInput = InputState.new({ placeholder: "*.pyc, .venv, node_modules" });
+    this.ignoreInput = InputState.new({ placeholder: "Add a name or glob and press Enter: node_modules, *.pyc" });
     this.ignoreInput.on("change", (_e, cx) => {
-      const list = this.ignoreInput.value().split(",").map((x) => x.trim()).filter(Boolean);
-      if (JSON.stringify(list) === JSON.stringify(this.filesSettings?.quickOpenIgnore)) return;
-      this.updateFilesSettings({ quickOpenIgnore: list }, cx);
+      if (this.ignoreInput.value().includes(",")) this.addIgnored(cx);
     });
+    this.ignoreInput.on("submit", (_e, cx) => this.addIgnored(cx));
     this.renameInput = InputState.new();
     this.renameInput.on("focus", (_e, cx) => {
       this.renameFocused = true;
@@ -472,6 +471,62 @@ export default class SettingsCustom extends View {
       .child(div().pt(12).text_size(12).text_color(t.dim).child(`Settings file: ${this.inboxSettingsFile()}`));
   }
 
+  // Ignored names: chips + add input. Matching is per path segment, so an entry with "/" can never match.
+  addIgnored(cx) {
+    const raw = this.ignoreInput.value();
+    if (!raw.trim()) return;
+    const list = [...(this.filesSettings?.quickOpenIgnore ?? QUICK_OPEN_IGNORE)];
+    const bad = [];
+    for (const x of raw.split(",").map((v) => v.trim().replace(/\/+$/, "")).filter(Boolean)) {
+      if (x.includes("/")) bad.push(x);
+      else if (!list.includes(x)) list.push(x);
+    }
+    this.ignoreWarn = bad.length ? `Not added: ${bad.join(", ")}. A name matches one folder or file name, not a path (use "dist", not "src/dist").` : null;
+    this.ignoreInput.set_value("");
+    this.updateFilesSettings({ quickOpenIgnore: list }, cx);
+  }
+
+  removeIgnored(name, cx) {
+    this.ignoreWarn = null;
+    this.updateFilesSettings({ quickOpenIgnore: (this.filesSettings?.quickOpenIgnore ?? []).filter((x) => x !== name) }, cx);
+  }
+
+  resetIgnored(cx) {
+    this.ignoreWarn = null;
+    this.updateFilesSettings({ quickOpenIgnore: [...QUICK_OPEN_IGNORE] }, cx);
+  }
+
+  ignoredNames(t, list) {
+    const chip = (name) => {
+      const custom = !QUICK_OPEN_IGNORE.includes(name);
+      return h_flex()
+        .id(`st-ignore-${name}`)
+        .gap(6).pl(8).pr(4).py(3).items_center().rounded(6).border_1().text_size(12.5)
+        .border_color(custom ? t.accent : t.border)
+        .bg(custom ? t.selected : t.raised)
+        .text_color(custom ? t.foreground : t.muted)
+        .child(name)
+        .child(
+          div().id(`st-ignore-rm-${name}`).px(4).rounded(4).cursor_pointer().text_color(t.dim)
+            .hover((x) => x.bg(t.hover).text_color(t.foreground))
+            .on_click((_e, cx) => this.removeIgnored(name, cx))
+            .child("\u00d7"),
+        );
+    };
+    const isDefault = JSON.stringify(list) === JSON.stringify(QUICK_OPEN_IGNORE);
+    return v_flex()
+      .w_full().py(12).gap(8).border_b(1).border_color(t.border)
+      .child(div().text_size(14).text_color(t.foreground).child("Ignored names"))
+      .child(div().text_size(12.5).line_height("18px").text_color(t.dim).child("Hidden from Quick Open, Search in Project and the Files panel, on top of .gitignore. A name matches any folder or file with it; *.ext matches file names. Highlighted chips are yours."))
+      .child(h_flex().w_full().gap(6).flex_wrap().children(list.map(chip)))
+      .child(
+        h_flex().w_full().gap(8).items_center()
+          .child(div().flex_1().min_w(0).h(28).px(8).rounded(6).border_1().border_color(t.border).bg(t.background).child(Input.new(this.ignoreInput).w_full().h_full().text_size(12.5).text_color(t.foreground)))
+          .when(!isDefault, (el) => el.child(this.button(t, "st-ignore-reset", "Reset to defaults", (_e, cx) => this.resetIgnored(cx)))),
+      )
+      .when(Boolean(this.ignoreWarn), (el) => el.child(div().text_size(12.5).line_height("18px").text_color(t.ansi3).child(this.ignoreWarn)));
+  }
+
   async loadFilesSettings() {
     const next = { accordion: true, followActive: true, materialIcons: true, closePreview: true, diffTint: 10, tabMaxWidth: 170 };
     try {
@@ -489,7 +544,6 @@ export default class SettingsCustom extends View {
     } catch {}
     next.quickOpenIgnore ??= [...QUICK_OPEN_IGNORE];
     this.filesSettings = next;
-    this.ignoreInput.set_value(next.quickOpenIgnore.join(", "));
     setShared("files-tabs.settings", next);
   }
 
@@ -875,14 +929,7 @@ export default class SettingsCustom extends View {
           ),
         ),
       )
-      .child(
-        this.row(
-          t,
-          "Ignored names",
-          "Comma-separated names or globs left out of Quick Open (Ctrl+P), Search in Project (Ctrl+Shift+F) and the Files panel, on top of .gitignore. A name matches any folder or file with it; *.ext matches file names. Quick Open applies a change the next time it opens.",
-          div().w(260).h(28).px(8).rounded(6).border_1().border_color(t.border).bg(t.background).child(Input.new(this.ignoreInput).w_full().h_full().text_size(12.5).text_color(t.foreground)),
-        ),
-      )
+      .child(this.ignoredNames(t, st.quickOpenIgnore ?? QUICK_OPEN_IGNORE))
       .when(Boolean(this.filesError), (el) =>
         el.child(div().pt(12).text_size(12.5).text_color(t.ansi1).child(this.filesError)),
       )
