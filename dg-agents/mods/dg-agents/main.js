@@ -231,9 +231,17 @@ export default class Agents extends View {
     const id = k.address.slice(7);
     const name = `view-${id.toLowerCase().replace(/[^a-z0-9]/g, "").slice(-24)}`;
     const rec = `${home()}/.claude/herdr-subagents/${k.parent}/${id}.json`;
-    // A live viewer already has the name: that run fails and the peek still opens it.
-    hc(["run", "--bg", "--no-parent", "--no-notify", "--rm", "--name", name, "--", "node", this.script, "view", k.file, k.shell ? "shell" : "agent", rec])
-      .catch(() => {}).then(() => run("terminal.peek", { terminal: name }));
+    // The peek takes an address, not a name. A live viewer already has the name: that run
+    // fails, so look the address up in the list instead.
+    const find = async () => {
+      const r = await hc(["ls", "--json"]);
+      return JSON.parse(r.stdout).terminals?.find((t) => t.name === name)?.address;
+    };
+    hc(["run", "--json", "--bg", "--no-parent", "--no-notify", "--rm", "--name", name, "--", "node", this.script, "view", k.file, k.shell ? "shell" : "agent", rec])
+      .then((r) => { try { return JSON.parse(r.stdout).address; } catch { return null; } })
+      .then((addr) => addr || find())
+      .then((addr) => addr && run("terminal.peek", { terminal: addr }))
+      .catch(() => {});
   }
 
   subRow(t, s, shown, compact) {
