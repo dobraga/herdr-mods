@@ -193,10 +193,19 @@ function splitMdBlocks(text) {
     cur = [];
   };
   for (const line of text.split("\n")) {
-    const f = /^\s*(```|~~~)/.exec(line);
-    if (f) fence = fence ? (fence === f[1] ? null : fence) : f[1];
+    const f = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+    // A fence closes on the same character, at least as long as the opener, with nothing after it
+    // (so a ```` block can hold ``` lines).
+    const closes = f && fence && f[1][0] === fence[0] && f[1].length >= fence.length && f[2].trim() === "";
+    // A fence opened at column 0 right after a heading or paragraph starts its own block (an indented
+    // one belongs to a list item and stays with it).
+    if (f && !fence && !/^\s/.test(line)) flush();
+    if (f && !fence) fence = f[1];
+    else if (closes) fence = null;
     if (!fence && !f && line.trim() === "") flush();
     else cur.push(line);
+    // A closing fence ends its block, so a fenced block that follows with no blank line is its own block.
+    if (closes) flush();
   }
   flush();
   return blocks.map(mdEdgePipes);
