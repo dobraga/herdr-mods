@@ -247,12 +247,17 @@ export class FileTree {
     });
   }
 
-  rows(prefix, depth, out, t, activePath) {
+  rows(prefix, depth, out, t, activePath, inIgnored = false) {
     if (out.length >= TOTAL || depth > 40) return out;
-    const hidden = hiddenBy(shared("files-tabs.settings"));
+    const settings = shared("files-tabs.settings");
+    const hidden = hiddenBy(settings);
+    const showIgnored = settings?.showIgnored === true;
     for (const entry of this.entries.get(prefix) ?? []) {
       if (out.length >= TOTAL) break;
-      if (hidden(entry.name)) continue;
+      const ignored = hidden(entry.name);
+      if (ignored && !showIgnored) continue;
+      // An ignored folder dims everything inside it, so its children need no match of their own.
+      const dim = inIgnored || ignored;
       const path = prefix ? `${prefix}/${entry.name}` : entry.name;
       const open = this.folders.has(path);
       const mark = this.marks[`${this.root}/${path}`];
@@ -269,6 +274,7 @@ export class FileTree {
           .items_center()
           .rounded(7)
           .cursor_pointer()
+          .when(dim, (el) => el.opacity(0.45).italic())
           .when(selected, (el) => el.bg(t.selected))
           .hover((s) => s.bg(t.hover))
           .on_click((e, cx) => (entry.dir ? this.toggle(path, cx) : this.open(path, entry.name, e.click_count >= 2)))
@@ -293,7 +299,7 @@ export class FileTree {
           .child(div().flex_1().min_w(0).truncate().child(entry.name))
           .when(Boolean(mark), (el) => el.child(div().text_size(11).text_color(mark === "A" ? t.ansi2 : mark === "D" || mark === "U" ? t.ansi1 : t.blocked).child(mark))),
       );
-      if (entry.dir && open) this.rows(path, depth + 1, out, t, activePath);
+      if (entry.dir && open) this.rows(path, depth + 1, out, t, activePath, dim);
     }
     return out;
   }

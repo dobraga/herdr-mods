@@ -2,7 +2,7 @@
 // Multirepo: when the space folder holds several Git repos, each one gets its own collapsible block.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar, VirtualListScrollHandle } from "gpui-base";
-import { spaces, panes, focused, exec, watchFolder, theme, run, shared, setShared, props, openOverlay, closeOverlay, notify, window, appHome, readTextFile } from "herdr";
+import { spaces, panes, focused, exec, watchFolder, theme, run, shared, setShared, props, openOverlay, closeOverlay, notify, window, appHome, readTextFile, writeTextFile } from "herdr";
 import { normalizeRemoteSlug, discoverRepoRoots, repoName } from "./repos.js";
 import { sameTarget, retarget } from "./slots.js";
 import { newHistory, sync, loadMore, detail, resolve, FILES } from "./history.js";
@@ -195,6 +195,20 @@ export default class ChangesTabs extends View {
       if (shared("files-tabs.settings") === undefined) setShared("files-tabs.settings", parsed);
       this.tree.seedSettings(parsed);
     } catch {}
+  }
+
+  // The eye in the Files header: show the entries "Ignored names" hides, dimmed. Shared live and saved with the Files settings.
+  toggleShowIgnored(cx) {
+    const next = { ...(shared("files-tabs.settings") ?? {}), showIgnored: shared("files-tabs.settings")?.showIgnored !== true };
+    setShared("files-tabs.settings", next);
+    cx.notify();
+    cx.spawn(async () => {
+      try {
+        const file = `${appHome()}/data/files-tabs/settings.json`;
+        const raw = await readTextFile(file);
+        await writeTextFile(file, JSON.stringify({ ...JSON.parse(raw || "{}"), showIgnored: next.showIgnored }, null, 2) + "\n", raw);
+      } catch {}
+    });
   }
 
   // Right-click on a Files tree row: dg-changes' own context-menu popup ("Open with…" only for a local file).
@@ -1164,6 +1178,19 @@ export default class ChangesTabs extends View {
               .flex_none()
               .gap(6)
               .items_center()
+              .when(filesMode, (e) => {
+                const shown = shared("files-tabs.settings")?.showIgnored === true;
+                return e.child(
+                  div()
+                    .id("files-toggle-ignored")
+                    .flex_none().p(4).rounded(5).cursor_pointer()
+                    .text_color(shown ? t.foreground : t.muted)
+                    .tooltip(shown ? "Hide ignored files" : "Show ignored files (dimmed)")
+                    .hover((s) => s.bg(t.hover).text_color(t.foreground))
+                    .on_click((_e, cx) => this.toggleShowIgnored(cx))
+                    .child(svg(`mods/dg-changes/${shown ? "eye" : "eye-off"}.svg`).size(14)),
+                );
+              })
               .child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(multi ? `${fileCount} files · ${repos.length} repos` : `${fileCount} files`))
               .child(div().text_size(11).text_color(t.ansi2).child(`+${add}`))
               .child(div().text_size(11).text_color(t.ansi1).child(`−${del}`)),

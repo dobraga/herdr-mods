@@ -541,6 +541,7 @@ export default class SettingsCustom extends View {
       if (Number.isFinite(tw) && tw >= 80 && tw <= 400) next.tabMaxWidth = tw;
       if (Array.isArray(parsed?.quickOpenIgnore)) next.quickOpenIgnore = parsed.quickOpenIgnore.map(String);
       if (typeof parsed?.ignoreEverywhere === "boolean") next.ignoreEverywhere = parsed.ignoreEverywhere;
+      if (typeof parsed?.showIgnored === "boolean") next.showIgnored = parsed.showIgnored;
     } catch {}
     next.quickOpenIgnore ??= [...QUICK_OPEN_IGNORE];
     this.filesSettings = next;
