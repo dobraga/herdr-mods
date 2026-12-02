@@ -112,7 +112,7 @@ export default class SettingsCustom extends View {
     this.machineEdit = null;
     this.machineNotice = null;
 
-    this.chatState = { enabled: true, cliIntercept: true, ctrlTLauncher: true };
+    this.chatState = { enabled: true, cliIntercept: true };
     this.chatBusy = false;
     this.chatStatus = null;
     this.chatError = null;
@@ -581,8 +581,7 @@ export default class SettingsCustom extends View {
   }
 
   async loadChatState() {
-    let next = { enabled: true, cliIntercept: true, ctrlTLauncher: true };
-    let hasExplicitCtrlT = false;
+    let next = { enabled: true, cliIntercept: true };
     try {
       const raw = await readTextFile(this.chatStateFile());
       if (raw) {
@@ -590,21 +589,6 @@ export default class SettingsCustom extends View {
         if (parsed && typeof parsed === "object") {
           if (typeof parsed.enabled === "boolean") next.enabled = parsed.enabled;
           if (typeof parsed.cliIntercept === "boolean") next.cliIntercept = parsed.cliIntercept;
-          if (typeof parsed.ctrlTLauncher === "boolean") {
-            next.ctrlTLauncher = parsed.ctrlTLauncher;
-            hasExplicitCtrlT = true;
-          }
-        }
-      }
-    } catch {}
-    try {
-      const keysRaw = await readTextFile(this.keysFile());
-      if (keysRaw) {
-        const keys = JSON.parse(keysRaw);
-        const binding = keys?.global?.["ctrl-t"];
-        if (next.enabled || !hasExplicitCtrlT) {
-          if (binding === "tab.new") next.ctrlTLauncher = false;
-          else if (binding === "mod.open:new-chat") next.ctrlTLauncher = true;
         }
       }
     } catch {}
@@ -619,7 +603,7 @@ export default class SettingsCustom extends View {
     cx.notify();
 
     const next = { ...this.chatState, ...patch };
-    const desiredCtrlT = next.enabled && next.ctrlTLauncher ? "mod.open:new-chat" : "tab.new";
+    const desiredCtrlT = next.enabled ? "mod.open:new-chat" : "mod.open:dg-new-tab";
 
     cx.spawn(async (cx) => {
       try {
@@ -645,7 +629,7 @@ export default class SettingsCustom extends View {
         this.chatState = next;
         this.chatStatus = next.enabled
           ? `Applied live — Ctrl+T: ${desiredCtrlT}, terminal commands: ${next.cliIntercept ? "native chat" : "terminal TUI"}.`
-          : "Herdr Chat disabled — Ctrl+T opens plain terminals (tab.new) and agy/claude/codex launch their TUIs.";
+          : "Herdr Chat disabled — Ctrl+T opens the New tab dialog (dg-new-tab) and agy/claude/codex launch their TUIs.";
       } catch (e) {
         this.chatError = String(e?.message ?? e);
         notify({ title: "Failed to update Herdr Chat setting", body: this.chatError, level: "error" });
@@ -748,7 +732,7 @@ export default class SettingsCustom extends View {
 
   herdrChat(t) {
     const st = this.chatState;
-    const ctrlTEffective = st.enabled && st.ctrlTLauncher;
+    const ctrlTEffective = st.enabled;
     const cliEffective = st.enabled && st.cliIntercept;
 
     return v_flex()
@@ -763,19 +747,6 @@ export default class SettingsCustom extends View {
             this.updateChatState({ enabled: !st.enabled }, cx),
           ),
         ),
-      )
-      .child(
-        this.row(
-          t,
-          "Ctrl+T opens chat launcher",
-          "When on, Ctrl+T opens the Antigravity / Claude / Codex / Terminal picker (mod.open:new-chat). When off, Ctrl+T opens a plain terminal tab (tab.new) immediately.",
-          this.toggle(t, "st-chat-ctrlt", ctrlTEffective, (_e, cx) =>
-            this.updateChatState(
-              st.enabled ? { ctrlTLauncher: !st.ctrlTLauncher } : { enabled: true, ctrlTLauncher: true },
-              cx,
-            ),
-          ),
-        ).when(!st.enabled, (el) => el.opacity(0.55)),
       )
       .child(
         this.row(
@@ -813,7 +784,7 @@ export default class SettingsCustom extends View {
           .text_size(12)
           .line_height("18px")
           .text_color(t.dim)
-          .child(`Active Ctrl+T: ${ctrlTEffective ? "mod.open:new-chat" : "tab.new"} · State file: ${this.chatStateFile()}`),
+          .child(`Active Ctrl+T: ${ctrlTEffective ? "mod.open:new-chat" : "mod.open:dg-new-tab"} · State file: ${this.chatStateFile()}`),
       );
   }
 
