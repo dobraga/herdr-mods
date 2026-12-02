@@ -2,7 +2,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout } from "herdr";
+import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, readTextFile, home, hc, openOverlay, closeOverlay, props, window, layout } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -93,6 +93,49 @@ export default class Agents extends View {
     if (!this.pendingPins.length) localStorage.removeItem("pins");
     this.migratingPins = new Set();
     cx.timer.every(30000, (cx) => cx.notify());
+    // Native Claude Code sub-agents: written per terminal by hooks/subagent-state.js.
+    this.native = {};
+    this.nativeRaw = "";
+    this.desc = {};
+    this.readNative(cx);
+    cx.timer.every(2000, (cx) => this.readNative(cx));
+  }
+
+  readNative(cx) {
+    if (!this.script) readTextFile(`${home()}/.claude/herdr-subagents/script.path`).then((p) => { if (p) this.script = p.trim(); }).catch(() => {});
+    readTextFile(`${home()}/.claude/herdr-subagents/index.json`).then((raw) => {
+      raw = raw ?? "";
+      if (raw === this.nativeRaw) return;
+      this.nativeRaw = raw;
+      try { this.native = raw ? JSON.parse(raw) : {}; } catch { this.native = {}; }
+      this.fetchDescriptions(cx);
+      cx.notify();
+    }).catch(() => {});
+  }
+
+  // The description lands in <agent>.meta.json after the hook's Start: fetch it once it exists.
+  fetchDescriptions(cx) {
+    for (const rs of Object.values(this.native ?? {})) for (const r of rs) {
+      if (r.description || r.kind === "shell" || !r.file || this.desc[r.agentId] !== undefined) continue;
+      this.desc[r.agentId] = "";
+      readTextFile(r.file.replace(/\.jsonl$/, ".meta.json")).then((m) => {
+        let d = "";
+        try { d = JSON.parse(m ?? "{}").description || ""; } catch {}
+        if (d) { this.desc[r.agentId] = d; cx.notify(); } else delete this.desc[r.agentId];
+      }).catch(() => { delete this.desc[r.agentId]; });
+    }
+  }
+
+  // Native sub-agents as synthetic terminals under their parent (no pane of their own).
+  withNative(all) {
+    const now = Date.now();
+    const extra = all.flatMap((t) => t.state !== "live" ? [] : (this.native?.[t.address] ?? [])
+      .filter((r) => r.status !== "done" || now - (r.endedAt ?? 0) < 60000)
+      .map((r) => ({
+        address: `native:${r.agentId}`, parent: t.address, state: "live", native: true, shell: r.kind === "shell",
+        status: r.status, name: r.description || this.desc[r.agentId] || r.type, program: t.program, file: r.file, kind: r.kind,
+      })));
+    return extra.length ? [...all, ...extra] : all;
   }
 
   // Stamps agents whose state changed. Done and idle count as one: looking at a
@@ -182,10 +225,29 @@ export default class Agents extends View {
     });
   }
 
+  // A native agent has no terminal: run a viewer in a helper one and peek it.
+  openDetail(k) {
+    if (!k.file || !this.script) return run("pane.focus", { terminal: k.parent });
+    const id = k.address.slice(7);
+    const name = `view-${id.toLowerCase().replace(/[^a-z0-9]/g, "").slice(-24)}`;
+    const rec = `${home()}/.claude/herdr-subagents/${k.parent}/${id}.json`;
+    // The peek takes an address, not a name. A live viewer already has the name: that run
+    // fails, so look the address up in the list instead.
+    const find = async () => {
+      const r = await hc(["ls", "--json"]);
+      return JSON.parse(r.stdout).terminals?.find((t) => t.name === name)?.address;
+    };
+    hc(["run", "--json", "--bg", "--no-parent", "--no-notify", "--rm", "--name", name, "--", "node", this.script, "view", k.file, k.shell ? "shell" : "agent", rec])
+      .then((r) => { try { return JSON.parse(r.stdout).address; } catch { return null; } })
+      .then((addr) => addr || find())
+      .then((addr) => addr && run("terminal.peek", { terminal: addr }))
+      .catch(() => {});
+  }
+
   subRow(t, s, shown, compact) {
     const k = s.t;
     const st = kidStatus(k, this.listed);
-    const pic = icon(k.program, 14, t.foreground);
+    const pic = k.shell ? svg("mods/workspace-chrome/terminal.svg").size(14).flex_none().text_color(t.dim) : icon(k.program, 14, t.foreground);
     const on = k.address === shown;
     return h_flex()
       .id(`sub-${k.address}`)
@@ -199,7 +261,7 @@ export default class Agents extends View {
       .text_size(12.5)
       .when(on, (el) => el.bg(t.raised))
       .hover((s) => s.bg(t.hover))
-      .on_click(() => (this.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : this.peek(k.address)))
+      .on_click(() => (k.native ? this.openDetail(k) : this.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : this.peek(k.address)))
       .children(s.lines.map(l => div().flex_none().w(l === "└" || l === "├" ? 18 : 12).text_color(t.dim).child(l === "└" ? "\u2514\u2500" : l === "├" ? "\u251c\u2500" : l ? "\u2503" : "")))
       .child(div().w(4).flex_none())
       .when(Boolean(pic), el => el.child(div().relative().flex_none().mr(8).child(pic)
@@ -227,7 +289,7 @@ export default class Agents extends View {
     const sort = sortOf();
     let list = agents();
     this.listed = new Map(list.map((a) => [a.address, a.status]));
-    const all = terminals();
+    const all = this.withNative(terminals());
     this.migratePins(all);
     const shown = focused()?.agent;
     const now = Date.now();

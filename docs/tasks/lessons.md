@@ -6,3 +6,5 @@ Rules distilled from bugs and corrections. Each one names the rule and the reaso
 
 - A task spec a mod owns must pass the runner's rules: run it once (`herdr-tasks run <id> --wait`) before calling it done.
   - Why: `dg-skills.consolidate` failed in 0 s because the runner refuses claude read-only outside a worktree (`exec.ts`), and nothing checked the spec before it shipped.
+
+- **Mod overlays and peeks (dg-agents):** `openOverlay` props must be flat (nested objects are dropped); open your own mod name, not the shipped one (`agents` draws the stock list); `terminal.peek` takes an address, not a name (get it from `hc run --json`); a helper terminal that exits at once (done agent, `--rm`) closes the peek, so keep viewers alive a while after the work ends.
