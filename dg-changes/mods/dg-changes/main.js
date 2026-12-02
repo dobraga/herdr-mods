@@ -2,15 +2,17 @@
 // Multirepo: when the space folder holds several Git repos, each one gets its own collapsible block.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar, VirtualListScrollHandle } from "gpui-base";
-import { spaces, panes, focused, exec, watchFolder, theme, run, shared, setShared, props, openOverlay, closeOverlay, notify, window } from "herdr";
+import { spaces, panes, focused, exec, watchFolder, theme, run, shared, setShared, props, openOverlay, closeOverlay, notify, window, appHome, readTextFile } from "herdr";
 import { normalizeRemoteSlug, discoverRepoRoots, repoName } from "./repos.js";
 import { sameTarget, retarget } from "./slots.js";
 import { newHistory, sync, loadMore, detail, resolve, FILES } from "./history.js";
 import { historyBody } from "./history-view.js";
+import { parseMode, revealTarget, repoFor, folderName } from "./files-model.js";
+import { FileTree } from "./files-tree.js";
 
-// "changes" | "history", kept in localStorage (the History repo choice is not persisted).
+// "files" | "changes" | "history" (MODES in files-model.js), kept in localStorage (the History repo choice is not persisted).
 const MODE_KEY = "dg-changes.mode";
-const readMode = () => { try { return localStorage.getItem(MODE_KEY) === "history" ? "history" : "changes"; } catch { return "changes"; } };
+const readMode = () => { try { return parseMode(localStorage.getItem(MODE_KEY)); } catch { return "files"; } };
 // The last commit-file click, so a second click on the same file within 400 ms pins its tab.
 let lastFileClick = { key: null, at: 0 };
 
@@ -172,9 +174,38 @@ export default class ChangesTabs extends View {
     this.historyScroll = VirtualListScrollHandle.new();
     this.acx = cx; // init's AsyncContext: the history list's item clicks get no cx of their own
     this.handle = cx.focus_handle();
+    // The Files tab's tree (files-tree.js): one per panel copy, never in popups.
+    this.tree = new FileTree({ location, key, repoStatus, openFileTab, openMenu: (entry) => this.openMenu(entry) });
+    // files-tabs.reveal records written before this copy started are stale (kept in shared.json).
+    this.revealSince = Date.now();
+    this.revealApplied = 0;
+    this.loadSettingsSeed();
     this.refresh(cx);
-    cx.timer.every(500, (cx) => this.refreshIfDue(cx));
+    cx.timer.every(500, (cx) => {
+      this.refreshIfDue(cx);
+      if (this.mode === "files") this.tree.refreshIfDue(cx);
+    });
     cx.timer.every(30000, (cx) => this.autoFetch(cx));
+  }
+
+  // Seeds files-tabs.settings from <appHome>/data/files-tabs/settings.json after a restart (as dg-files did), in every mode.
+  async loadSettingsSeed() {
+    try {
+      const parsed = JSON.parse((await readTextFile(`${appHome()}/data/files-tabs/settings.json`)) || "{}");
+      if (shared("files-tabs.settings") === undefined) setShared("files-tabs.settings", parsed);
+      this.tree.seedSettings(parsed);
+    } catch {}
+  }
+
+  // Right-click on a Files tree row: dg-changes' own context-menu popup ("Open with…" only for a local file).
+  openMenu(entry) {
+    openOverlay({
+      mod: "dg-changes",
+      kind: "popup",
+      width: 190,
+      height: !entry.isDir && !entry.on ? 108 : 76,
+      props: { contextMenu: entry },
+    });
   }
 
   // Quiet background fetch (no notification, no error note) for repos with an upstream, at most once per AUTO_FETCH_MS.
@@ -664,8 +695,8 @@ export default class ChangesTabs extends View {
         );
     }
     if (this.contextMenu) {
-      const { path, fullPath, overlay, spaceId, root, on, name } = this.contextMenu;
-      const canOpenWith = !on && Boolean(spaceId && root && path);
+      const { path, fullPath, overlay, spaceId, root, on, name, isDir } = this.contextMenu;
+      const canOpenWith = !isDir && !on && Boolean(spaceId && root && path);
       const item = (id, label, value) =>
         div()
           .id(id)
@@ -712,6 +743,23 @@ export default class ChangesTabs extends View {
     }
     if (key() !== this.context) this.refresh(cx);
     else this.refreshIfDue(cx);
+    const loc = location();
+    // A files-tabs.reveal for this space and folder (dg-file-picker Shift+Enter) switches to Files, in this same render
+    // (no notify from render); the tree applies it in body() below, after any re-root.
+    const reveal = revealTarget(shared("files-tabs.reveal"), {
+      spaceId: loc.space ?? spaces().find((s) => s.active)?.id,
+      root: loc.cwd,
+      lastSeq: this.revealApplied,
+      since: this.revealSince,
+    });
+    if (reveal) {
+      this.revealApplied = reveal.seq;
+      if (this.mode !== "files") {
+        this.mode = "files";
+        try { localStorage.setItem(MODE_KEY, "files"); } catch {}
+      }
+      this.tree.applyReveal(reveal, loc.cwd);
+    }
     const repos = this.repos, multi = repos.length > 1;
     const allFiles = repos.flatMap((r) => r.files);
     const add = allFiles.reduce((n, f) => n + f.add, 0);
@@ -1005,7 +1053,9 @@ export default class ChangesTabs extends View {
 
     const single = !multi ? repos[0] : null;
     const emptyText = this.error || (this.loading ? "Loading changes…" : "No folder");
-    const changesMode = this.mode !== "history";
+    const changesMode = this.mode === "changes", historyMode = this.mode === "history", filesMode = this.mode === "files";
+    // Files mode: the branch bar of the repo holding the focused folder (none when no single repo holds it).
+    const fileRepo = filesMode ? repoFor(repos, loc.cwd) : null;
 
     // A clickable chip, in the style of the multirepo header's quick action.
     const chip = (id, label, selected, fn) =>
@@ -1080,15 +1130,19 @@ export default class ChangesTabs extends View {
           .border_color(t.border)
           .child(
             h_flex()
+              .flex_none()
               .gap(4)
+              .child(chip("changes-mode-files", "Files", filesMode, (cx) => this.setMode("files", cx)))
               .child(chip("changes-mode-changes", "Changes", changesMode, (cx) => this.setMode("changes", cx)))
-              .child(chip("changes-mode-history", "History", !changesMode, (cx) => this.setMode("history", cx))),
+              .child(chip("changes-mode-history", "History", historyMode, (cx) => this.setMode("history", cx))),
           )
-          .child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(multi ? `${fileCount} files · ${repos.length} repos` : `${fileCount} files`))
+          // The focused folder's name, right after the chips; the only header item that shrinks (truncates first when narrow).
+          .child(div().min_w(0).truncate().text_size(12).text_color(t.dim).child(folderName(loc.cwd)))
           .when(multi && changesMode, (e) =>
             e.child(
               div()
                 .id("changes-toggle-all")
+                .flex_none()
                 .px(6)
                 .py(2)
                 .rounded(5)
@@ -1104,12 +1158,21 @@ export default class ChangesTabs extends View {
                 .child(allCollapsed ? "Expand all" : "Collapse all"),
             ),
           )
-          .child(div().flex_1())
-          .child(div().text_size(11).text_color(t.ansi2).child(`+${add}`))
-          .child(div().text_size(11).text_color(t.ansi1).child(`−${del}`)),
+          .child(div().flex_1().min_w(0))
+          .child(
+            h_flex()
+              .flex_none()
+              .gap(6)
+              .items_center()
+              .child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(multi ? `${fileCount} files · ${repos.length} repos` : `${fileCount} files`))
+              .child(div().text_size(11).text_color(t.ansi2).child(`+${add}`))
+              .child(div().text_size(11).text_color(t.ansi1).child(`−${del}`)),
+          ),
       )
       .when(changesMode && Boolean(single) && !single.error, (el) => el.child(branchBar(single)))
-      .when(!changesMode, (el) => el.child(historyPane()))
+      .when(filesMode && Boolean(fileRepo) && !fileRepo?.error, (el) => el.child(branchBar(fileRepo)))
+      .when(filesMode, (el) => el.child(this.tree.body(t, cx)))
+      .when(historyMode, (el) => el.child(historyPane()))
       .when(changesMode, (el) => el.child(
         div()
           .flex_1()

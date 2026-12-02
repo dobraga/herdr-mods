@@ -34,3 +34,8 @@ the Changes refresh), and adds pills() for ref labels, the Uncommitted row, the 
 and passing() for lane lines through expanded rows. Each ported file carries its own header naming
 what changed. The upstream commit read for this port is 8e617533991ad1e653fdf5f1870379969bc1046c (main, retrieved 2026-12-01); the
 ported code is not necessarily at exactly that revision.
+
+dg-changes' Files tab (files-tree.js, files-model.js, and the copies ignore.js, icon-for.js and
+icon-map.js) carries code from dg-files, itself a modified copy of Herdr's `files` mod
+(https://github.com/herdrdev/herdr-app, Apache License 2.0). The icons stay in dg-files (MIT, from
+material-extensions/vscode-material-icon-theme).

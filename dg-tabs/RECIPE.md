@@ -1,6 +1,6 @@
 # Tabs (folders)
 
-A top tab bar for Herdr's window. It lists the tabs of the active space, or of the active tab's whole sidebar group (a space, or a worktree) when the Spaces mod groups tabs across spaces. Each tab shows a program or file-type icon, a live title and a close button. The bar also holds a dg-new-tab "+" button, side-panel toggles (Files, Changes, PRs, Loadout, Tasks, Inbox) with badges, and window buttons. Dragging a tab onto another tab or onto the content joins them as a split.
+A top tab bar for Herdr's window. It lists the tabs of the active space, or of the active tab's whole sidebar group (a space, or a worktree) when the Spaces mod groups tabs across spaces. Each tab shows a program or file-type icon, a live title and a close button. The bar also holds a dg-new-tab "+" button, side-panel toggles (Explorer (Files / Changes / History), PRs, Loadout, Tasks, Inbox) with badges, and window buttons. Dragging a tab onto another tab or onto the content joins them as a split.
 
 ![Tabs (folders)](preview.png)
 
@@ -17,7 +17,7 @@ One bar, `size_full`, `bg t.chrome`, 1px bottom border `t.border`, 10px side pad
   - A 12px close x on every tab (so widths never change on selection).
   - Inactive tab border tint: blocked `t.ansi1` + "B3", done `t.done` + "73".
 - "+" button (26px square, `t.dim`).
-- Panel buttons (26px high, 12px text, 14px icon): Files, Changes, PRs, Loadout, Tasks, Inbox. The open one has `bg t.selected` and `t.foreground` text. PRs shows a count chip (`t.raised`) and a 5px dot (`t.ansi1` if any CI failure or changes requested, else `t.blocked` if reviews are waiting). Inbox shows a `t.ansi1` chip with `inbox.count.needsYou` when above 0.
+- Panel buttons (26px high, 12px text, 14px icon): Explorer, PRs, Loadout, Tasks, Inbox. The open one has `bg t.selected` and `t.foreground` text. PRs shows a count chip (`t.raised`) and a 5px dot (`t.ansi1` if any CI failure or changes requested, else `t.blocked` if reviews are waiting). Inbox shows a `t.ansi1` chip with `inbox.count.needsYou` when above 0.
 - Window buttons (only when the window reports `buttons`): minimize, maximize, close. Text glyphs on macOS/Linux (close uses `mods/pane/close.svg`), 16px svgs from this folder on Windows.
 
 ## How it behaves
@@ -54,11 +54,11 @@ Herdr functions imported: `spaces, agents, panes, run, openOverlay, theme, windo
 - `run` commands: `space.select`, `tab.select`, `tab.close`, `tab.rename`, `tab.move`, `space.move`, `layout.select`, `layout.show`, `layout.hide`, `window.minimize`, `window.maximize`, `window.close`.
 - `hc label <terminal> herdr.tab=<tabId>` (via `hc()`), and JSON-RPC `doc.get` / `doc.set` on document `herdr-app` (optimistic `version`, retried up to 2 times on `conflict`), sent by running `exec("/bin/sh", ["-c", "... | hc connect"])` after a `hello` request.
 
-`shared()` keys read: `space-folders.tabGroups` (tabId to group id), `space-folders.profile`, `file-view.slots` (slotKey to `{tabId, kind, path, root, preview}`), `files-tabs.settings` (`closePreview`, `materialIcons`, `tabMaxWidth`), `workspace.panels` (array; `[]` treated as default `["files","changes"]`), `forge.state` (`summaryByProfile[profile] {total, review, failingCi, changesRequested}`), `inbox.count` (`{needsYou}`).
+`shared()` keys read: `space-folders.tabGroups` (tabId to group id), `space-folders.profile`, `file-view.slots` (slotKey to `{tabId, kind, path, root, preview}`), `files-tabs.settings` (`closePreview`, `materialIcons`, `tabMaxWidth`), `workspace.panels` (array; `[]` treated as default `["files","changes"]`; `files` maps to `changes` and duplicates are dropped), `forge.state` (`summaryByProfile[profile] {total, review, failingCi, changesRequested}`), `inbox.count` (`{needsYou}`).
 `shared()` keys written: `file-view.slots` only (after a tab merge, repoints slots from the moved tab to the target and sets `preview:false`; on double-click it pins a preview).
-`localStorage`: `panels`.
+`localStorage`: `panels` (a stored `files` is read as `changes`).
 
-Panel buttons Prs, Loadout, Tasks and Inbox are always added to the enabled list on top of `workspace.panels`. Layout dependencies: nodes with ids `sidebar` (size), `panel` (hide/show) and `panel-body` (a stack whose children are named `files`, `changes`, `prs`, `dg-skills`, `dg-tasks`, `dg-inbox`).
+Panel buttons Prs, Loadout, Tasks and Inbox are always added to the enabled list on top of `workspace.panels`. Layout dependencies: nodes with ids `sidebar` (size), `panel` (hide/show) and `panel-body` (a stack whose children are named `changes`, `prs`, `dg-skills`, `dg-tasks`, `dg-inbox`).
 
 Differences from upstream tabs:
 - Tabs are listed across the Spaces group: reads `space-folders.tabGroups`, so the bar may show tabs of several spaces; selecting one selects its space first.

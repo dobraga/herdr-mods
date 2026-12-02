@@ -241,7 +241,9 @@ export default class TabsFolders extends View {
       const first = this.space === undefined;
       this.space = space.id; this.pending = null;
       if (!(first && !(space.id in this.panels))) {
-        const stored = this.panels[space.id] ?? null, want = enabled.includes(stored) ? stored : null;
+        // A "files" panel was merged into "changes"; map an old stored choice before comparing.
+        const saved = this.panels[space.id] ?? null, stored = saved === "files" ? "changes" : saved;
+        const want = enabled.includes(stored) ? stored : null;
         if (want !== now) {
           this.pending = { want, until: Date.now() + 1000 };
           if (want) { run("layout.select", { stack: "panel-body", child: want }); run("layout.show", { id: "panel" }); }
@@ -385,7 +387,10 @@ export default class TabsFolders extends View {
     const panel = find(root, "panel"), body = find(root, "panel-body");
     // The welcome flow saves [] before any panel is picked; treat that as the default.
     const picked = shared("workspace.panels");
-    const basePanels = Array.isArray(picked) && picked.length ? picked : ["files", "changes"];
+    // "files" was merged into "changes": map it, then drop the duplicate.
+    const basePanels = (Array.isArray(picked) && picked.length ? picked : ["files", "changes"])
+      .map((id) => (id === "files" ? "changes" : id))
+      .filter((id, i, all) => all.indexOf(id) === i);
     const enabled = ["prs", "loadout", "tasks", "inbox"].reduce((acc, id) => (acc.includes(id) ? acc : [...acc, id]), basePanels);
     this.syncPanel(space, panel, body, enabled);
     const forgeState = shared("forge.state");
@@ -460,8 +465,7 @@ export default class TabsFolders extends View {
         .on_size_change((size, cx) => { this.barW = size.width; if (active >= 0) { this.scroll.scroll_to_item(active); this.reveal(active); cx.notify(); } })
         .children(shown.map(item)))
       .child(button("tab-new", "+", () => openOverlay({ mod: "dg-new-menu", kind: "popup", width: 250, height: 512 })))
-      .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
-      .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
+      .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Explorer", "mods/dg-files/folder.svg")))
       .when(enabled.includes("prs"), el => el.child(panelButton("prs", "PRs", "mods/dg-prs/pull-request.svg", prBadge)))
       .when(enabled.includes("loadout"), el => el.child(panelButton("loadout", "Skills", "mods/dg-skills/loadout.svg")))
       .when(enabled.includes("tasks"), el => el.child(panelButton("tasks", "Tasks", "mods/dg-tasks/tasks.svg")))

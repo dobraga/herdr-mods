@@ -1,6 +1,6 @@
 # Files Tabs
 
-A side panel that lists the folder you are working in as a lazy file tree. Single-click a file and it opens as a preview tab in the main area (VS Code style: the next single click reuses that tab); double-click pins it. Files get Material-style icons, git status letters, and the tree follows whichever file tab is active.
+A side panel that lists the folder you are working in as a lazy file tree. Single-click a file and it opens as a preview tab in the main area (VS Code style: the next single click reuses that tab); double-click pins it. Files get Material-style icons, git status letters, and the tree follows whichever file tab is active. The workbench layout shows this tree through the Files tab of `dg-changes`, a copy of this code; this mod keeps the icons and the tab popup.
 
 ![Files Tabs](preview.png)
 
@@ -49,6 +49,7 @@ Shipped mods used: `menu` (only via `tabTarget`).
 
 Sibling mods it depends on or provides for (in this repo):
 - Requires `dg-file-view` (the mod it opens: `tab.new` with `mod: "dg-file-view"`, props `{slotId, spaceId, tabId, kind, path, root, on, name, preview, updatedAt, beforeTabs}`). It reads and writes the `file-view.slots` shared map together with `dg-file-view`.
+- `dg-changes` (Files tab) copies this mod's tree code into `files-tree.js` and `files-model.js`, copies `ignore.js`, `icon-for.js` and `icon-map.js` byte for byte, and loads this mod's `icons/`, `chevron-*.svg`, `folder.svg` and `file.svg` by path.
 - Provides `files-tabs.settings` consumers: `dg-settings` writes it; `dg-file-picker` and `dg-files` read `quickOpenIgnore` (`dg-files` also `ignoreEverywhere`); `dg-tabs`, `dg-spaces` read `materialIcons` (and `dg-tabs` `closePreview`, `tabMaxWidth`); `dg-file-view` reads `diffTint`. `dg-spaces` and `dg-tabs` also copy `icon-for.js` and the icons.
 - `dg-file-picker` writes `files-tabs.reveal`.
 - Settings seed file read: `<appHome>/data/files-tabs/settings.json` (JSON object). It lives in the person's own data folder, not in this mod, and is optional.
@@ -87,6 +88,7 @@ Derived from Herdr's files mod (Apache-2.0), see ../NOTICE.
 - Folder watching is skipped on remote machines (`on` set); those rely on the 10s poll.
 - `mod.json` has `"place": "none"`: it needs a layout slot or a mod placement to appear.
 - The `menu` popup used by "Tab options…" is unreachable unless another mod supplies `tabTarget`.
+- Sync: a tree fix (listing, git marks, watch/poll, rows, accordion, reveal, follow) goes to both `dg-files/mods/dg-files/main.js` and `dg-changes/mods/dg-changes/files-tree.js`. `ignore.js`, `icon-for.js` and `icon-map.js` must stay byte-identical with dg-changes' copies (`dg-changes/tests/files-copies.test.js` checks it).
 - The icon map and SVGs are generated; do not hand-edit, rerun `scripts/gen-icons.mjs`. Icons are MIT-licensed upstream.
 - Keys: none defined by this mod.
 
