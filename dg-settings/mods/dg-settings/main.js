@@ -485,6 +485,7 @@ export default class SettingsCustom extends View {
       const tw = Number(parsed?.tabMaxWidth);
       if (Number.isFinite(tw) && tw >= 80 && tw <= 400) next.tabMaxWidth = tw;
       if (Array.isArray(parsed?.quickOpenIgnore)) next.quickOpenIgnore = parsed.quickOpenIgnore.map(String);
+      if (typeof parsed?.ignoreEverywhere === "boolean") next.ignoreEverywhere = parsed.ignoreEverywhere;
     } catch {}
     next.quickOpenIgnore ??= [...QUICK_OPEN_IGNORE];
     this.filesSettings = next;
@@ -896,8 +897,18 @@ export default class SettingsCustom extends View {
       .child(
         this.row(
           t,
-          "Quick Open ignores",
-          "Comma-separated names or globs left out of Quick Open (Ctrl+P), on top of .gitignore. A name matches any folder or file with it; *.ext matches file names. Applies the next time Quick Open opens.",
+          "Use the ignore list in Search and Files",
+          "Also hide these names in Search in Project (Ctrl+Shift+F) and the Files panel. Quick Open always uses them.",
+          this.toggle(t, "st-files-ignore-everywhere", st.ignoreEverywhere !== false, (_e, cx) =>
+            this.updateFilesSettings({ ignoreEverywhere: st.ignoreEverywhere === false }, cx),
+          ),
+        ),
+      )
+      .child(
+        this.row(
+          t,
+          "Ignored names",
+          "Comma-separated names or globs left out of Quick Open (Ctrl+P), Search in Project (Ctrl+Shift+F) and the Files panel, on top of .gitignore. A name matches any folder or file with it; *.ext matches file names. Quick Open applies a change the next time it opens.",
           div().w(260).h(28).px(8).rounded(6).border_1().border_color(t.border).bg(t.background).child(Input.new(this.ignoreInput).w_full().h_full().text_size(12.5).text_color(t.foreground)),
         ),
       )

@@ -46,7 +46,7 @@ Programs run with `exec` (on the focused machine via `on`):
 - Read: `files-tabs.settings` (field `quickOpenIgnore`, an array of strings) and `file-view.slots` (map of slotId to `{spaceId, tabId, kind, path, root, on, name, preview, updatedAt}`).
 - Written: `file-view.slots` (adds or updates a slot, prunes dead ones: tab gone, or no tab id and older than 5s) and `files-tabs.reveal` (`{spaceId, root, dir, seq: Date.now()}`).
 
-Mods it needs: `dg-file-view` (the tab that actually shows the file; must read `file-view.slots` and the `slotId` prop), `dg-files` (layout child `files`, stack `panel-body`, node `panel`; consumes `files-tabs.reveal`; supplies `mods/dg-files/folder.svg`), `dg-settings` (writes `files-tabs.settings`, the "Quick Open ignores" setting). Shipped mods used for art: `mods/files/file.svg` and `mods/workspace-chrome/search.svg`.
+Mods it needs: `dg-file-view` (the tab that actually shows the file; must read `file-view.slots` and the `slotId` prop), `dg-files` (layout child `files`, stack `panel-body`, node `panel`; consumes `files-tabs.reveal`; supplies `mods/dg-files/folder.svg`), `dg-settings` (writes `files-tabs.settings`, the "Ignored names" setting). Shipped mods used for art: `mods/files/file.svg` and `mods/workspace-chrome/search.svg`.
 
 Keys (in the person's `keys.json`, not shipped here): `"global": {"ctrl-p": "mod.open:dg-file-picker"}`.
 

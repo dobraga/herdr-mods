@@ -28,13 +28,15 @@ A side panel that lists the folder you are working in as a lazy file tree. Singl
 - Reveal: another mod can ask the tree to expand to a folder by writing `files-tabs.reveal` (`{seq, spaceId, dir, root?}`); a higher `seq` than last seen is applied, `dir` is made relative to this panel's root, and that folder row is highlighted.
 - Git: `git status` marks refresh when the window is focused. Listing refreshes on a folder watch event (local only), on window refocus, and on a 10s poll. Slow `git status` runs back off (up to 60s) and runs are shared between copies of the panel. No marks outside a git repo.
 - No window focus: nothing polls while the window is inactive (except on first visit to a root).
-- Settings (from Settings → Files, see Built from): `accordion`, `materialIcons`, `followActive`; each defaults to on unless explicitly `false`.
+- Settings (from Settings → Files, see Built from): `accordion`, `materialIcons`, `followActive`, `ignoreEverywhere`; each defaults to on unless explicitly `false`.
+- Ignore list: when `ignoreEverywhere` is on, `rows()` skips every entry whose name matches `quickOpenIgnore` (missing or not an array: the default list `*.pyc`, `__pycache__`, `.venv`, `venv`, `node_modules`, `.git`, `.DS_Store`, `.mypy_cache`, `.pytest_cache`, `.ruff_cache`). Rule: trim, drop trailing `/`, exact name or `*` glob on the name. A skipped folder row is not rendered, so its children are not either. Filtering happens at render time, so a settings change applies at once; the 500/5,000 caps still count loaded entries, hidden or not.
 
 ## Built from
 
 Files (all in `mods/dg-files/`):
 - `mod.json`: `{"place": "none", "cloned_from": {"name": "files", "version": "0.1.16"}}`. Not placed by itself; a layout puts it in a panel slot.
 - `main.js` (~590 lines): the `FilesTabs` view (tree, git status, tab opening, reveal, context menu).
+- `ignore.js`: pure `hiddenBy(settings) -> (name) => boolean` (carries a comment to keep in sync with the Quick Open `ignoreFilter`); tests in `dg-files/tests/ignore.test.mjs`.
 - `icon-for.js`: `iconFor(name, isDir, open)` returns an icon id (exact filename, then longest dotted extension, then `file`; folder-name map with `-open` variants); `iconPath(id)` returns `mods/dg-files/icons/<id>.svg`.
 - `icon-map.js`: generated lookup tables `EXT`, `NAMES`, `FOLDERS`, `HAS_OPEN` (~80 KB, one long line each).
 - `icons/*.svg`: about 1125 Material-style icons (MIT, from material-extensions/vscode-material-icon-theme), plus `file.svg` (copy of `document`), `folder.svg` / `folder-open.svg` (copies of the base folder icons).
@@ -47,7 +49,7 @@ Shipped mods used: `menu` (only via `tabTarget`).
 
 Sibling mods it depends on or provides for (in this repo):
 - Requires `dg-file-view` (the mod it opens: `tab.new` with `mod: "dg-file-view"`, props `{slotId, spaceId, tabId, kind, path, root, on, name, preview, updatedAt, beforeTabs}`). It reads and writes the `file-view.slots` shared map together with `dg-file-view`.
-- Provides `files-tabs.settings` consumers: `dg-settings` writes it; `dg-file-picker` reads `quickOpenIgnore`; `dg-tabs`, `dg-spaces` read `materialIcons` (and `dg-tabs` `closePreview`, `tabMaxWidth`); `dg-file-view` reads `diffTint`. `dg-spaces` and `dg-tabs` also copy `icon-for.js` and the icons.
+- Provides `files-tabs.settings` consumers: `dg-settings` writes it; `dg-file-picker` and `dg-files` read `quickOpenIgnore` (`dg-files` also `ignoreEverywhere`); `dg-tabs`, `dg-spaces` read `materialIcons` (and `dg-tabs` `closePreview`, `tabMaxWidth`); `dg-file-view` reads `diffTint`. `dg-spaces` and `dg-tabs` also copy `icon-for.js` and the icons.
 - `dg-file-picker` writes `files-tabs.reveal`.
 - Settings seed file read: `<appHome>/data/files-tabs/settings.json` (JSON object). It lives in the person's own data folder, not in this mod, and is optional.
 
@@ -66,7 +68,7 @@ Differences from upstream `files`:
 - Clicking a file opens it in a `dg-file-view` main tab (preview or pinned) instead of an inline read-only code preview; the inline `Editor`, back arrow and syntax map are removed.
 - Added right-click context menu overlay (open with, copy relative or full path, optional tab options).
 - Added Material-style icons (`icon-for.js`, `icon-map.js`, `icons/`) with a plain-icon fallback.
-- Added settings (`accordion`, `materialIcons`, `followActive`) read from `files-tabs.settings` / `data/files-tabs/settings.json`.
+- Added settings (`accordion`, `materialIcons`, `followActive`, `ignoreEverywhere`) read from `files-tabs.settings` / `data/files-tabs/settings.json`.
 - Added accordion folder collapsing, follow-active-tab, and reveal-from-another-mod (`files-tabs.reveal`).
 - Added selected-row highlight and scroll-to-row via `ScrollHandle`.
 - Fallback cwd also considers any pane cwd in the active space; location now returns the space id.
@@ -98,4 +100,5 @@ Derived from Herdr's files mod (Apache-2.0), see ../NOTICE.
 - Right-click shows "Copy relative path" and "Copy full path" (plus "Open with…" for local files), and copying fills the clipboard.
 - Switching to a file tab expands its folders and highlights its row (when `followActive` is on).
 - Turning `materialIcons` off in `files-tabs.settings` swaps in plain folder/file icons.
+- With `ignoreEverywhere` on, a folder named in the ignore list (e.g. `node_modules`) is not listed; off, it is.
 - A folder with over 500 entries shows the limit message.

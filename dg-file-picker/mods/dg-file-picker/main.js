@@ -4,7 +4,7 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { spaces, panes, focused, exec, run, theme, settings, props, closeOverlay, shared, setShared, window, home, checking } from "herdr";
 
 const MAX_FILES = 10000;
-// Settings > Files > "Quick Open ignores". Names match any path segment; "*.ext" style globs match the file name.
+// Settings > Files > "Ignored names". Names match any path segment; "*.ext" style globs match the file name.
 const DEFAULT_IGNORE = ["*.pyc", "__pycache__", ".venv", "venv", "node_modules", ".git", ".DS_Store", ".mypy_cache", ".pytest_cache", ".ruff_cache"];
 
 function ignoreFilter() {
