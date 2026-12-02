@@ -46,3 +46,6 @@ Validated by build/tests only unless T4 runs live. Live steps: install the hook,
 
 ### Revision: peek instead of a custom window
 The overlay was replaced by `terminal.peek` on a helper terminal: the mod runs `hc run --bg --no-parent --no-notify --rm --name view-<id> -- node hooks/subagent-state.js view <file> <agent|shell> <record>` (script path from `~/.claude/herdr-subagents/script.path`, written by the hook) and peeks it. The viewer follows the jsonl (or the shell's output file) and stays open 10 min after the record is `done`, then exits. Gains scrolling, copy and keep-as-tab for free.
+
+### Markdown viewer (done, verified live)
+The viewer renders agent text as Markdown with ANSI (headings, code, bold, quotes), keeps line breaks, and shows the `SubagentHandback` report (how background agents answer) as text. All items of this plan are done and verified by the user; archive it when PR #10 merges.
