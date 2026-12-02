@@ -37,11 +37,13 @@ for mod in "${mods[@]}"; do
     dg-desktop-toast)
       act space.new --name api-gateway --folder "$FH/web-app" --argv '["codex","blocked"]'; sleep 1; snap "$mod"
       act space.select --index 1 ;;
-    dg-files | dg-changes | dg-prs | dg-skills | dg-tasks | dg-inbox)
+    dg-changes | dg-prs | dg-skills | dg-tasks | dg-inbox)
       panel "${mod#dg-}"; [ "$mod" = dg-inbox ] && sleep "${INBOX_WAIT:-45}"  # PR alerts need a second sync
       snap "$mod" ;;
+    dg-files)  # the Files tab lives in the Changes panel; click its chip by hand for the Files shot
+      panel changes; snap "$mod" ;;
     dg-tabs | dg-spaces | dg-agents | dg-workspace-chrome | dg-status-bar)
-      panel files; snap "$mod" ;;
+      panel changes; snap "$mod" ;;
     dg-file-view)
       act tab.new --name README.md --mod dg-file-view --props \
         "{\"slotId\":\"demo-$(date +%s)\",\"kind\":\"file\",\"path\":\"README.md\",\"root\":\"$FH/acme-api\",\"name\":\"README.md\",\"preview\":false,\"updatedAt\":$(date +%s%3N)}"

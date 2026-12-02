@@ -2,7 +2,7 @@
 
 ![dg-workbench-layout in Herdr](preview.png)
 
-A Herdr layout for working with several projects and agents at once. A sidebar groups your spaces in colored folders and lists every running agent by urgency. A tab bar sits over the terminals and carries six tool panels (Files, Changes, PRs, Loadout, Tasks and Inbox), and a status bar at the bottom shows the branch, PR and CI state, agent count, usage and system load.
+A Herdr layout for working with several projects and agents at once. A sidebar groups your spaces in colored folders and lists every running agent by urgency. A tab bar sits over the terminals and carries five tool panels (Explorer, with its Files, Changes and History tabs; PRs, Loadout, Tasks and Inbox), and a status bar at the bottom shows the branch, PR and CI state, agent count, usage and system load.
 
 It is built from the `dg-*` mods of this repo, each installed from its own folder.
 
@@ -10,7 +10,7 @@ It is built from the `dg-*` mods of this repo, each installed from its own folde
 
 1. Install the layout and its mods (see below).
 2. Pick `dg-workbench-layout` in Settings > Look.
-3. Open a project in a space, and click Files, Changes, PRs, Loadout, Tasks or Inbox in the tab bar to open a panel.
+3. Open a project in a space, and click Explorer, PRs, Loadout, Tasks or Inbox in the tab bar to open a panel. In the Explorer panel, the Files, Changes and History chips switch its mode.
 
 ## Install
 
@@ -43,7 +43,7 @@ This links every `dg-*` mod into `~/.config/herdr-app/mods/`, links the layout a
 
 - **Sidebar:** spaces in folders on top (`dg-spaces`), agents by urgency below (`dg-agents`), Settings and Add machine at the bottom (`dg-workspace-chrome`).
 - **Tab bar:** the tabs of the active space, the `+` button, and one button per panel with live badges (`dg-tabs`).
-- **Panels:** one at a time on the right. Each follows the focused terminal's folder, so every space shows its own files, changes and pull requests.
+- **Panels:** one at a time on the right. The Explorer panel (`dg-changes`) holds the Files tree, the changes and the history, and each panel follows the focused terminal's folder, so every space shows its own files, changes and pull requests.
 - **Status bar:** branch, PR chip and CI state, agent count, Claude and Antigravity usage, and CPU, memory, disk and network (`dg-status-bar`).
 - **Keys:** `ctrl-p` Quick Open, `ctrl-t` new tab, `ctrl-,` Settings, `alt-up` and `alt-down` previous and next space.
 

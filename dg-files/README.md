@@ -40,6 +40,8 @@ The mod has `"place": "none"`, so it does not appear by itself. Add it to a bloc
 
 </details>
 
+> The workbench layout no longer mounts this panel: it shows the same tree through the Files tab of [`dg-changes`](../dg-changes/README.md). `dg-files` stays installed, because it hosts the icons that `dg-changes` loads and the tab right-click popup that `dg-tabs` opens. You can still mount it in your own layout.
+
 ## Usage
 
 - The panel shows "Files" and the base name of the current folder. The folder is the focused pane's working directory; switching pane or space re-roots the tree.

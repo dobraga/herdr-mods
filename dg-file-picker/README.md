@@ -47,13 +47,13 @@ The mod takes no layout slot (`"place": "none"`). It is opened on demand, so bin
 - Start the query with `~` or `/` to browse the disk; `dir/partial` filters that folder.
 - Keys: Down / Ctrl+N and Up / Ctrl+P move; Enter opens; Shift+Enter pins a file; Tab or Enter on a folder enters it; Backspace on an empty box goes up; Esc closes.
 - Mouse: click opens, double click or Shift+click pins.
-- Shift+Enter on a folder closes the popup and reveals it in the Files tab (needs `dg-files`).
+- Shift+Enter on a folder closes the popup and reveals it in the Files tab of `dg-changes` (needs `dg-changes`).
 - Settings: the ignore list is read from `files-tabs.settings` (`quickOpenIgnore`, an array of names or `*.ext` globs), usually set by the `dg-settings` mod. The default hides `*.pyc`, `__pycache__`, `.venv`, `venv`, `node_modules`, `.git`, `.DS_Store` and the mypy, pytest and ruff caches.
 - Up to 10000 files are indexed.
 
 ## Requirements
 
-- Sibling mods: `dg-file-view` (shows the opened file), `dg-files` (folder reveal), `dg-settings` (optional, for the ignore setting). The `files` and `workspace-chrome` mods supply its icons.
+- Sibling mods: `dg-file-view` (shows the opened file), `dg-changes` (folder reveal in its Files tab), `dg-settings` (optional, for the ignore setting). The `files` and `workspace-chrome` mods supply its icons.
 - `git` on the machine; `rg` and POSIX `sh`, `find` and `ls` are used as fallbacks (`powershell` on Windows, untested).
 - It runs those programs and can list folders outside the space when you type `~` or `/` paths. It makes no network requests and writes nothing to disk.
 

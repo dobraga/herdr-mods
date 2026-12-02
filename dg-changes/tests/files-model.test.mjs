@@ -1,0 +1,64 @@
+import { test, expect } from "bun:test";
+import { MODES, parseMode, marksFrom, sortEntries, accordionClose, revealTarget, repoFor, folderName, joinPath } from "../mods/dg-changes/files-model.js";
+
+test("parseMode round-trips and falls back to files", () => {
+  for (const m of MODES) expect(parseMode(m)).toBe(m);
+  expect(parseMode(null)).toBe("files");
+  expect(parseMode("x")).toBe("files");
+});
+
+test("marksFrom maps porcelain codes", () => {
+  const out = ["?? a", "A  b", "UU c", " D d", " M e"].join("\0") + "\0";
+  expect(marksFrom(out, "/r", 100)).toEqual({ "/r/a": "A", "/r/b": "A", "/r/c": "U", "/r/d": "D", "/r/e": "M" });
+});
+
+test("marksFrom edges: empty and limit", () => {
+  expect(marksFrom("", "/r", 10)).toEqual({});
+  expect(Object.keys(marksFrom("?? a\0?? b\0?? c\0", "/r", 2))).toEqual(["/r/a", "/r/b"]);
+});
+
+test("sortEntries puts folders first then by name, without mutating", () => {
+  const input = [{ name: "b", dir: false }, { name: "z", dir: true }, { name: "a", dir: false }, { name: "a", dir: true }];
+  const out = sortEntries(input);
+  expect(out).toEqual([{ name: "a", dir: true }, { name: "z", dir: true }, { name: "a", dir: false }, { name: "b", dir: false }]);
+  expect(out).not.toBe(input);
+  expect(input[0].name).toBe("b");
+});
+
+test("accordionClose keeps the path and its relatives", () => {
+  const open = new Set(["a", "a/b", "a/b/x", "c", "c/d"]);
+  expect(accordionClose(open, "a/b").sort()).toEqual(["c", "c/d"]);
+  expect(accordionClose(new Set(), "a")).toEqual([]);
+});
+
+test("revealTarget", () => {
+  const base = { spaceId: "s1", root: "/w/p", lastSeq: 0, since: 0 };
+  expect(revealTarget({ spaceId: "s1", root: "/w/p", dir: "src", seq: 5 }, base)).toEqual({ dir: "src", seq: 5 });
+  expect(revealTarget({ spaceId: "s1", root: "/w", dir: "p/src", seq: 5 }, base)).toEqual({ dir: "src", seq: 5 });
+  expect(revealTarget({ spaceId: "s2", root: "/w/p", dir: "src", seq: 5 }, base)).toBeNull();
+  expect(revealTarget({ spaceId: "s1", root: "/other", dir: "src", seq: 5 }, base)).toBeNull();
+  expect(revealTarget({ spaceId: "s1", root: "/w/p", dir: "src", seq: 5 }, { ...base, lastSeq: 5 })).toBeNull();
+  expect(revealTarget({ spaceId: "s1", root: "/w/p", dir: "src", seq: 5 }, { ...base, since: 9 })).toBeNull();
+  expect(revealTarget(undefined, base)).toBeNull();
+});
+
+test("repoFor picks the longest root on a path boundary", () => {
+  const a = { root: "/w/a" }, w = { root: "/w" };
+  expect(repoFor([a], "/w/a/src")).toBe(a);
+  expect(repoFor([w, a], "/w/a/src")).toBe(a);
+  expect(repoFor([a], "/w/ab")).toBeNull();
+  expect(repoFor([a], "/x")).toBeNull();
+});
+
+test("folderName", () => {
+  expect(folderName("/x/proj")).toBe("proj");
+  expect(folderName("/x/proj/")).toBe("proj");
+  expect(folderName("C:\\x\\proj")).toBe("proj");
+  expect(folderName(undefined)).toBe("");
+});
+
+test("joinPath uses the root's separator and strips trailing ones", () => {
+  expect(joinPath("/w/a/", "b/c")).toBe("/w/a/b/c");
+  expect(joinPath("C:\\w\\a", "b")).toBe("C:\\w\\a\\b");
+  expect(joinPath(undefined, "b")).toBe("b");
+});

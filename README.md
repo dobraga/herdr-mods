@@ -4,7 +4,7 @@ Keep your projects, agents, files, Git changes and pull requests in one [Herdr](
 
 ![The dg-workbench-layout: spaces in folders, agents by urgency, a tab bar with tool panels and a status bar](dg-workbench-layout/preview.png)
 
-**What you get.** A sidebar of spaces grouped in folders, every running agent ranked by urgency, a tab bar with Files, Changes, PRs, Loadout, Tasks and Inbox panels, a file viewer and editor, and a status bar with branch, PR and CI state.
+**What you get.** A sidebar of spaces grouped in folders, every running agent ranked by urgency, a tab bar with Explorer (files, changes, history), PRs, Loadout, Tasks and Inbox panels, a file viewer and editor, and a status bar with branch, PR and CI state.
 
 [Install](#install) · [The layout](#the-layout) · [Mods](#whats-here) · [Tour](#the-tour) · [Development](#development)
 
@@ -17,11 +17,11 @@ Each mod is a top-level folder with a `README.md` (everything it does), a `RECIP
 | [`dg-spaces`](dg-spaces/README.md) | The sidebar's spaces, rebuilt around folders and profiles |
 | [`dg-agents`](dg-agents/README.md) | Every running agent, grouped by space or sorted by urgency |
 | [`dg-inbox`](dg-inbox/README.md) | One ranked list of what needs you: blocked agents, PR alerts, task runs, ask cards |
-| [`dg-files`](dg-files/README.md) | The working folder as a lazy file tree |
+| [`dg-files`](dg-files/README.md) | Icons and the tab menu of the file tree (the tree itself is the Files tab of `dg-changes`) |
 | [`dg-file-view`](dg-file-view/README.md) | One tab per file: code editor, Markdown, image, audio, video, PDF, git diff |
 | [`dg-file-picker`](dg-file-picker/README.md) | Ctrl+P popup to find a file in the active space |
 | [`dg-project-search`](dg-project-search/README.md) | Ctrl+Shift+F popup to search text in the whole folder and open the match at its line |
-| [`dg-changes`](dg-changes/README.md) | Git changes of the active space, staged apart from unstaged, and a commit history with a lane graph |
+| [`dg-changes`](dg-changes/README.md) | Files, Git changes and commit history of the active space: a file tree, changes staged apart from unstaged, and a commit history with a lane graph |
 | [`dg-prs`](dg-prs/README.md) | Your open GitHub and Bitbucket Cloud pull requests across profiles |
 | [`dg-skills`](dg-skills/README.md) | Skills, MCP servers and plugins configured for the folder (Claude, Antigravity, Codex, Gemini) |
 | [`dg-tasks`](dg-tasks/README.md) | Scripts and scheduled tasks for the folder (needs the scheduler) |
@@ -55,7 +55,7 @@ The commit history in `dg-changes` is adapted from the `git-panel` package of [h
 
 ### Files and the file viewer
 
-**Browse, find, open.** `dg-files` is the lazy tree, `dg-file-picker` finds a file with Ctrl+P, `dg-project-search` finds text inside files with Ctrl+Shift+F and jumps to the line, and `dg-file-view` opens it the right way: editor, Markdown, image, audio, video, PDF or git diff.
+**Browse, find, open.** The lazy tree is the Files tab of `dg-changes` (its icons come from `dg-files`), `dg-file-picker` finds a file with Ctrl+P, `dg-project-search` finds text inside files with Ctrl+Shift+F and jumps to the line, and `dg-file-view` opens it the right way: editor, Markdown, image, audio, video, PDF or git diff.
 
 ![dg-files](dg-files/preview.png)
 ![dg-file-picker](dg-file-picker/preview.png)
@@ -63,7 +63,7 @@ The commit history in `dg-changes` is adapted from the `git-panel` package of [h
 
 ### Git and pull requests
 
-**Changes, history and PRs of the folder.** `dg-changes` separates staged from unstaged and shows the commit graph (click a commit's file for its diff), and `dg-prs` lists GitHub and Bitbucket Cloud pull requests across profiles.
+**Files, changes, history and PRs of the folder.** `dg-changes` browses the folder's files in its Files tab, separates staged from unstaged and shows the commit graph (click a commit's file for its diff), and `dg-prs` lists GitHub and Bitbucket Cloud pull requests across profiles.
 
 ![dg-changes](dg-changes/preview.png)
 ![dg-prs](dg-prs/preview.png)

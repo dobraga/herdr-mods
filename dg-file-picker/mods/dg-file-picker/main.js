@@ -568,7 +568,7 @@ export default class FilePicker extends View {
       seq: Date.now(),
     });
     run("layout.show", { id: "panel" });
-    run("layout.select", { stack: "panel-body", child: "files" });
+    run("layout.select", { stack: "panel-body", child: "changes" });
   }
 
   rows() {

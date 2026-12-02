@@ -22,7 +22,7 @@ A popup anchored at the top, 40px below the edge, 640px wide, 80% of the window 
 - **Direct paths:** a query starting with `~`, `~/` or `/` (also quoted or `file://`) probes the disk: a file shows as the single result, a folder lists its entries (folders first), `dir/partial` filters that folder's entries fuzzily. Folder listings are cached while you keep typing in the same folder; stale lookups are dropped.
 - **Keys:** Down / Ctrl+N and Up / Ctrl+P move (wrapping); Enter opens the row; Shift, Ctrl or Cmd+Enter pins it; Tab on a folder enters it; Backspace on an empty box goes up one folder; Esc closes. Mouse: click selects and opens; double click or Shift+click pins; the wheel scrolls; Esc chip and breadcrumb chips click.
 - **Opening a file:** closes the popup, then reuses a tab already showing that file (selecting it, and un-previewing it if pinned), else replaces the space's current preview tab (rename + select), else creates a new `dg-file-view` tab. A plain open makes a preview tab, a pinned open makes a permanent one.
-- **Folders:** Enter or click enters the folder (scope, breadcrumb appears). Shift+Enter on a folder closes the popup, shows the layout node `panel`, and selects child `files` of stack `panel-body` so the Files tab reveals that folder.
+- **Folders:** Enter or click enters the folder (scope, breadcrumb appears). Shift+Enter on a folder closes the popup, shows the layout node `panel`, and selects child `changes` of stack `panel-body` so the Files tab of `dg-changes` reveals that folder.
 - **Ignore list:** names or `*.ext` globs matched against any path segment are dropped. Default: `*.pyc, __pycache__, .venv, venv, node_modules, .git, .DS_Store, .mypy_cache, .pytest_cache, .ruff_cache`. A user setting overrides it.
 - Limits: 10000 files indexed.
 
@@ -34,7 +34,7 @@ Files: `mod.json`, `main.js` (one class, `FilePicker extends View`, about 930 li
 
 Imports: `View, div, svg` from `gpui-kit`; `v_flex, h_flex, InputState, Input` from `gpui-base`; from `herdr`: `spaces, panes, focused, exec, run, theme, settings, props, closeOverlay, shared, setShared, window, home, checking`.
 
-Commands run with `run(...)`: `tab.new {name, space, mod:"dg-file-view", props:{slotId, ...slot, beforeTabs}}`, `tab.select {id}`, `tab.rename {id, name}`, `layout.show {id:"panel"}`, `layout.select {stack:"panel-body", child:"files"}`.
+Commands run with `run(...)`: `tab.new {name, space, mod:"dg-file-view", props:{slotId, ...slot, beforeTabs}}`, `tab.select {id}`, `tab.rename {id, name}`, `layout.show {id:"panel"}`, `layout.select {stack:"panel-body", child:"changes"}`.
 
 Programs run with `exec` (on the focused machine via `on`):
 - `git rev-parse --show-toplevel`, then `git ls-files --cached --others --exclude-standard -z` (with `--no-optional-locks -c core.fsmonitor=false`) in the repo root.
@@ -46,7 +46,7 @@ Programs run with `exec` (on the focused machine via `on`):
 - Read: `files-tabs.settings` (field `quickOpenIgnore`, an array of strings) and `file-view.slots` (map of slotId to `{spaceId, tabId, kind, path, root, on, name, preview, updatedAt}`).
 - Written: `file-view.slots` (adds or updates a slot, prunes dead ones: tab gone, or no tab id and older than 5s) and `files-tabs.reveal` (`{spaceId, root, dir, seq: Date.now()}`).
 
-Mods it needs: `dg-file-view` (the tab that actually shows the file; must read `file-view.slots` and the `slotId` prop), `dg-files` (layout child `files`, stack `panel-body`, node `panel`; consumes `files-tabs.reveal`; supplies `mods/dg-files/folder.svg`), `dg-settings` (writes `files-tabs.settings`, the "Ignored names" setting). Shipped mods used for art: `mods/files/file.svg` and `mods/workspace-chrome/search.svg`.
+Mods it needs: `dg-file-view` (the tab that actually shows the file; must read `file-view.slots` and the `slotId` prop), `dg-changes` (layout child `changes`, stack `panel-body`, node `panel`; its Files tab consumes `files-tabs.reveal`), `dg-files` (supplies `mods/dg-files/folder.svg`), `dg-settings` (writes `files-tabs.settings`, the "Ignored names" setting). Shipped mods used for art: `mods/files/file.svg` and `mods/workspace-chrome/search.svg`.
 
 Keys (in the person's `keys.json`, not shipped here): `"global": {"ctrl-p": "mod.open:dg-file-picker"}`.
 
@@ -56,7 +56,7 @@ Network: none. Reads outside its own folder: only through the programs above, so
 
 - It runs programs (`git`, `sh`, `find`, `ls`, `rg`, on Windows `powershell`) and lists directories outside the space folder when the query starts with `~` or `/`. It has no network access.
 - Needs `git` on the machine; `rg` and POSIX `sh`/`find`/`ls` are fallbacks. Not tested here on Windows; local direct-path browsing is disabled there.
-- Depends on sibling mods: without `dg-file-view`, Enter creates a tab for a mod that is missing; without `dg-files`, Shift+Enter on a folder does nothing useful. Without `dg-settings` (or anything writing `files-tabs.settings`) the default ignore list is used.
+- Depends on sibling mods: without `dg-file-view`, Enter creates a tab for a mod that is missing; without `dg-changes`, Shift+Enter on a folder does nothing useful. Without `dg-settings` (or anything writing `files-tabs.settings`) the default ignore list is used.
 - `files-tabs.settings` is only set once the dg-files or settings mod has run; read with `?.` so a missing value is fine.
 - Open files are matched by `root + "/" + path`. The Files tab keys by the space's cwd, not the git top level, so the picker re-roots a chosen file to the cwd when it lies inside it. A fresh build that skips this opens duplicate tabs.
 - The slot prune (5s grace for slots without a `tabId`) prevents a just-created tab from being deleted before it registers; keep it.
