@@ -8,14 +8,62 @@ const path = require("path");
 
 const root = path.join(os.homedir(), ".claude", "herdr-subagents");
 const terminal = process.env.HC_TERMINAL_ID;
-let raw = "";
-process.stdin.on("data", (c) => (raw += c));
-process.stdin.on("end", () => {
-  try {
-    run(JSON.parse(raw || "{}"));
-  } catch {}
-  process.stdout.write("{}\n");
-});
+if (process.argv[2] === "view") view();
+else {
+  let raw = "";
+  process.stdin.on("data", (c) => (raw += c));
+  process.stdin.on("end", () => {
+    try {
+      run(JSON.parse(raw || "{}"));
+    } catch {}
+    process.stdout.write("{}\n");
+  });
+}
+
+// `view <file> <agent|shell> [record]`: follow a sub-agent transcript (or a shell's output) as
+// readable lines. The mod runs it in a helper terminal and peeks it. Exits once the record says done.
+function view() {
+  const [, , , file, kind, rec] = process.argv;
+  const c = (n, t) => `\x1b[${n}m${t}\x1b[0m`;
+  const short = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+  let task = false;
+  const fmt = (ln) => {
+    if (kind === "shell") return [ln];
+    let o; try { o = JSON.parse(ln); } catch { return []; }
+    const m = o.message?.content;
+    if (o.type === "user" && !task && typeof m === "string") { task = true; return [c(1, "Task: ") + short(m, 600), ""]; }
+    if (!Array.isArray(m)) return [];
+    return m.flatMap((b) => {
+      if (o.type === "assistant" && b.type === "text" && b.text) return [short(b.text, 600)];
+      if (b.type === "tool_use") return [c(36, `> ${b.name}`) + "  " + short(b.input?.command ?? b.input?.file_path ?? b.input?.pattern ?? b.input?.description ?? JSON.stringify(b.input), 200)];
+      if (b.type === "tool_result") return [c(2, "    " + short(Array.isArray(b.content) ? b.content.map((x) => x.text ?? "").join(" ") : b.content, 200))];
+      return [];
+    });
+  };
+  let pos = 0, buf = "", first = true;
+  const done = () => { try { return JSON.parse(fs.readFileSync(rec, "utf8")).status === "done"; } catch { return Boolean(rec) && kind !== "shell"; } };
+  const tick = () => {
+    let st; try { st = fs.statSync(file); } catch { return console.log(c(2, "(waiting for output)")); }
+    if (st.size < pos) pos = 0;
+    let skip = false;
+    if (first && st.size > 262144) { pos = st.size - 262144; skip = true; }
+    first = false;
+    if (st.size > pos) {
+      const fd = fs.openSync(file, "r");
+      const b = Buffer.alloc(st.size - pos);
+      fs.readSync(fd, b, 0, b.length, pos);
+      fs.closeSync(fd);
+      pos = st.size;
+      const lines = (buf + b.toString("utf8")).split("\n");
+      buf = lines.pop();
+      if (skip) lines.shift();
+      for (const l of lines) for (const o of fmt(l)) console.log(o);
+    }
+    if (kind !== "shell" && done()) { console.log(c(2, "-- finished --")); process.exit(0); }
+  };
+  tick();
+  setInterval(tick, 700);
+}
 
 function description(p) {
   // <session>.jsonl -> <session>/subagents/agent-<id>.meta.json (best effort)
@@ -33,6 +81,7 @@ function run(p) {
   const dir = path.join(root, terminal);
   const file = path.join(dir, `${p.agent_id}.json`);
   fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(root, "script.path"), __filename); // so the mod can start the viewer
   // The main turn ends with a SubagentStop that has no agent_type; its background_tasks
   // is the live list of this session's background shells.
   if (p.hook_event_name === "SubagentStop" && !p.agent_type && Array.isArray(p.background_tasks)) {

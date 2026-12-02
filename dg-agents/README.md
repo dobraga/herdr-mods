@@ -62,7 +62,7 @@ See [RECIPE.md](RECIPE.md) for how it is built.
 
 ## Native Claude Code sub-agents (optional)
 
-Claude Code runs its own sub-agents inside the Claude process, so Herdr can't see them. `hooks/subagent-state.js` records them per terminal and the mod draws them under their parent (click opens a window with its newest activity, refreshed every 1.5 s; finished ones disappear after a minute). Running background shells show under their agent too, with a terminal icon and the command as name; they refresh when the agent's turn ends. Needs `node`. Add to `~/.claude/settings.json`:
+Claude Code runs its own sub-agents inside the Claude process, so Herdr can't see them. `hooks/subagent-state.js` records them per terminal and the mod draws them under their parent (click opens Herdr's terminal peek on a helper terminal (`view-<id>`) that follows its transcript; finished ones disappear after a minute). Running background shells show under their agent too, with a terminal icon and the command as name; they refresh when the agent's turn ends. Needs `node`. Add to `~/.claude/settings.json`:
 
 ```json
 "hooks": {
