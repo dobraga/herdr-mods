@@ -2,7 +2,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout } from "herdr";
+import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, readTextFile, home, openOverlay, closeOverlay, props, window, layout } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -93,6 +93,33 @@ export default class Agents extends View {
     if (!this.pendingPins.length) localStorage.removeItem("pins");
     this.migratingPins = new Set();
     cx.timer.every(30000, (cx) => cx.notify());
+    // Native Claude Code sub-agents: written per terminal by hooks/subagent-state.js.
+    this.native = {};
+    this.nativeRaw = "";
+    this.readNative(cx);
+    cx.timer.every(2000, (cx) => this.readNative(cx));
+  }
+
+  readNative(cx) {
+    readTextFile(`${home()}/.claude/herdr-subagents/index.json`).then((raw) => {
+      raw = raw ?? "";
+      if (raw === this.nativeRaw) return;
+      this.nativeRaw = raw;
+      try { this.native = raw ? JSON.parse(raw) : {}; } catch { this.native = {}; }
+      cx.notify();
+    }).catch(() => {});
+  }
+
+  // Native sub-agents as synthetic terminals under their parent (no pane of their own).
+  withNative(all) {
+    const now = Date.now();
+    const extra = all.flatMap((t) => t.state !== "live" ? [] : (this.native?.[t.address] ?? [])
+      .filter((r) => r.status !== "done" || now - (r.endedAt ?? 0) < 60000)
+      .map((r) => ({
+        address: `native:${r.agentId}`, parent: t.address, state: "live", native: true,
+        status: r.status, name: r.description || r.type, program: t.program,
+      })));
+    return extra.length ? [...all, ...extra] : all;
   }
 
   // Stamps agents whose state changed. Done and idle count as one: looking at a
@@ -199,7 +226,7 @@ export default class Agents extends View {
       .text_size(12.5)
       .when(on, (el) => el.bg(t.raised))
       .hover((s) => s.bg(t.hover))
-      .on_click(() => (this.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : this.peek(k.address)))
+      .on_click(() => (k.native ? run("pane.focus", { terminal: k.parent }) : this.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : this.peek(k.address)))
       .children(s.lines.map(l => div().flex_none().w(l === "└" || l === "├" ? 18 : 12).text_color(t.dim).child(l === "└" ? "\u2514\u2500" : l === "├" ? "\u251c\u2500" : l ? "\u2503" : "")))
       .child(div().w(4).flex_none())
       .when(Boolean(pic), el => el.child(div().relative().flex_none().mr(8).child(pic)
@@ -227,7 +254,7 @@ export default class Agents extends View {
     const sort = sortOf();
     let list = agents();
     this.listed = new Map(list.map((a) => [a.address, a.status]));
-    const all = terminals();
+    const all = this.withNative(terminals());
     this.migratePins(all);
     const shown = focused()?.agent;
     const now = Date.now();

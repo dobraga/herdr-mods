@@ -1,0 +1,73 @@
+#!/usr/bin/env node
+// Claude Code SubagentStart/SubagentStop hook for dg-agents.
+// Records native sub-agents per Herdr terminal (HC_TERMINAL_ID) so the mod can draw them.
+// State: ~/.claude/herdr-subagents/<terminal>/<agentId>.json, merged into index.json.
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+
+const root = path.join(os.homedir(), ".claude", "herdr-subagents");
+const terminal = process.env.HC_TERMINAL_ID;
+let raw = "";
+process.stdin.on("data", (c) => (raw += c));
+process.stdin.on("end", () => {
+  try {
+    run(JSON.parse(raw || "{}"));
+  } catch {}
+  process.stdout.write("{}\n");
+});
+
+function description(p) {
+  // <session>.jsonl -> <session>/subagents/agent-<id>.meta.json (best effort)
+  try {
+    const dir = (p.transcript_path || "").replace(/\.jsonl$/, "");
+    return JSON.parse(fs.readFileSync(path.join(dir, "subagents", `agent-${p.agent_id}.meta.json`), "utf8")).description || "";
+  } catch {
+    return "";
+  }
+}
+
+function run(p) {
+  if (!terminal || !p.agent_id) return;
+  const dir = path.join(root, terminal);
+  const file = path.join(dir, `${p.agent_id}.json`);
+  fs.mkdirSync(dir, { recursive: true });
+  let prev = {};
+  try { prev = JSON.parse(fs.readFileSync(file, "utf8")); } catch {}
+  const stop = p.hook_event_name === "SubagentStop";
+  const now = Date.now();
+  const rec = {
+    agentId: p.agent_id,
+    type: p.agent_type || prev.type || "agent",
+    description: description(p) || prev.description || "",
+    status: stop ? "done" : "working",
+    startedAt: prev.startedAt || now,
+    endedAt: stop ? now : null,
+  };
+  fs.writeFileSync(file + ".tmp", JSON.stringify(rec));
+  fs.renameSync(file + ".tmp", file);
+  rebuild();
+}
+
+// index.json: { <terminal>: [records] }, dropping entries finished over 5 min ago.
+function rebuild() {
+  const out = {};
+  const cutoff = Date.now() - 5 * 60 * 1000;
+  for (const t of fs.readdirSync(root, { withFileTypes: true })) {
+    if (!t.isDirectory()) continue;
+    const recs = [];
+    for (const f of fs.readdirSync(path.join(root, t.name))) {
+      if (!f.endsWith(".json")) continue;
+      const fp = path.join(root, t.name, f);
+      try {
+        const r = JSON.parse(fs.readFileSync(fp, "utf8"));
+        if (r.endedAt && r.endedAt < cutoff) fs.unlinkSync(fp);
+        else recs.push(r);
+      } catch {}
+    }
+    if (recs.length) out[t.name] = recs;
+  }
+  const idx = path.join(root, "index.json");
+  fs.writeFileSync(idx + ".tmp", JSON.stringify(out));
+  fs.renameSync(idx + ".tmp", idx);
+}

@@ -46,7 +46,7 @@ The mod has `"place": "none"`, so a layout block must place it. Add a block like
 - Each row shows the agent icon, its space and tab (or title), and the time since its last state change.
 - Status: a spinner badge on the icon while working, a green dot when done, a "Needs you" pill when blocked. Idle agents show only a dimmed name.
 - Click a row to focus that agent's pane. Hover a row to pin it; pinned agents move to a "Pinned" group.
-- Agents with sub-agents show a tree. Click the icon or chevron to fold it; click a group header to fold the group (folds are not saved).
+- Agents with sub-agents show a tree. Sub-agents started with `hc run --bg` appear automatically; native Claude Code sub-agents (the `Agent` tool) need the hook below. Click the icon or chevron to fold it; click a group header to fold the group (folds are not saved).
 - The sort icon in the header opens a popup: Priority or Grouped by space. The choice is stored in Herdr's shared state as `agents.sort`.
 - Drag the sidebar under 160px to get a numbered rail; the "»" button restores the previous width.
 - The order shown also drives Herdr's agent-jump keys.
@@ -59,3 +59,16 @@ The mod has `"place": "none"`, so a layout block must place it. Add a block like
 - It runs no programs and makes no network requests.
 
 See [RECIPE.md](RECIPE.md) for how it is built.
+
+## Native Claude Code sub-agents (optional)
+
+Claude Code runs its own sub-agents inside the Claude process, so Herdr can't see them. `hooks/subagent-state.js` records them per terminal and the mod draws them under their parent (click focuses the parent; finished ones disappear after a minute). Needs `node`. Add to `~/.claude/settings.json`:
+
+```json
+"hooks": {
+  "SubagentStart": [{ "hooks": [{ "type": "command", "command": "node /path/to/herdr-mods/dg-agents/hooks/subagent-state.js" }] }],
+  "SubagentStop":  [{ "hooks": [{ "type": "command", "command": "node /path/to/herdr-mods/dg-agents/hooks/subagent-state.js" }] }]
+}
+```
+
+State lives in `~/.claude/herdr-subagents/`. The hook reads `HC_TERMINAL_ID`, so it only works for Claude started inside a Herdr terminal.
