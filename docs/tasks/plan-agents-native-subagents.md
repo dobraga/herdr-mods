@@ -36,13 +36,13 @@ Validated by build/tests only unless T4 runs live. Live steps: install the hook,
 - [x] T1 hook script
 - [x] T2 mod changes
 - [x] T3 docs
-- [ ] T4 live check
+- [x] T4 live check (user confirmed the peek works)
 
 ## Follow-up (approved): see what a native agent is doing
 - [x] Hook records `file` per record (sub-agent transcript jsonl, or the shell's task output file).
 - [x] Mod reads the description from `<agent>.meta.json` once it exists (not available at Start).
 - [x] Click on a native row opens a `dialog` overlay of `dg-agents` itself (not the shipped `agents` mod, which would draw the plain list) with flat props with the newest activity first (task, text, tool calls, results; shells: last output lines), refreshed every 1.5 s. Reads the whole jsonl via `readTextFile` while open; large transcripts (MBs) are the known cost.
-- [ ] Live check by the user.
+- [x] Live check by the user.
 
 ### Revision: peek instead of a custom window
-The overlay was replaced by `terminal.peek` on a helper terminal: the mod runs `hc run --bg --no-parent --no-notify --rm --name view-<id> -- node hooks/subagent-state.js view <file> <agent|shell> <record>` (script path from `~/.claude/herdr-subagents/script.path`, written by the hook) and peeks it. The viewer follows the jsonl (or the shell's output file) and exits when the record is `done`. Gains scrolling, copy and keep-as-tab for free.
+The overlay was replaced by `terminal.peek` on a helper terminal: the mod runs `hc run --bg --no-parent --no-notify --rm --name view-<id> -- node hooks/subagent-state.js view <file> <agent|shell> <record>` (script path from `~/.claude/herdr-subagents/script.path`, written by the hook) and peeks it. The viewer follows the jsonl (or the shell's output file) and stays open 10 min after the record is `done`, then exits. Gains scrolling, copy and keep-as-tab for free.
