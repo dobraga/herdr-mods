@@ -279,7 +279,7 @@ export default class Agents extends View {
 
   openDetail(k) {
     if (!k.file) return run("pane.focus", { terminal: k.parent });
-    openOverlay({ mod: "agents", kind: "dialog", width: 640, height: 440, props: { detail: true, file: k.file, shell: Boolean(k.shell), title: k.name || "sub-agent" } });
+    openOverlay({ mod: "dg-agents", kind: "dialog", width: 640, height: 440, props: { detail: true, file: k.file, shell: Boolean(k.shell), title: k.name || "sub-agent" } });
   }
 
   subRow(t, s, shown, compact) {

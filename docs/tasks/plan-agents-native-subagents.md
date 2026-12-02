@@ -9,7 +9,7 @@ Repo `herdr-mods`, branch `main` (new branch `feat/agents-native-subagents` at i
 Use Claude Code `SubagentStart` / `SubagentStop` hooks to write one small JSON per sub-agent; the mod reads them and injects synthetic rows into `tree()`. No file watcher, no Python daemon (see discussion: exec is request/response, adds a dependency, hurts Windows portability).
 
 ## Design
-1. **Hook script** `dg-agents/hooks/subagent-state` (portable: a Node or POSIX sh one-liner; decide in T1). Reads hook JSON on stdin (`session_id`, `agent_id`, `agent_type`, hook event, cwd) and writes `<state-dir>/<session_id>/<agent_id>.json` = `{agentId, type, description, status: "working"|"done", startedAt, endedAt}`; Stop sets `done`. `<state-dir>` = `~/.claude/herdr-subagents`.
+1. **Hook script** `dg-agents/hooks/subagent-state.js` (portable: a Node or POSIX sh one-liner; decide in T1). Reads hook JSON on stdin (`session_id`, `agent_id`, `agent_type`, hook event, cwd) and writes `<state-dir>/<terminal>/<agent_id>.json` = `{agentId, type, description, status: "working"|"done", startedAt, endedAt}`; Stop sets `done`. `<state-dir>` = `~/.claude/herdr-subagents`.
 2. **Mapping to a terminal**: `~/.claude/sessions/<pid>.json` holds `pid, sessionId, cwd`. Preferred: match the terminal's pid if `terminals()` exposes it (T0 verifies). Fallback: match by `cwd`, newest session.
 3. **Mod**: poll (2-3 s, only while the list is visible) the state dir via `readTextFile`/`exec`; build synthetic entries `{address: "native:<agentId>", parent: <terminal address>, state: "live", status, name: description || type}` merged into `all` before `tree()`. Rows without a pane: click focuses the parent. Drop `done` entries after ~60 s.
 4. **Install**: `install.sh` / README document adding the hook to `~/.claude/settings.json` (not auto-edited).
@@ -41,5 +41,5 @@ Validated by build/tests only unless T4 runs live. Live steps: install the hook,
 ## Follow-up (approved): see what a native agent is doing
 - [x] Hook records `file` per record (sub-agent transcript jsonl, or the shell's task output file).
 - [x] Mod reads the description from `<agent>.meta.json` once it exists (not available at Start).
-- [x] Click on a native row opens a `window` overlay (key `agents-detail`) with the newest activity first (task, text, tool calls, results; shells: last output lines), refreshed every 1.5 s. Reads the whole jsonl via `readTextFile` while open; large transcripts (MBs) are the known cost.
+- [x] Click on a native row opens a `dialog` overlay of `dg-agents` itself (not the shipped `agents` mod, which would draw the plain list) with flat props with the newest activity first (task, text, tool calls, results; shells: last output lines), refreshed every 1.5 s. Reads the whole jsonl via `readTextFile` while open; large transcripts (MBs) are the known cost.
 - [ ] Live check by the user.
