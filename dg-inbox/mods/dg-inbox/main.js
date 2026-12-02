@@ -8,6 +8,7 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
+import * as fs from "fs/promises";
 import { agents, layout, spaces, appHome, checking, exec, hc, home, notify, readTextFile, run, setShared, shared, theme, writeTextFile } from "herdr";
 import { skillItems, parseMarker, parseMaintenanceLog, newSkillItems, buildItems, rank, autoSeenItems, profilesOfFolder, hiddenElsewhere, inProfile, normalizeSettings, parseState, serializeState, pruneState, profileOf, classifierFor, needsYouCount, SECTIONS } from "./items.js";
 import { parseDialog, lastMessage, parseStopped, classifyPrompt, parseClassifier, answerPlan, composeAnswers, decisionLine, dialogId, hash, SUPPORTED_APPS } from "./asks.js";
@@ -89,7 +90,7 @@ export default class Inbox extends View {
     this.saveTask?.cancel();
     this.saveTask = this.cx.timer.after(300, async () => {
       try {
-        await exec("mkdir", ["-p", this.dir]);
+        await fs.mkdir(this.dir, { recursive: true });
         const file = `${this.dir}/state.json`;
         // Expected = what is on disk right now (null while absent), so the write is never stale.
         await writeTextFile(file, serializeState(this.state), await readTextFile(file).catch(() => null));
@@ -104,7 +105,7 @@ export default class Inbox extends View {
     if (!this.settings.asks.decisionsLog) return;
     try {
       const dir = `${this.dir}/decisions`;
-      await exec("mkdir", ["-p", dir]);
+      await fs.mkdir(dir, { recursive: true });
       const file = `${dir}/${slug(entry.space)}.md`;
       const prev = await readTextFile(file).catch(() => "");
       await writeTextFile(file, (prev || `# Decisions: ${entry.space}\n\n`) + decisionLine(entry), prev);
@@ -251,7 +252,7 @@ export default class Inbox extends View {
     const c = classifierFor(this.settings, pid);
     const file = `${this.dir}/tmp-${hash(message)}.txt`;
     try {
-      await exec("mkdir", ["-p", this.dir]);
+      await fs.mkdir(this.dir, { recursive: true });
       await writeTextFile(file, classifyPrompt(message), null).catch(async () => { await exec("rm", ["-f", file]); await writeTextFile(file, classifyPrompt(message), null); });
       const r = await exec(this.bin, ["ask", "--agent", c.agent, ...(c.model ? ["--model", c.model] : []), ...(c.effort ? ["--effort", c.effort] : []), "--prompt-file", file, "--timeout", "60"], { timeout: 70_000 });
       if (r.code !== 0) { this.classifierNote = `Plain-text detection failed (${c.agent}): ${(r.stderr || r.stdout).trim().slice(-160)}`; return { waiting: false, questions: [] }; }

@@ -1,5 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, Popup } from "gpui-base";
+import * as fs from "fs/promises";
 import {
   spaces,
   agents,
@@ -355,8 +356,10 @@ export default class WorkspaceStatusUsage extends View {
       if (!ext) return null;
       const name = `${src.split("/").pop().replace(/[^A-Za-z0-9_-]/g, "")}.${ext}`;
       const dir = `${appHome()}/data/media-art`;
-      await exec("mkdir", ["-p", dir]);
-      await exec("find", [dir, "-type", "f", "!", "-name", name, "-delete"]);
+      await fs.mkdir(dir, { recursive: true });
+      for (const e of await fs.readdir(dir, { withFileTypes: true })) {
+        if (!e.isDirectory() && e.name !== name) await fs.unlink(`${dir}/${e.name}`);
+      }
       if ((await exec("cp", ["-f", src, `${dir}/${name}`])).code === 0) this.artRel = `data/media-art/${name}`;
     } catch {}
     return this.artRel;

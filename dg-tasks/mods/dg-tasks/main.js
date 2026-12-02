@@ -8,6 +8,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
+import * as fs from "fs/promises";
 import { exec, home, theme, spaces, panes, focused, run, notify, shared, setShared, watchFolder, knownAgents, appHome, readTextFile, writeTextFile } from "herdr";
 import { taskVisible } from "./scope.js";
 import { highlight } from "./highlight.js";
@@ -307,7 +308,7 @@ export default class Tasks extends View {
   }
 
   async saveStore() {
-    await exec("mkdir", ["-p", `${appHome()}/data/tasks`]);
+    await fs.mkdir(`${appHome()}/data/tasks`, { recursive: true });
     await writeTextFile(this.cmdFile, serializeStore(this.store), await readTextFile(this.cmdFile));
   }
 

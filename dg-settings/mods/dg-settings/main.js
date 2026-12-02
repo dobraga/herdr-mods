@@ -2,6 +2,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, InputState, Input, Popup } from "gpui-base";
+import * as fs from "fs/promises";
 import {
   hc,
   run,
@@ -202,7 +203,7 @@ export default class SettingsCustom extends View {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        await exec("mkdir", ["-p", `${appHome()}/data/workspace-status-usage`]);
+        await fs.mkdir(`${appHome()}/data/workspace-status-usage`, { recursive: true });
         const file = this.usageSettingsFile();
         await writeTextFile(file, JSON.stringify(out, null, 2) + "\n", await readTextFile(file));
       } catch (e) {
@@ -309,7 +310,7 @@ export default class SettingsCustom extends View {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        await exec("mkdir", ["-p", `${appHome()}/data/tasks`]);
+        await fs.mkdir(`${appHome()}/data/tasks`, { recursive: true });
         const file = this.tasksSettingsFile();
         await writeTextFile(file, JSON.stringify(next, null, 2) + "\n", await readTextFile(file));
       } catch (e) {
@@ -377,7 +378,7 @@ export default class SettingsCustom extends View {
     this.inboxTask?.cancel();
     this.inboxTask = cx.timer.after(400, async (cx) => {
       try {
-        await exec("mkdir", ["-p", `${appHome()}/data/inbox`]);
+        await fs.mkdir(`${appHome()}/data/inbox`, { recursive: true });
         const file = this.inboxSettingsFile();
         await writeTextFile(file, JSON.stringify(this.inboxRaw, null, 2) + "\n", await readTextFile(file));
       } catch (e) {
@@ -499,7 +500,7 @@ export default class SettingsCustom extends View {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        await exec("mkdir", ["-p", `${appHome()}/data/files-tabs`]);
+        await fs.mkdir(`${appHome()}/data/files-tabs`, { recursive: true });
         const file = this.filesSettingsFile();
         await writeTextFile(file, JSON.stringify(next, null, 2) + "\n", await readTextFile(file));
       } catch (e) {
@@ -622,7 +623,7 @@ export default class SettingsCustom extends View {
     cx.spawn(async (cx) => {
       try {
         const dir = `${appHome()}/data/herdr-chat`;
-        await exec("mkdir", ["-p", dir]);
+        await fs.mkdir(dir, { recursive: true });
         const stateFile = this.chatStateFile();
         await writeTextFile(stateFile, JSON.stringify(next, null, 2) + "\n", await readTextFile(stateFile));
 
@@ -1218,7 +1219,7 @@ export default class SettingsCustom extends View {
       cx.notify();
       cx.spawn(async () => {
         try {
-          await exec("mkdir", ["-p", `${appHome()}/data/space-folders`]);
+          await fs.mkdir(`${appHome()}/data/space-folders`, { recursive: true });
           const file = `${appHome()}/data/space-folders/settings.json`;
           await writeTextFile(file, JSON.stringify(next, null, 2) + "\n", await readTextFile(file));
         } catch (e) {
