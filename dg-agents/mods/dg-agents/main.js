@@ -116,7 +116,7 @@ export default class Agents extends View {
     const extra = all.flatMap((t) => t.state !== "live" ? [] : (this.native?.[t.address] ?? [])
       .filter((r) => r.status !== "done" || now - (r.endedAt ?? 0) < 60000)
       .map((r) => ({
-        address: `native:${r.agentId}`, parent: t.address, state: "live", native: true,
+        address: `native:${r.agentId}`, parent: t.address, state: "live", native: true, shell: r.kind === "shell",
         status: r.status, name: r.description || r.type, program: t.program,
       })));
     return extra.length ? [...all, ...extra] : all;
@@ -212,7 +212,7 @@ export default class Agents extends View {
   subRow(t, s, shown, compact) {
     const k = s.t;
     const st = kidStatus(k, this.listed);
-    const pic = icon(k.program, 14, t.foreground);
+    const pic = k.shell ? svg("mods/workspace-chrome/terminal.svg").size(14).flex_none().text_color(t.dim) : icon(k.program, 14, t.foreground);
     const on = k.address === shown;
     return h_flex()
       .id(`sub-${k.address}`)

@@ -33,6 +33,14 @@ function run(p) {
   const dir = path.join(root, terminal);
   const file = path.join(dir, `${p.agent_id}.json`);
   fs.mkdirSync(dir, { recursive: true });
+  // The main turn ends with a SubagentStop that has no agent_type; its background_tasks
+  // is the live list of this session's background shells.
+  if (p.hook_event_name === "SubagentStop" && !p.agent_type && Array.isArray(p.background_tasks)) {
+    const shells = p.background_tasks.filter((b) => b.type === "shell" && b.status === "running")
+      .map((b) => ({ agentId: `shell-${b.id}`, kind: "shell", type: "shell", description: b.description || b.command || "shell", status: "working", startedAt: Date.now(), endedAt: null }));
+    fs.writeFileSync(path.join(dir, "shells.list"), JSON.stringify(shells));
+    return rebuild();
+  }
   let prev = {};
   try { prev = JSON.parse(fs.readFileSync(file, "utf8")); } catch {}
   // A Stop with no Start and no agent_type isn't a sub-agent we saw run (it showed up as a ghost "agent" row).
@@ -58,9 +66,10 @@ function rebuild() {
   const cutoff = Date.now() - 5 * 60 * 1000;
   for (const t of fs.readdirSync(root, { withFileTypes: true })) {
     if (!t.isDirectory()) continue;
-    const recs = [];
+    let recs = [];
+    try { recs = JSON.parse(fs.readFileSync(path.join(root, t.name, "shells.list"), "utf8")); } catch {}
     for (const f of fs.readdirSync(path.join(root, t.name))) {
-      if (!f.endsWith(".json")) continue;
+      if (!f.endsWith(".json")) continue; // agent records; shells.list is skipped
       const fp = path.join(root, t.name, f);
       try {
         const r = JSON.parse(fs.readFileSync(fp, "utf8"));
