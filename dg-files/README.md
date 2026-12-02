@@ -49,6 +49,7 @@ The mod has `"place": "none"`, so it does not appear by itself. Add it to a bloc
 - Rows show `A`, `M`, `D` or `U` git marks inside a git repository.
 - With `followActive` on (default), switching to a file tab expands its folders and highlights its row.
 - Settings `accordion`, `materialIcons` (off gives plain folder and file icons) and `followActive` are read from the shared `files-tabs.settings` value, seeded from `<appHome>/data/files-tabs/settings.json` if that file exists. Each is on unless set to `false`.
+- With `ignoreEverywhere` on (default), names in the "Ignored names" list (`quickOpenIgnore`, Settings → Files) are hidden from the tree, folders with their contents. Turn it off to show everything.
 - At most 500 entries per folder and 5,000 in total are listed.
 - The mod defines no keys.
 

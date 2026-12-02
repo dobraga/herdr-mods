@@ -8,6 +8,7 @@ import { guard, applyArgs } from "./git-guard.js";
 import { diffArgs as buildDiffArgs, countSpec, slotKey as keyOfSlot } from "./diff-args.js";
 import { words, markTokens, newBudget } from "./diff-words.js";
 import { layoutUnified, layoutSplit, colsFor, pickLayout, DIFF_LINE_H } from "./diff-layout.js";
+import { jumpFromProps, pendingJump, lineStart, consumeJump } from "./jump.js";
 import { inspectFile, launchApp, setDefaultApp, revealInFolder, visibleApps, renderOpenWithScreen } from "./open-with-ui.js";
 import {
   AUDIO_RATES,
@@ -451,6 +452,8 @@ export default class FileView extends View {
     const p = props() ?? {};
     this.slotId = p.slotId ?? null;
     this.beforeTabs = Array.isArray(p.beforeTabs) ? new Set(p.beforeTabs) : null;
+    // Open at line: top-level `line` / `query` props become a slot `jump`; else a `jump` sent in props is kept.
+    const jump = jumpFromProps(p, Date.now()) ?? p.jump ?? null;
     this.initialSlot =
       p.path && p.root
         ? {
@@ -465,8 +468,11 @@ export default class FileView extends View {
             name: p.name ?? p.path.split(/[\\/]/).pop(),
             preview: p.preview ?? true,
             updatedAt: p.updatedAt ?? 0,
+            ...(jump ? { jump } : {}),
           }
         : null;
+    // seq of the last jump applied by this view (kept here, not in the slot); see applyJump.
+    this.appliedJumpSeq = null;
     this.tabId = null;
     this.paneId = null;
     this.mode = null; // "file" | "diff" | "open-with"
@@ -2033,6 +2039,71 @@ export default class FileView extends View {
     cx.notify();
   }
 
+  // Open at line (slot `jump`, see jump.js). The Editor cannot be scrolled from code, so the jump puts its
+  // cursor at the line start and, with a query, opens the find bar: recomputeFileMatches({jump: true}) picks
+  // the first match from the cursor on and the find list scrolls to it.
+  jumpReady(slot) {
+    return Boolean(
+      slot &&
+        this.code &&
+        !this.loading &&
+        this.effectiveMode(slot) === "file" &&
+        !this.mediaMode &&
+        !this.isShowingOpenWith() &&
+        this.loadedFilePath === joinPath(slot.root, slot.path),
+    );
+  }
+
+  // Called from render on every frame: cheap unless a new jump is pending and the file is loaded. The work
+  // runs outside render; if the view is no longer ready by then, the jump stays pending for a later frame.
+  maybeApplyJump(slot, cx) {
+    const j = pendingJump(slot, this.appliedJumpSeq);
+    if (!j || !this.jumpReady(slot)) return;
+    const before = this.appliedJumpSeq;
+    this.appliedJumpSeq = j.seq;
+    cx.spawn(async (cx) => {
+      if (!this.applyJump(j, cx) && this.appliedJumpSeq === j.seq) this.appliedJumpSeq = before;
+    });
+  }
+
+  applyJump(j, cx) {
+    const slot = this.slot();
+    if (!slot || j.path !== slot.path || !this.jumpReady(slot)) return false;
+    // Markdown and SVG previews have no lines: show the source.
+    if (this.markdownText !== null) this.mdPreview = false;
+    if (this.isSvgFile) this.svgPreview = false;
+    const at = lineStart((this.code.value() ?? "").split("\n"), j.line);
+    try { this.code.set_selected_range({ start: at, end: at }); } catch {}
+    if (j.query) {
+      this.fileSearchOpen = true;
+      this.fileSearchInput.set_value(j.query);
+      this.fileSearchQuery = j.query;
+      this.recomputeFileMatches(cx, { jump: true });
+      // [UNVERIFIED] timing workaround: the find list may not be laid out yet on this frame, so its
+      // scroll_to_item can be lost. Scroll again after 80 ms. Only showFileMatch re-runs (never pendingJump /
+      // applyJump), and only while this jump is still the last one applied on the same buffer.
+      const code = this.code;
+      cx.timer.after(80, (cx) => {
+        if (this.appliedJumpSeq === j.seq && this.code === code && this.fileSearchOpen) this.showFileMatch(cx);
+      });
+    }
+    this.consumeAppliedJump(j.seq);
+    cx.notify();
+    return true;
+  }
+
+  // Remove the applied jump from this view's slot so a restart or a later retarget does not apply it again.
+  consumeAppliedJump(seq) {
+    if (this.initialSlot?.jump?.seq === seq) {
+      const { jump: _drop, ...rest } = this.initialSlot;
+      this.initialSlot = rest;
+    }
+    if (!this.slotId) return;
+    const slots = shared("file-view.slots") ?? {};
+    const next = consumeJump(slots, this.slotId, seq);
+    if (next !== slots) setShared("file-view.slots", next);
+  }
+
   stepFileMatch(delta, cx) {
     const n = this.fileMatches.length;
     if (!n) return;
@@ -2747,6 +2818,7 @@ export default class FileView extends View {
       this.resetTransientStates();
       if (!checking()) this.load(slot, cx, { force: true });
     }
+    if (!checking()) this.maybeApplyJump(slot, cx);
 
     const mode = this.effectiveMode(slot);
     const fullPath = joinPath(slot.root, slot.path);

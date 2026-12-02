@@ -20,6 +20,7 @@ Each mod is a top-level folder with a `README.md` (everything it does), a `RECIP
 | [`dg-files`](dg-files/README.md) | The working folder as a lazy file tree |
 | [`dg-file-view`](dg-file-view/README.md) | One tab per file: code editor, Markdown, image, audio, video, PDF, git diff |
 | [`dg-file-picker`](dg-file-picker/README.md) | Ctrl+P popup to find a file in the active space |
+| [`dg-project-search`](dg-project-search/README.md) | Ctrl+Shift+F popup to search text in the whole folder and open the match at its line |
 | [`dg-changes`](dg-changes/README.md) | Git changes of the active space, staged apart from unstaged, and a commit history with a lane graph |
 | [`dg-prs`](dg-prs/README.md) | Your open GitHub and Bitbucket Cloud pull requests across profiles |
 | [`dg-skills`](dg-skills/README.md) | Skills, MCP servers and plugins configured for the folder (Claude, Antigravity, Codex, Gemini) |
@@ -54,7 +55,7 @@ The commit history in `dg-changes` is adapted from the `git-panel` package of [h
 
 ### Files and the file viewer
 
-**Browse, find, open.** `dg-files` is the lazy tree, `dg-file-picker` finds a file with Ctrl+P, and `dg-file-view` opens it the right way: editor, Markdown, image, audio, video, PDF or git diff.
+**Browse, find, open.** `dg-files` is the lazy tree, `dg-file-picker` finds a file with Ctrl+P, `dg-project-search` finds text inside files with Ctrl+Shift+F and jumps to the line, and `dg-file-view` opens it the right way: editor, Markdown, image, audio, video, PDF or git diff.
 
 ![dg-files](dg-files/preview.png)
 ![dg-file-picker](dg-file-picker/preview.png)

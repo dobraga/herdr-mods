@@ -2,6 +2,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { iconFor, iconPath } from "./icon-for.js";
+import { hiddenBy } from "./ignore.js";
 import { spaces, panes, focused, exec, watchFolder, theme, window, run, shared, setShared, props, openOverlay, closeOverlay, appHome, readTextFile } from "herdr";
 
 function joinPath(root, rel) {
@@ -365,8 +366,10 @@ export default class FilesTabs extends View {
 
   rows(prefix, depth, out, t, activePath) {
     if (out.length >= TOTAL || depth > 40) return out;
+    const hidden = hiddenBy(shared("files-tabs.settings"));
     for (const entry of this.entries.get(prefix) ?? []) {
       if (out.length >= TOTAL) break;
+      if (hidden(entry.name)) continue;
       const path = prefix ? `${prefix}/${entry.name}` : entry.name;
       const open = this.folders.has(path);
       const mark = this.marks[`${this.root}/${path}`];
