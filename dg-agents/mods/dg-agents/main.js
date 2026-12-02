@@ -81,8 +81,36 @@ function icon(p, size, color) {
   return p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).w(size).h(size).flex_none();
 }
 
+const short = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+
+// A sub-agent transcript (jsonl) as readable lines, newest first: its task, text, tool calls and results.
+function activityLines(raw) {
+  const out = [];
+  let task = "";
+  for (const ln of raw.split("\n")) {
+    if (!ln) continue;
+    let o; try { o = JSON.parse(ln); } catch { continue; }
+    const c = o.message?.content;
+    if (o.type === "user" && !task && typeof c === "string") task = short(c, 400);
+    if (!Array.isArray(c)) continue;
+    for (const b of c) {
+      if (o.type === "assistant" && b.type === "text" && b.text) out.push(short(b.text, 300));
+      else if (b.type === "tool_use") out.push(`> ${b.name}  ${short(b.input?.command ?? b.input?.file_path ?? b.input?.pattern ?? b.input?.description ?? JSON.stringify(b.input), 160)}`);
+      else if (b.type === "tool_result") out.push(`    ${short(Array.isArray(b.content) ? b.content.map((x) => x.text ?? "").join(" ") : b.content, 160)}`);
+    }
+  }
+  const last = out.slice(-60).reverse();
+  return task ? [...last, "", `Task: ${task}`] : last.length ? last : ["(no activity yet)"];
+}
+
+function shellLines(raw) {
+  const ls = raw.split("\n").filter(Boolean);
+  return ls.length ? ls.slice(-80).reverse() : ["(no output yet)"];
+}
+
 export default class Agents extends View {
   init(_props, cx) {
+    if (props()?.detail) return this.initDetail(cx);
     if (props()?.sortMenu) return;
     this.folded = new Set();
     // Each agent's last state and when it changed (ms), kept across restarts.
@@ -96,6 +124,7 @@ export default class Agents extends View {
     // Native Claude Code sub-agents: written per terminal by hooks/subagent-state.js.
     this.native = {};
     this.nativeRaw = "";
+    this.desc = {};
     this.readNative(cx);
     cx.timer.every(2000, (cx) => this.readNative(cx));
   }
@@ -106,8 +135,47 @@ export default class Agents extends View {
       if (raw === this.nativeRaw) return;
       this.nativeRaw = raw;
       try { this.native = raw ? JSON.parse(raw) : {}; } catch { this.native = {}; }
+      this.fetchDescriptions(cx);
       cx.notify();
     }).catch(() => {});
+  }
+
+  // The description lands in <agent>.meta.json after the hook's Start: fetch it once it exists.
+  fetchDescriptions(cx) {
+    for (const rs of Object.values(this.native ?? {})) for (const r of rs) {
+      if (r.description || r.kind === "shell" || !r.file || this.desc[r.agentId] !== undefined) continue;
+      this.desc[r.agentId] = "";
+      readTextFile(r.file.replace(/\.jsonl$/, ".meta.json")).then((m) => {
+        let d = "";
+        try { d = JSON.parse(m ?? "{}").description || ""; } catch {}
+        if (d) { this.desc[r.agentId] = d; cx.notify(); } else delete this.desc[r.agentId];
+      }).catch(() => { delete this.desc[r.agentId]; });
+    }
+  }
+
+  // Detail window of a native sub-agent or background shell: its newest activity first.
+  initDetail(cx) {
+    this.lines = ["Loading..."];
+    const load = () => readTextFile(props().detail.file).then((raw) => {
+      const lines = raw == null ? ["(no output file yet)"] : (props().detail.shell ? shellLines(raw) : activityLines(raw));
+      if (lines.join("\n") === this.lines.join("\n")) return;
+      this.lines = lines;
+      cx.notify();
+    }).catch(() => {});
+    load();
+    cx.timer.every(1500, load);
+  }
+
+  detailView(t) {
+    const d = props().detail;
+    return v_flex().size_full().bg(t.chrome).text_size(12).text_color(t.foreground)
+      .child(h_flex().flex_none().px(12).py(8).gap(8).items_center()
+        .child(svg(`mods/workspace-chrome/${d.shell ? "terminal" : "layers"}.svg`).size(14).flex_none().text_color(t.dim))
+        .child(div().flex_1().truncate().font_semibold().child(d.title))
+        .child(div().id("ag-detail-x").px(6).text_color(t.dim).hover((s) => s.text_color(t.foreground))
+          .on_click(() => closeOverlay(props().overlay)).child(svg("mods/workspace-chrome/x.svg").size(14))))
+      .child(v_flex().id("ag-detail").flex_1().min_h(0).px(12).pb(10).gap(3).overflow_y_scrollbar().mode("always")
+        .children(this.lines.map((l, i) => div().id(`dl-${i}`).text_color(/^\s/.test(l) ? t.dim : t.foreground).child(l))));
   }
 
   // Native sub-agents as synthetic terminals under their parent (no pane of their own).
@@ -117,7 +185,7 @@ export default class Agents extends View {
       .filter((r) => r.status !== "done" || now - (r.endedAt ?? 0) < 60000)
       .map((r) => ({
         address: `native:${r.agentId}`, parent: t.address, state: "live", native: true, shell: r.kind === "shell",
-        status: r.status, name: r.description || r.type, program: t.program,
+        status: r.status, name: r.description || this.desc[r.agentId] || r.type, program: t.program, file: r.file, kind: r.kind,
       })));
     return extra.length ? [...all, ...extra] : all;
   }
@@ -209,6 +277,11 @@ export default class Agents extends View {
     });
   }
 
+  openDetail(k) {
+    if (!k.file) return run("pane.focus", { terminal: k.parent });
+    openOverlay({ mod: "agents", kind: "window", key: "agents-detail", width: 640, height: 440, props: { detail: { file: k.file, shell: Boolean(k.shell), title: k.name || "sub-agent" } } });
+  }
+
   subRow(t, s, shown, compact) {
     const k = s.t;
     const st = kidStatus(k, this.listed);
@@ -226,7 +299,7 @@ export default class Agents extends View {
       .text_size(12.5)
       .when(on, (el) => el.bg(t.raised))
       .hover((s) => s.bg(t.hover))
-      .on_click(() => (k.native ? run("pane.focus", { terminal: k.parent }) : this.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : this.peek(k.address)))
+      .on_click(() => (k.native ? this.openDetail(k) : this.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : this.peek(k.address)))
       .children(s.lines.map(l => div().flex_none().w(l === "└" || l === "├" ? 18 : 12).text_color(t.dim).child(l === "└" ? "\u2514\u2500" : l === "├" ? "\u251c\u2500" : l ? "\u2503" : "")))
       .child(div().w(4).flex_none())
       .when(Boolean(pic), el => el.child(div().relative().flex_none().mr(8).child(pic)
@@ -249,6 +322,7 @@ export default class Agents extends View {
 
   render(cx) {
     const t = theme();
+    if (props()?.detail) return this.detailView(t);
     if (props()?.sortMenu) return this.sortMenu(t);
     const collapsed = narrow();
     const sort = sortOf();

@@ -37,7 +37,7 @@ function run(p) {
   // is the live list of this session's background shells.
   if (p.hook_event_name === "SubagentStop" && !p.agent_type && Array.isArray(p.background_tasks)) {
     const shells = p.background_tasks.filter((b) => b.type === "shell" && b.status === "running")
-      .map((b) => ({ agentId: `shell-${b.id}`, kind: "shell", type: "shell", description: b.description || b.command || "shell", status: "working", startedAt: Date.now(), endedAt: null }));
+      .map((b) => ({ agentId: `shell-${b.id}`, kind: "shell", type: "shell", description: b.description || b.command || "shell", file: path.join(path.dirname(p.scratchpad_dir || ""), "tasks", `${b.id}.output`), status: "working", startedAt: Date.now(), endedAt: null }));
     fs.writeFileSync(path.join(dir, "shells.list"), JSON.stringify(shells));
     return rebuild();
   }
@@ -52,6 +52,7 @@ function run(p) {
     type: p.agent_type || prev.type || "agent",
     description: description(p) || prev.description || "",
     status: stop ? "done" : "working",
+    file: p.transcript_path ? path.join(p.transcript_path.replace(/\.jsonl$/, ""), "subagents", `agent-${p.agent_id}.jsonl`) : prev.file || "",
     startedAt: prev.startedAt || now,
     endedAt: stop ? now : null,
   };

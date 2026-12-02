@@ -37,3 +37,9 @@ Validated by build/tests only unless T4 runs live. Live steps: install the hook,
 - [x] T2 mod changes
 - [x] T3 docs
 - [ ] T4 live check
+
+## Follow-up (approved): see what a native agent is doing
+- [x] Hook records `file` per record (sub-agent transcript jsonl, or the shell's task output file).
+- [x] Mod reads the description from `<agent>.meta.json` once it exists (not available at Start).
+- [x] Click on a native row opens a `window` overlay (key `agents-detail`) with the newest activity first (task, text, tool calls, results; shells: last output lines), refreshed every 1.5 s. Reads the whole jsonl via `readTextFile` while open; large transcripts (MBs) are the known cost.
+- [ ] Live check by the user.
