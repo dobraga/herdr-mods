@@ -23,6 +23,7 @@ export default class SessionRestore extends View {
     this.bootId = null;
     this.busy = false;
     this.acting = false;
+    this.tried = new Set(); // address+session already auto-resumed once
     if (checking()) return;
     this.ready = this.load();
     cx.timer.after(2000, (c) => void this.tick(c));
@@ -104,6 +105,11 @@ export default class SessionRestore extends View {
     } finally {
       this.busy = false;
       cx.notify();
+    }
+    const fresh = this.visible().filter((l) => !this.tried.has(l.address + l.sessionId));
+    if (fresh.length) {
+      for (const l of fresh) this.tried.add(l.address + l.sessionId);
+      await this.resumeAll(cx); // auto-resume, no prompt; failures stay on the card
     }
   }
 
