@@ -91,7 +91,13 @@ async function main() {
       const task = loadTasks(p.tasks).find((t) => t.id === id) ?? die(`no task "${id}"`);
       if (!flag("--wait") && !flag("--foreground")) {
         // exec-style callers give up after 30 s: start a detached copy of ourselves and answer at once.
-        const child = spawn(process.execPath, [process.argv[1], "run", id, "--foreground", ...args.slice(2).filter((a) => a !== "--wait" && a !== "--foreground")], { detached: true, stdio: "ignore", env: process.env });
+        const argv = [process.execPath, process.argv[1], "run", id, "--foreground", ...args.slice(2).filter((a) => a !== "--wait" && a !== "--foreground")];
+        // `hc exec` (the panel on a remote machine) kills everything in its cgroup when it returns, even a setsid child:
+        // on Linux with systemd the copy goes into its own user unit, which outlives the call.
+        const unit = process.platform === "linux" && !process.env.HERDR_TASKS_NO_SYSTEMD && Bun.which("systemd-run");
+        const child = unit
+          ? spawn(unit, ["--user", "--collect", "--quiet", ...Object.entries(process.env).filter(([k, v]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k) && !/^(HC_SCOPE|INVOCATION_ID|JOURNAL_STREAM|NOTIFY_SOCKET|MAINPID|LISTEN_\w+|SYSTEMD_EXEC_PID)$/.test(k) && v !== undefined && !v.includes("\n")).map(([k, v]) => `--setenv=${k}=${v}`), "--", ...argv], { detached: true, stdio: "ignore", env: process.env })
+          : spawn(argv[0], argv.slice(1), { detached: true, stdio: "ignore", env: process.env });
         child.unref();
         json({ started: true, task: id });
         return;

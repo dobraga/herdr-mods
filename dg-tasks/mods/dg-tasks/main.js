@@ -103,24 +103,24 @@ function location() {
 }
 
 // Same behaviour as the Files tab: reuse a tab already showing the file, else the preview slot, else a new tab.
-function openFileTab({ spaceId, path, root, name }) {
+function openFileTab({ spaceId, path, root, name, on = null }) {
   if (!spaceId || !root || !path) return;
   const slots = { ...(shared("file-view.slots") ?? {}) };
   const spaceTabIds = new Set((spaces().find((s) => s.id === spaceId)?.tabs ?? []).map((t) => t.id));
   const liveFileTabs = new Set(panes().filter((p) => p.mod === "dg-file-view").map((p) => p.tab));
   const now = Date.now();
   const live = (s) => s.spaceId === spaceId && s.tabId && spaceTabIds.has(s.tabId) && liveFileTabs.has(s.tabId);
-  const existing = Object.values(slots).find((s) => live(s) && s.root === root && s.path === path && s.kind === "file" && !s.on);
+  const existing = Object.values(slots).find((s) => live(s) && s.root === root && s.path === path && s.kind === "file" && (s.on ?? null) === on);
   if (existing) return void run("tab.select", { id: existing.tabId });
   const previewSlot = Object.values(slots).find((s) => live(s) && s.preview);
   if (previewSlot) {
-    Object.assign(previewSlot, { kind: "file", path, root, on: null, name, preview: true, updatedAt: now });
+    Object.assign(previewSlot, { kind: "file", path, root, on, name, preview: true, updatedAt: now });
     setShared("file-view.slots", slots);
     run("tab.rename", { id: previewSlot.tabId, name });
     return void run("tab.select", { id: previewSlot.tabId });
   }
   const slotId = `fv-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-  const entry = { spaceId, tabId: null, kind: "file", path, root, on: null, name, preview: true, updatedAt: now };
+  const entry = { spaceId, tabId: null, kind: "file", path, root, on, name, preview: true, updatedAt: now };
   slots[slotId] = entry;
   setShared("file-view.slots", slots);
   run("tab.new", { name, space: spaceId, mod: "dg-file-view", props: { slotId, ...entry, beforeTabs: [...spaceTabIds] } });
@@ -367,7 +367,7 @@ export default class Tasks extends View {
   openRunFile(run, cx) {
     if (!run?.output_file) { this.note = "This run saved no output."; return void cx.notify(); }
     const i = run.output_file.lastIndexOf("/");
-    openFileTab({ spaceId: spaces().find((s) => s.active)?.id, root: run.output_file.slice(0, i), path: run.output_file.slice(i + 1), name: run.output_file.slice(i + 1) });
+    openFileTab({ on: this.on, spaceId: spaces().find((s) => s.active)?.id, root: run.output_file.slice(0, i), path: run.output_file.slice(i + 1), name: run.output_file.slice(i + 1) });
   }
 
   // The default run goes through the scheduler (Running… and History), like a scheduled occurrence. `inTab` runs a
