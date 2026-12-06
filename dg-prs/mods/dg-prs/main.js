@@ -1,9 +1,10 @@
 // Docked right-side Pull Requests panel (GitHub & Bitbucket) + Profiles dialog host.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
-import { appHome, checking, exec, focused, openOverlay, panes, setShared, shared, spaces, theme } from "herdr";
+import { appHome, checking, exec, focused, openOverlay, panes, readTextFile, setShared, shared, spaces, theme } from "herdr";
 import { formatRelTime, renderDetailView } from "./detail-view.js";
-import { profilesOf } from "./space-match.js";
+import { profilesOf, forgeFor } from "./space-match.js";
+import { pythonRunner, onOf } from "./machine-io.js";
 import { normalizeRemoteSlug, discoverRepoRoots, repoName } from "./repos.js";
 
 const DEFAULT_PROFILES = [
@@ -63,13 +64,15 @@ export default class PrsPanel extends View {
 
   loadDetail(pr, cx) {
     if (!pr || checking() || this.detailLoading) return;
-    if (this.detailCache[pr.key]?.ok) return;
+    const on = onOf(shared("space-folders.machine"));
+    const ckey = `${on ?? ""}|${pr.key}`;
+    if (this.detailCache[ckey]?.ok) return;
     this.detailLoading = true;
     const helper = `${appHome()}/mods/dg-prs/forge-helper.py`;
     cx.spawn(async (cx) => {
       try {
-        const res = await exec("python3", [
-          helper,
+        const run = await pythonRunner(exec, readTextFile, on, helper, (this.helpers ??= {}));
+        const res = await run([
           "detail",
           "--profile", pr.profileId,
           "--provider", pr.provider,
@@ -77,9 +80,9 @@ export default class PrsPanel extends View {
           "--number", String(pr.number),
         ]);
         if (res.code !== 0) throw new Error(res.stderr || "detail failed");
-        this.detailCache[pr.key] = JSON.parse(res.stdout);
+        this.detailCache[ckey] = JSON.parse(res.stdout);
       } catch (e) {
-        this.detailCache[pr.key] = { ok: false, error: String(e) };
+        this.detailCache[ckey] = { ok: false, error: String(e) };
       } finally {
         this.detailLoading = false;
         cx.notify();
@@ -213,8 +216,10 @@ export default class PrsPanel extends View {
 
   render(cx) {
     const t = theme();
-    const state = shared("forge.state") ?? {};
-    const loading = Boolean(shared("forge.loading"));
+    const sel = shared("space-folders.machine");
+    const fs0 = forgeFor(shared("forge.state"), sel);
+    const state = fs0 ?? {};
+    const loading = Boolean(shared("forge.loading")) || !fs0;
     const allPrs = state.prs ?? [];
 
     // Handle jump requests from status bar, space-folders, changes-tabs, or notifications
@@ -236,8 +241,6 @@ export default class PrsPanel extends View {
     const activeProfName = effectiveProf ? (profiles.find((p) => p.id === effectiveProf)?.name ?? effectiveProf) : "All";
     const configured = state.configuredProfiles ?? [];
     const inScopeConfigured = effectiveProf ? configured.includes(effectiveProf) : configured.length > 0;
-    // Accounts are set on this computer: a profile that exists only on a remote has none here.
-    const remoteOnlyProf = Boolean(effectiveProf) && !profilesOf(shared("space-folders"), null, DEFAULT_PROFILES).some((p) => p.id === effectiveProf);
 
     const scopedPrs = effectiveProf ? allPrs.filter((p) => p.profileId === effectiveProf) : allPrs;
     const mineCount = scopedPrs.filter((p) => p.isMine).length;
@@ -345,7 +348,7 @@ export default class PrsPanel extends View {
       )
       // Detail view or List view
       .when(Boolean(selectedPr), (el) =>
-        el.child(renderDetailView(this, selectedPr, this.detailCache[selectedPr.key] ?? null, t, cx)),
+        el.child(renderDetailView(this, selectedPr, this.detailCache[`${onOf(shared("space-folders.machine")) ?? ""}|${selectedPr.key}`] ?? null, t, cx)),
       )
       .when(!selectedPr, (el) =>
         el
@@ -433,7 +436,7 @@ export default class PrsPanel extends View {
                   .overflow_y_scroll()
                   .p(8)
                   .gap(7)
-                  .when(!inScopeConfigured && filtered.length === 0, (e2) =>
+                  .when(Boolean(state.helperError) && filtered.length === 0, (e2) =>
                     e2.child(
                       v_flex()
                         .p(14)
@@ -442,7 +445,40 @@ export default class PrsPanel extends View {
                         .bg(t.chrome)
                         .border_1()
                         .border_color(t.border)
-                        .child(div().text_size(13).font_semibold().child(`No forge accounts enabled for ${activeProfName}`))
+                        .child(div().text_size(13).font_semibold().child(`Pull requests could not load on ${sel || "this computer"}`))
+                        .child(div().text_size(12).text_color(t.muted).child(String(state.helperError)))
+                        .child(div().text_size(11).text_color(t.dim).child("A remote needs python3 (and gh for GitHub logins)."))
+                        .child(
+                          h_flex()
+                            .pt(2)
+                            .child(
+                              div()
+                                .id("prs-error-cfg")
+                                .px(12)
+                                .py(6)
+                                .rounded(7)
+                                .cursor_pointer()
+                                .bg(t.solid)
+                                .text_size(12)
+                                .font_medium()
+                                .text_color(t.solid_foreground)
+                                .hover((s) => s.opacity(0.9))
+                                .on_click(() => this.openProfilesModal(activeProf))
+                                .child("Configure GitHub / Bitbucket"),
+                            ),
+                        ),
+                    ),
+                  )
+                  .when(!inScopeConfigured && !state.helperError && filtered.length === 0, (e2) =>
+                    e2.child(
+                      v_flex()
+                        .p(14)
+                        .gap(10)
+                        .rounded(9)
+                        .bg(t.chrome)
+                        .border_1()
+                        .border_color(t.border)
+                        .child(div().text_size(13).font_semibold().child(`No forge accounts enabled for ${activeProfName}${sel ? ` on ${sel}` : ""}`))
                         .child(
                           div()
                             .text_size(12)
@@ -476,7 +512,7 @@ export default class PrsPanel extends View {
                         .p(12)
                         .text_size(12)
                         .text_color(t.dim)
-                        .child(remoteOnlyProf ? "No account for this profile here (accounts are set on this computer)" : loading ? "Syncing pull requests…" : "No matching open pull requests"),
+                        .child(loading ? "Syncing pull requests…" : "No matching open pull requests"),
                     ),
                   )
                   .when(activeBranchPrs.length > 0, (e2) =>

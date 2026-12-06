@@ -30,3 +30,17 @@ export function profileNameFor(sf, sel, id) {
   for (const l of lists) { const n = Array.isArray(l) ? l.find((p) => p.id === id)?.name : null; if (n) return n; }
   return id.charAt(0).toUpperCase() + id.slice(1);
 }
+
+export const TASKS_REL = ".config/herdr-app/data/tasks";
+
+/** User-facing text for a scheduler failure on machine `on` (null = this computer). */
+export function tasksNote(on, message) {
+  const m = String(message ?? "");
+  if (/not installed there|ENOENT|not found|No such file/i.test(m)) {
+    return on
+      ? `herdr-tasks is not installed on ${on}: scheduling and background runs are off there. Install it on that machine (clone herdr-mods, run ./install.sh dg-tasks; needs bun).`
+      : "herdr-tasks is not installed: scheduling and background runs are off. Run in new tab and the ▶ on detected scripts still work.";
+  }
+  if (on && /unreachable|connect/i.test(m)) return `Cannot reach ${on}: ${m}`;
+  return m;
+}

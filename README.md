@@ -120,6 +120,15 @@ herdr-tasks service status   # is the scheduler running?
 herdr-tasks daemon           # run it by hand if the service could not be installed
 ```
 
+## Remote machines
+
+A remote added with `hc machine add` needs a few things for each panel to follow it. Nothing is installed there for you except the PR helper, which the panels copy over on first use.
+
+- PRs and accounts: `python3`. `forge-helper.py` is copied to `~/.cache/herdr-mods/forge-helper-<hash>.py` automatically. For GitHub logins or tokens it also needs `gh`, or tokens in that machine's `~/.env`.
+- Tasks, Inbox task runs and skills consolidation: `herdr-tasks` there. Clone herdr-mods on the remote and run `./install.sh dg-tasks` (needs bun).
+- Skills maintenance: `~/.claude/hooks/skill_usage.py` there.
+- Fallback: each panel names what is missing and on which machine. An unreachable machine shows the error.
+
 ## Repository layout
 
 ```

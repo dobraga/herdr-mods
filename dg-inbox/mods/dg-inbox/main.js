@@ -10,6 +10,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
 import * as fs from "fs/promises";
 import { agents, layout, spaces, appHome, checking, exec, hc, home, notify, readTextFile, run, setShared, shared, theme, writeTextFile } from "herdr";
+import { onOf, sh, tasksOn } from "./machine-io.js";
 import { skillItems, parseMarker, parseMaintenanceLog, newSkillItems, buildItems, rank, autoSeenItems, profilesOfFolder, hiddenElsewhere, inProfile, normalizeSettings, parseState, serializeState, pruneState, profileOf, forMachine, classifierFor, needsYouCount, SECTIONS } from "./items.js";
 import { parseDialog, lastMessage, parseStopped, classifyPrompt, parseClassifier, answerPlan, composeAnswers, decisionLine, dialogId, hash, SUPPORTED_APPS } from "./asks.js";
 
@@ -37,6 +38,8 @@ export default class Inbox extends View {
     this.settings = normalizeSettings({});
     this.state = parseState("");
     this.runs = [];
+    this.runsOn = null;
+    this.lastSel = shared("space-folders.machine");
     this.skills = []; // rows from the skills source (items.js skillItems)
     this.skillKeys = null; // null until the first read, so a restart does not toast old rows
     this.cards = new Map(); // key -> ask card
@@ -115,7 +118,10 @@ export default class Inbox extends View {
   async loadRuns() {
     if (!this.settings.sources.tasks) { this.runs = []; return; }
     try {
-      const [r, ls] = await Promise.all([exec(this.bin, ["history", "--limit", "100"]), exec(this.bin, ["ls"]).catch(() => null)]);
+      const on = onOf(shared("space-folders.machine"));
+      const run = (args) => (on ? tasksOn(exec, on, args) : exec(this.bin, args));
+      const [r, ls] = await Promise.all([run(["history", "--limit", "100"]), run(["ls"]).catch(() => null)]);
+      this.runsOn = on;
       if (r.code === 0) this.runs = JSON.parse(r.stdout);
       try { this.taskFolder = new Map((JSON.parse(ls?.stdout || "{}").tasks ?? []).map((t) => [t.id, t.folder])); } catch { this.taskFolder = new Map(); }
     } catch { this.runs = []; }
@@ -125,12 +131,21 @@ export default class Inbox extends View {
   async loadSkills() {
     if (!this.settings.sources.skills) { this.skills = []; this.skillKeys = null; return; }
     try {
-      const dir = (await exec("readlink", ["-f", `${home()}/.claude/skills`])).stdout.trim();
-      const log = dir ? await readTextFile(`${dir}/.maintenance.log`).catch(() => "") : "";
-      const nudges = nudgeDir(home());
-      const ls = await exec("ls", ["-1", nudges]).catch(() => null);
-      const files = ls?.code === 0 ? ls.stdout.split("\n").filter((f) => f.endsWith(".json")) : [];
-      const markers = (await Promise.all(files.map(async (f) => parseMarker((await readTextFile(`${nudges}/${f}`).catch(() => "")) ?? "")))).filter(Boolean);
+      const on = onOf(shared("space-folders.machine"));
+      let dir, log, markers;
+      if (on) {
+        dir = (await sh(exec, on, 'readlink -f "$HOME/.claude/skills"')).stdout.trim();
+        log = dir ? await readTextFile(`${dir}/.maintenance.log`, { on }).catch(() => "") : "";
+        const out = await sh(exec, on, 'd="$HOME/.local/state/skill-learning/nudges"; for f in "$d"/*.json; do [ -f "$f" ] && { printf "\\036"; cat -- "$f"; }; done').catch(() => null);
+        markers = (out?.code === 0 ? out.stdout.split("\x1e") : []).filter((x) => x.trim()).map((x) => parseMarker(x)).filter(Boolean);
+      } else {
+        dir = (await exec("readlink", ["-f", `${home()}/.claude/skills`])).stdout.trim();
+        log = dir ? await readTextFile(`${dir}/.maintenance.log`).catch(() => "") : "";
+        const nudges = nudgeDir(home());
+        const ls = await exec("ls", ["-1", nudges]).catch(() => null);
+        const files = ls?.code === 0 ? ls.stdout.split("\n").filter((f) => f.endsWith(".json")) : [];
+        markers = (await Promise.all(files.map(async (f) => parseMarker((await readTextFile(`${nudges}/${f}`).catch(() => "")) ?? "")))).filter(Boolean);
+      }
       this.skills = skillItems({ markers, log: parseMaintenanceLog(log ?? ""), now: Date.now(), retentionDays: this.settings.retentionDays });
     } catch { this.skills = []; }
     if (this.settings.notify !== "off") {
@@ -364,7 +379,16 @@ export default class Inbox extends View {
   }
 
   // Informational rows (see autoSeenItems) are marked seen after the Inbox has been open for `autoSeenSeconds`.
+  seenRun(id) { return this.runsOn ? tasksOn(exec, this.runsOn, ["seen", id]) : exec(this.bin, ["seen", id]); }
+
   autoSeen(cx) {
+    const sel = shared("space-folders.machine");
+    if (sel !== this.lastSel) {
+      this.lastSel = sel;
+      this.runs = []; this.skills = []; this.skillKeys = null; // no toasts for the other machine's old items
+      Promise.all([this.loadRuns(), this.loadSkills()]).then(() => cx.notify()).catch(() => {});
+      cx.notify();
+    }
     if (!this.settings?.autoSeen || !this.visible()) { this.openSince = null; return; }
     this.openSince ??= Date.now();
     if (Date.now() - this.openSince < (this.settings.autoSeenSeconds ?? 5) * 1000) return;
@@ -381,7 +405,7 @@ export default class Inbox extends View {
       const list = shared("forge.notifs");
       if (Array.isArray(list)) setShared("forge.notifs", list.map((n) => (n.id === item.data.id ? { ...n, read: true } : n)));
     } else if (item.group === "tasks") {
-      exec(this.bin, ["seen", item.data.runId]).then(() => this.loadRuns()).then(() => cx.notify()).catch(() => {});
+      this.seenRun(item.data.runId).then(() => this.loadRuns()).then(() => cx.notify()).catch(() => {});
     }
     cx.notify();
   }
@@ -402,7 +426,7 @@ export default class Inbox extends View {
     if (prIds.size && Array.isArray(list)) setShared("forge.notifs", list.map((n) => (prIds.has(n.id) ? { ...n, read: true } : n)));
     // One call per run, never `--all`: it would also mark failures that were not in this batch as read in the Tasks panel.
     const runIds = todo.filter((i) => i.group === "tasks").map((i) => i.data.runId);
-    if (runIds.length) Promise.all(runIds.map((id) => exec(this.bin, ["seen", id]))).then(() => this.loadRuns()).then(() => cx.notify()).catch(() => {});
+    if (runIds.length) Promise.all(runIds.map((id) => this.seenRun(id))).then(() => this.loadRuns()).then(() => cx.notify()).catch(() => {});
     cx.notify();
   }
 
@@ -429,11 +453,11 @@ export default class Inbox extends View {
 
   items() {
     const sf = shared("space-folders");
-    const { agents: ag, asks, runs } = forMachine({ agents: agents(), asks: [...this.cards.values()], runs: this.runs }, shared("space-folders.machine"));
+    const { agents: ag, asks, runs, notifs } = forMachine({ agents: agents(), asks: [...this.cards.values()], runs: this.runs, notifs: Array.isArray(shared("forge.notifs")) ? shared("forge.notifs") : [] }, shared("space-folders.machine"));
     return buildItems({
       profileOfSpace: (id) => profileOf({ id }, sf),
       folderProfiles: (task) => profilesOfFolder(this.taskFolder?.get(task), spaces(), sf),
-      agents: ag, notifs: Array.isArray(shared("forge.notifs")) ? shared("forge.notifs") : [], runs, skills: this.skills,
+      agents: ag, notifs, runs, skills: this.skills,
       asks, settings: this.settings, state: this.state,
     });
   }

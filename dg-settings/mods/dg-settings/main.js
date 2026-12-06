@@ -28,6 +28,8 @@ import {
 } from "herdr";
 import { normalizeSegments, segmentDefaults, applySaved, stepValue, formatValue } from "./segment-rows.js";
 import { ProfilesDialogController } from "./profiles-dialog.js";
+import { onOf, readOn, writeOn } from "./machine-io.js";
+import { profilesOn, machineLabel } from "./machine.js";
 import { STATIC_MODELS, listsModels, shape, baseOf, pickModel as pickModelFor, pickEffort as pickEffortFor, effortOf, levelsOf } from "./agent-models.js";
 
 const I = (name) => `frame/settings/${name}.svg`;
@@ -290,17 +292,28 @@ export default class SettingsCustom extends View {
     return `${appHome()}/data/tasks/settings.json`;
   }
 
+  // The same file on a machine, relative to its home (the herdr-tasks there reads it).
+  tasksSettingsRel() {
+    return ".config/herdr-app/data/tasks/settings.json";
+  }
+
   // The daemon (herdr-tasks) reads this file when a run starts; a task's own limit wins over it.
   async loadTasksSettings() {
     let minutes = 60, catchUp = 120, notify = "failures";
+    const on = onOf(shared("space-folders.machine"));
+    this.tasksOn = on;
     try {
-      const j = JSON.parse((await readTextFile(this.tasksSettingsFile())) || "{}");
+      const j = JSON.parse((on ? await readOn(exec, on, this.tasksSettingsRel()) : await readTextFile(this.tasksSettingsFile())) || "{}");
       const m = Number(j?.timeoutMinutes);
       if (Number.isFinite(m) && m > 0) minutes = m;
       const c = Number(j?.catchUpMinutes);
       if (Number.isFinite(c) && c !== 0) catchUp = c;
       if (["failures", "late", "all", "off"].includes(j?.notify)) notify = j.notify;
-    } catch {}
+      if (on) this.tasksError = null;
+    } catch (e) {
+      if (on) this.tasksError = String(e?.message ?? e);
+    }
+    if (this.tasksOn !== on) return;
     this.tasksSettings = { timeoutMinutes: minutes, catchUpMinutes: catchUp, notify };
   }
 
@@ -309,8 +322,13 @@ export default class SettingsCustom extends View {
     this.tasksSettings = next;
     this.tasksError = null;
     cx.notify();
+    const m = this.tasksOn ?? null;
     cx.spawn(async (cx) => {
       try {
+        if (m) {
+          await writeOn(exec, m, this.tasksSettingsRel(), JSON.stringify(next, null, 2) + "\n");
+          return;
+        }
         await fs.mkdir(`${appHome()}/data/tasks`, { recursive: true });
         const file = this.tasksSettingsFile();
         await writeTextFile(file, JSON.stringify(next, null, 2) + "\n", await readTextFile(file));
@@ -356,8 +374,8 @@ export default class SettingsCustom extends View {
   // InputState.new cannot run in render: made here, from the click that opens the tab (one per target, kept on the view).
   ensureInboxInputs() {
     this.inboxInputs ??= {};
-    const profiles = shared("space-folders")?.[""]?.profiles;
-    for (const id of ["", ...(Array.isArray(profiles) ? profiles.map((p) => p.id) : [])]) {
+    const profiles = profilesOn(shared("space-folders"), onOf(shared("space-folders.machine")), []);
+    for (const id of ["", ...profiles.map((p) => p.id)]) {
       if (this.inboxInputs[id]) continue;
       const input = InputState.new({ placeholder: "or a model id" });
       input.on("change", (_e, cx) => {
@@ -429,8 +447,8 @@ export default class SettingsCustom extends View {
     const toggle = (id, path, d) => pills([[true, "On"], [false, "Off"]].map(([v, l]) => pill(`${id}-${l}`, get(path, d) === v, l, (cx) => this.updateInbox((o) => set(o, path, v), cx))));
     const agents = this.inboxAgents ?? [];
     // One chooser per target: the default, and each space profile (personal, work...) that may override it.
-    const profiles = shared("space-folders")?.[""]?.profiles;
-    const targets = [{ id: "", name: "Default", path: "classifier" }, ...(Array.isArray(profiles) ? profiles.map((p) => ({ id: p.id, name: p.name ?? p.id, path: `profiles.${p.id}` })) : [])];
+    const profiles = profilesOn(shared("space-folders"), onOf(shared("space-folders.machine")), []);
+    const targets = [{ id: "", name: "Default", path: "classifier" }, ...profiles.map((p) => ({ id: p.id, name: p.name ?? p.id, path: `profiles.${p.id}` }))];
     const chooser = (tg) => {
       const cur = get(tg.path, null);
       const isDefault = tg.id === "";
@@ -1025,6 +1043,7 @@ export default class SettingsCustom extends View {
     return v_flex()
       .w_full()
       .child(this.heading(t, "Tasks"))
+      .when(Boolean(this.tasksOn), (el) => el.child(div().pb(8).text_size(11).text_color(t.dim).child(`Tasks settings of ${machineLabel(this.tasksOn)}`)))
       .child(
         this.row(
           t,
@@ -1043,7 +1062,7 @@ export default class SettingsCustom extends View {
       )
       .child(this.row(t, "Notifications", "Which runs show a toast while Herdr is open. Every run is always kept in the Inbox.", notifyPills))
       .when(Boolean(this.tasksError), (el) => el.child(div().pt(12).text_size(12.5).text_color(t.ansi1).child(this.tasksError)))
-      .child(div().pt(12).text_size(12).text_color(t.dim).child(`Settings file: ${this.tasksSettingsFile()}`));
+      .child(div().pt(12).text_size(12).text_color(t.dim).child(`Settings file: ${this.tasksOn ? `~/${this.tasksSettingsRel()} on ${this.tasksOn}` : this.tasksSettingsFile()}`));
   }
 
   // Look -----------------------------------------------------------------
@@ -1831,6 +1850,15 @@ export default class SettingsCustom extends View {
   render(cx) {
     const t = theme();
     const u = updates();
+    const machine = onOf(shared("space-folders.machine"));
+    if (machine !== this.profilesCtrl.machine) {
+      this.profilesCtrl.switchMachine(machine, cx);
+      if (this.inboxInputs) cx.spawn(async (cx) => { this.ensureInboxInputs(); cx.notify(); });
+    }
+    if (this.section === "tasks" && this.tasksOn !== undefined && machine !== this.tasksOn) {
+      this.tasksOn = machine;
+      cx.spawn(async (cx) => { await this.loadTasksSettings(); cx.notify(); });
+    }
     const waiting = Boolean(u.app.ready || (u.core.ready && !u.core.managed));
     const nav = v_flex()
       .flex_none()

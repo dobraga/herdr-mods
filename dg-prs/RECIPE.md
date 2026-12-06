@@ -17,7 +17,7 @@ A rounded (10px) column filling its pane, `background` fill, 1px `border`, 13px 
    - Row 3 (wraps): CI pill (`✕ CI` red `ansi1`, `✓ CI` green `ansi2`, `● CI` `working`; hidden when no CI), review pill (`! Changes` red, `✓ n` green, `Review you` or `Pending` in `blocked`), `Conflict` pill (red, GitHub only), `☐ unresolved · N cmt` or `N cmt`, spacer, `+adds` green and `−dels` red. Pills use the color at 12% alpha (`+ "20"`) as fill.
 5. Footer, 26px, `chrome` fill, top border: `Updated 3m ago` (or `Syncing…` / `Not synced yet`) left, `N open` right.
 
-Empty states: no forge enabled for the scope shows a card "No forge accounts enabled for <Profile|All>" with a "Configure GitHub / Bitbucket" button; otherwise "Syncing pull requests…" or "No matching open pull requests".
+Empty states: a helper failure (`state.helperError`, e.g. python3 missing on the machine) shows "Pull requests could not load on <machine>" with the error and a Settings button; no forge enabled for the scope shows a card "No forge accounts enabled for <Profile|All>" with a "Configure GitHub / Bitbucket" button; otherwise "Syncing pull requests…" or "No matching open pull requests".
 
 Detail view (replaces filters, list and footer; the header stays): 36px subheader with "← Back", provider icon, `repo #n`, Draft and Conflict pills. Scrollable body, 12px padding, 12px gap: title (13.5px semibold), `author · time · +a −d (N files)`, a branch strip (`mods/workspace-chrome/branch.svg`, `source → target`), an action row of 26px pill buttons, then bordered `chrome` cards: "Checks / CI" (label `CI Failed`/`CI Passed`/`CI Running`/`No CI`, one row per check with `✕`/`✓`/`●` and a `↗` when it has a URL), "Reviewers" (label `Changes requested`/`Approved (n)`/`Pending review`, one row per reviewer with a badge), "Comments (N)" (with an `N unresolved` badge; each comment shows author, file path, age and Markdown text capped at 260px height; unresolved ones get a `blocked` border), and a collapsible "Description" (Show/Hide, only when a description exists).
 
@@ -84,3 +84,5 @@ Helper behavior worth copying: `sync` runs GitHub searches `is:pr is:open author
 - `Open`, `Copy URL`, `Copy branch`, `Go to Space`, `Worktree` and the four Agent buttons each call the commands listed above.
 - Setting `forge.focusPrKey` to `{ key, seq }` with a newer `seq` opens that PR.
 - `python3 forge-helper.py get-config` prints one JSON line without exposing any token.
+
+- Machine: PRs, accounts and PR details come from the machine chosen in the sidebar through `machine-io.js` (`pythonRunner` stages `forge-helper.py` on a remote and runs it there). Accounts are per machine, not set on this computer. `forge.state` carries a `machine` tag, and `forgeFor` hides state from another machine (the panel shows "Syncing" until the status bar syncs the chosen one); `helperError` is the failure state. The detail cache is keyed by machine and PR.

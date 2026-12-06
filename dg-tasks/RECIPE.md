@@ -35,7 +35,7 @@ Colors come only from the theme: running = `working`, failed = `ansi1`, schedule
 - **Pin/star:** tasks keep `pinned` in the store; detected scripts are pinned by `source:name` in `pins[folder]`. Pinned items go in their own section.
 - **Scheduling:** saving writes the store; the daemon picks it up on its next 30 s tick. Pause/Resume toggles `paused` in the store. Cron is validated by `herdr-tasks next <cron> --count 3`; Save is refused on a problem.
 - **Sets:** steps are references to saved tasks (live: editing the task changes the set, deleting it makes the set fail) or a detected script copied in as a read-only command step. A set cannot include itself (cycle check). Results flow to later prompt steps via `{{steps.<id>.<field>}}` and to command steps only as `$HERDR_<ID>_<FIELD>` environment variables (never text-substituted).
-- **Remote space:** the TASKS section shows "Saved and scheduled tasks run on this computer only."; the `+`, pin and schedule controls and the PINNED block are hidden. Detected scripts still list and "Run in tab" opens in the remote space.
+- **Remote space:** the store (`tasks.json`), settings and `herdr-tasks` scheduler are the active space's machine's, read and written through `machine-io.js` (`readOn`, `writeOn`, `tasksOn`; store under `~/.config/herdr-app/data/tasks`). Without `herdr-tasks` there the banner gives the install hint (`tasksNote`). Agent probes run there too. `watchFolder` is local only, so a remote refreshes on the 30 s timer and after each action.
 - **Profiles:** a task saved with "All <profile> spaces" is stored under the key `@<profile>` and shows in every folder of that profile.
 - Delete asks for a second click. Nothing runs when the panel opens.
 
@@ -64,7 +64,7 @@ Sibling mods: `dg-file-view` (must exist and use the `file-view.slots` contract)
 
 ## Watch out
 
-- **Saved and scheduled tasks are this computer's only.** `herdr-tasks` is a local service; on a remote space only detection (git, scripts) runs there.
+- **Each machine has its own tasks.** Saved and scheduled tasks live on the machine of the active space; switching space switches the store, so nothing is shared across machines.
 - **Runs programs.** It executes `herdr-tasks`, `git`, `sh`, `mkdir` and each agent's CLI (`--help`, `models`) on its own. Clicking Run executes whatever command is stored, and scheduled prompts run an AI agent unattended; permission "Full access" disables all safety prompts.
 - **Reads and writes outside its folder:** `<appHome>/data/tasks/`, `~/.local/state/herdr/tasks`, `~/.local/bin/herdr-tasks` (fallback path), and project files in whichever folder is active. It makes no network calls itself, but the agents and commands it launches may.
 - **Needs `herdr-tasks`** (not part of Herdr; it lives in this repo at `tools/tasks`, and `./install.sh` links it and installs its login service; needs bun). Without it the panel shows "herdr-tasks is not installed: scheduling and background runs are off. "Run in new tab" and the ▶ on detected scripts still work." Command/script tabs and the script list still work. `herdr-tasks` also owns the crontab/history and the prompt-agent run logic; `claude` or `agy` must be on PATH for prompt tasks.

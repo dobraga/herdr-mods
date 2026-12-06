@@ -1,8 +1,10 @@
 // Unified Profiles & Git Accounts (GitHub / Bitbucket Cloud) management dialog.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
-import { appHome, closeOverlay, exec, home, props, setShared, shared, theme, checking } from "herdr";
+import { appHome, closeOverlay, exec, home, props, readTextFile, setShared, shared, theme, checking } from "herdr";
 import * as fs from "fs/promises";
+import { onOf, pythonRunner, sh, writeOn, STAGE_DIR } from "./machine-io.js";
+import { profilesOn, machineLabel } from "./machine.js";
 
 const SPACE_FOLDERS_FILE = "~/.config/herdr-space-folders.json";
 const DEFAULT_PROFILES = [
@@ -72,6 +74,8 @@ export class ProfilesDialogController {
     this.overlay = p.overlay;
     this.embedded = Boolean(options?.embedded);
     this.helperPath = `${appHome()}/mods/dg-prs/forge-helper.py`;
+    this.machine = onOf(shared("space-folders.machine"));
+    this.helpers = {};
     this.loaded = false;
     this.loading = !checking() && !options?.deferLoad;
     this.saving = false;
@@ -90,10 +94,7 @@ export class ProfilesDialogController {
     this.ghInfo = { installed: true, accounts: [] };
     this.ghLogin = null;
 
-    const sfLocal = shared("space-folders")?.[""] ?? {};
-    const initialProfiles = Array.isArray(sfLocal.profiles) && sfLocal.profiles.length
-      ? sfLocal.profiles.map((x) => ({ ...x }))
-      : DEFAULT_PROFILES.map((x) => ({ ...x }));
+    const initialProfiles = profilesOn(shared("space-folders"), this.machine, DEFAULT_PROFILES);
 
     const initSelect = options?.selectProfile ?? p.selectProfile;
     this.profiles = initialProfiles;
@@ -233,14 +234,45 @@ export class ProfilesDialogController {
     cx.notify();
   }
 
+  // The --from-file payload: a local temp file, or on a machine a file under its home (rel is relative to $HOME).
+  rmTemp(rel) {
+    if (rel) sh(exec, this.machine, 'rm -f "$HOME/$1"', [rel]).catch(() => {});
+  }
+
+  async writeTemp(dir, rel, tmp, text) {
+    if (rel) return writeOn(exec, this.machine, rel, text);
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(tmp, text);
+  }
+
+  async helper(args, opts = {}) {
+    return (await pythonRunner(exec, readTextFile, this.machine, this.helperPath, this.helpers))(args, opts);
+  }
+
+  switchMachine(m, cx) {
+    this.machine = m;
+    this.profiles = profilesOn(shared("space-folders"), m, DEFAULT_PROFILES);
+    if (!this.profiles.some((x) => x.id === this.selectedId)) this.selectedId = this.profiles[0]?.id ?? "personal";
+    this.draftForge = {};
+    for (const prof of this.profiles) this.draftForge[prof.id] = cloneProfileForge(null);
+    this.ghInfo = { installed: true, accounts: [] };
+    this.ghLogin = null;
+    this.loaded = false;
+    this.loading = true;
+    this.loadInputsForSelected();
+    this.loadAll(cx);
+  }
+
   loadAll(cx) {
+    const m = this.machine;
     cx.spawn(async (cx) => {
       try {
         const [sfRes, cfgRes, ghLoginRes] = await Promise.all([
-          exec("sh", ["-c", `cat ${SPACE_FOLDERS_FILE} 2>/dev/null`]).catch(() => null),
-          exec("python3", [this.helperPath, "get-config"]),
-          exec("python3", [this.helperPath, "gh-login-status"]).catch(() => null),
+          exec("sh", ["-c", `cat ${SPACE_FOLDERS_FILE} 2>/dev/null`], { on: this.machine }).catch(() => null),
+          this.helper(["get-config"]),
+          this.helper(["gh-login-status"]).catch(() => null),
         ]);
+        if (m !== this.machine) return;
         if (sfRes?.code === 0 && sfRes.stdout.trim()) {
           try {
             const parsedSf = JSON.parse(sfRes.stdout);
@@ -286,10 +318,12 @@ export class ProfilesDialogController {
         }
         this.loadInputsForSelected();
       } catch (e) {
-        this.error = String(e);
+        if (m === this.machine) this.error = String(e);
       } finally {
-        this.loaded = true;
-        this.loading = false;
+        if (m === this.machine) {
+          this.loaded = true;
+          this.loading = false;
+        }
         cx.notify();
       }
     });
@@ -297,9 +331,9 @@ export class ProfilesDialogController {
 
   async writeSpaceFoldersProfiles(nextProfiles, cleanDeletedId = null) {
     const sfAll = shared("space-folders") ?? {};
-    let current = sfAll[""] ?? null;
+    let current = sfAll[this.machine ?? ""] ?? null;
     if (!current) {
-      const r = await exec("sh", ["-c", `cat ${SPACE_FOLDERS_FILE} 2>/dev/null`]).catch(() => null);
+      const r = await exec("sh", ["-c", `cat ${SPACE_FOLDERS_FILE} 2>/dev/null`], { on: this.machine }).catch(() => null);
       if (r?.code === 0 && r.stdout.trim()) {
         try { current = JSON.parse(r.stdout); } catch {}
       }
@@ -322,13 +356,13 @@ export class ProfilesDialogController {
       profiles: nextProfiles,
       at: Date.now(),
     };
-    setShared("space-folders", { ...sfAll, "": next });
+    setShared("space-folders", { ...sfAll, [this.machine ?? ""]: next });
     await exec("sh", [
       "-c",
       `mkdir -p ~/.config && printf '%s\\n' "$1" > ${SPACE_FOLDERS_FILE}.tmp && mv ${SPACE_FOLDERS_FILE}.tmp ${SPACE_FOLDERS_FILE}`,
       "sh",
       JSON.stringify(next),
-    ]);
+    ], { on: this.machine });
   }
 
   createProfile(cx) {
@@ -367,7 +401,7 @@ export class ProfilesDialogController {
           localStorage.setItem("space-folders.profile", "");
           setShared("space-folders.profile", null);
         }
-        await exec("python3", [this.helperPath, "delete-profile", "--id", targetId]);
+        await this.helper(["delete-profile", "--id", targetId]);
         setShared("forge.refreshReq", Date.now());
       } catch (e) {
         this.error = String(e);
@@ -384,7 +418,7 @@ export class ProfilesDialogController {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        const res = await exec("python3", [this.helperPath, "gh-accounts"]);
+        const res = await this.helper(["gh-accounts"]);
         if (res.code === 0 && res.stdout.trim()) {
           this.ghInfo = JSON.parse(res.stdout);
         }
@@ -422,7 +456,7 @@ export class ProfilesDialogController {
 
     cx.spawn(async (cx) => {
       try {
-        const res = await exec("python3", [this.helperPath, "gh-login-start", "--host", host]);
+        const res = await this.helper(["gh-login-start", "--host", host]);
         if (res.code !== 0) throw new Error(res.stderr || "Failed to start GitHub login");
         const parsed = JSON.parse(res.stdout);
         if (!parsed.ok || parsed.status === "error") {
@@ -491,7 +525,7 @@ export class ProfilesDialogController {
         break;
       }
       try {
-        const res = await exec("python3", [this.helperPath, "gh-login-status"]);
+        const res = await this.helper(["gh-login-status"]);
         if (res.code !== 0 || !res.stdout.trim()) continue;
         const st = JSON.parse(res.stdout);
         if (st.sessionId && sessionId && st.sessionId !== sessionId) break;
@@ -528,7 +562,7 @@ export class ProfilesDialogController {
     if (st.gh) {
       this.ghInfo = st.gh;
     } else {
-      const res = await exec("python3", [this.helperPath, "gh-accounts"]).catch(() => null);
+      const res = await this.helper(["gh-accounts"]).catch(() => null);
       if (res?.code === 0 && res.stdout.trim()) {
         try { this.ghInfo = JSON.parse(res.stdout); } catch {}
       }
@@ -555,7 +589,7 @@ export class ProfilesDialogController {
     this.ghLogin = null;
     cx.notify();
     cx.spawn(async () => {
-      await exec("python3", [this.helperPath, "gh-login-cancel"]).catch(() => null);
+      await this.helper(["gh-login-cancel"]).catch(() => null);
     });
   }
 
@@ -568,7 +602,7 @@ export class ProfilesDialogController {
     cx.spawn(async (cx) => {
       try {
         await this.writeSpaceFoldersProfiles(this.profiles);
-        const res = await exec("python3", [this.helperPath, "detect"]);
+        const res = await this.helper(["detect"]);
         if (res.code !== 0) throw new Error(res.stderr || "detect failed");
         const parsed = JSON.parse(res.stdout);
         if (parsed.gh) this.ghInfo = parsed.gh;
@@ -639,11 +673,11 @@ export class ProfilesDialogController {
     const cfg = this.buildProviderPayload(provider, this.currentForge()[provider]);
     cx.spawn(async (cx) => {
       const dir = `${appHome()}/data/prs-panel`;
-      const tmp = `${dir}/.test-${Date.now()}.json`;
+      const rel = this.machine ? `${STAGE_DIR}/.test-${Date.now()}.json` : null;
+      const tmp = rel ?? `${dir}/.test-${Date.now()}.json`;
       try {
-        await fs.mkdir(dir, { recursive: true });
-        await fs.writeFile(tmp, JSON.stringify({ provider, profileId: pid, config: cfg }));
-        const res = await exec("python3", [this.helperPath, "test", "--from-file", tmp]);
+        await this.writeTemp(dir, rel, tmp, JSON.stringify({ provider, profileId: pid, config: cfg }));
+        const res = await this.helper(["test", "--from-file", tmp]);
         if (res.code !== 0) throw new Error(res.stderr || "test failed");
         const parsed = JSON.parse(res.stdout);
         if (isGh) {
@@ -664,6 +698,7 @@ export class ProfilesDialogController {
         if (isGh) this.ghTestResult = errObj;
         else this.bbTestResult = errObj;
       } finally {
+        this.rmTemp(rel);
         if (isGh) this.testingGh = false;
         else this.testingBb = false;
         cx.notify();
@@ -699,12 +734,12 @@ export class ProfilesDialogController {
 
     cx.spawn(async (cx) => {
       const dir = `${appHome()}/data/prs-panel`;
-      const tmp = `${dir}/.save-${Date.now()}.json`;
+      const rel = this.machine ? `${STAGE_DIR}/.save-${Date.now()}.json` : null;
+      const tmp = rel ?? `${dir}/.save-${Date.now()}.json`;
       try {
         await this.writeSpaceFoldersProfiles(cleanProfiles);
-        await fs.mkdir(dir, { recursive: true });
-        await fs.writeFile(tmp, JSON.stringify(payload));
-        const res = await exec("python3", [this.helperPath, "save-config", "--from-file", tmp]);
+        await this.writeTemp(dir, rel, tmp, JSON.stringify(payload));
+        const res = await this.helper(["save-config", "--from-file", tmp]);
         if (res.code !== 0) throw new Error(res.stderr || "save-config failed");
         setShared("forge.configVersion", Date.now());
         setShared("forge.refreshReq", Date.now());
@@ -720,6 +755,8 @@ export class ProfilesDialogController {
         this.error = String(e);
         this.saving = false;
         cx.notify();
+      } finally {
+        this.rmTemp(rel);
       }
     });
   }
@@ -960,6 +997,7 @@ export class ProfilesDialogController {
                   .overflow_y_scroll()
                   .p(16)
                   .gap(14)
+                  .when(Boolean(this.machine), (el) => el.child(div().text_size(11).text_color(t.dim).child(`Profiles and accounts of ${machineLabel(this.machine)}`)))
                   .when(this.loading, (el) => el.child(div().text_size(12).text_color(t.dim).child("Loading configuration…")))
                   // Profile name + delete + auto-detect
                   .child(

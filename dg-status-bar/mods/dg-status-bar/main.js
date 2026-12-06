@@ -31,7 +31,8 @@ import { readPlayers, pickActive, signature, sendCommand, pillLabel } from "./me
 import { resolveFocusedAgent } from "./agent-focus.js";
 import { readStats, readDetail, readDiskTop, pushHist, fmtRate } from "./sysstats.js";
 import { sysCard, pillPct, systemItems, ui } from "./sys-card.js";
-import { machineOn, machineEnv, agentsOn } from "./machine-env.js";
+import { machineOn, machineEnv, agentsOn, forgeStale, forgeFailure } from "./machine-env.js";
+import { pythonRunner } from "./machine-io.js";
 import { SEGMENTS, describe } from "./segments/index.js";
 import usageSeg from "./segments/usage.js";
 
@@ -210,6 +211,8 @@ export default class WorkspaceStatusUsage extends View {
     this.lastForgeReq = shared("forge.refreshReq") ?? 0;
     this.forgeSyncing = false;
     this.forgeLastSync = 0;
+    this.forgeOn = undefined;
+    this.forgeHelpers = {};
     this.repoByKey = {};
     this.repoLoading = new Set();
     if (checking()) return;
@@ -627,12 +630,12 @@ export default class WorkspaceStatusUsage extends View {
 
   maybeSyncForge(cx) {
     const intervalMs = (shared("forge.state")?.pollIntervalSec ?? 90) * 1000;
-    if (Date.now() - this.forgeLastSync >= intervalMs) {
+    if (machineOn(shared("space-folders.machine")) !== this.forgeOn || Date.now() - this.forgeLastSync >= intervalMs) {
       this.syncForge(cx);
     }
   }
 
-  persistForgeEvents(events) {
+  persistForgeEvents(events, on) {
     if (!events.length) return;
     const at = Date.now();
     const fresh = events.map((ev, i) => ({
@@ -640,6 +643,7 @@ export default class WorkspaceStatusUsage extends View {
       prKey: ev.prKey,
       kind: ev.kind,
       profile: ev.profileId ?? null,
+      machine: on ?? "",
       title: ev.title,
       body: ev.body ?? "",
       level: ev.level || "info",
@@ -655,14 +659,21 @@ export default class WorkspaceStatusUsage extends View {
     this.forgeSyncing = true;
     this.forgeLastSync = Date.now();
     setShared("forge.loading", true);
+    const on = machineOn(shared("space-folders.machine"));
+    if (on !== this.forgeOn) {
+      this.forgeOn = on;
+      if (forgeStale(shared("forge.state"), on)) setShared("forge.state", null);
+    }
     const helper = `${appHome()}/mods/dg-prs/forge-helper.py`;
     cx.spawn(async (cx) => {
       try {
-        const res = await exec("python3", [helper, "sync"], { timeout: 35000 });
+        const run = await pythonRunner(exec, readTextFile, on, helper, this.forgeHelpers);
+        const res = await run(["sync"], { timeout: 35000 });
+        if (machineOn(shared("space-folders.machine")) !== on) return;
         if (res.code === 0 && res.stdout.trim()) {
-          const data = JSON.parse(res.stdout);
+          const data = { ...JSON.parse(res.stdout), machine: on ?? "" };
           setShared("forge.state", data);
-          this.persistForgeEvents(data.events ?? []);
+          this.persistForgeEvents(data.events ?? [], on);
           for (const ev of data.events ?? []) {
             notify({
               title: ev.title,
@@ -672,11 +683,15 @@ export default class WorkspaceStatusUsage extends View {
               action: { name: `workspace-status-usage.open-pr:${ev.prKey}` },
             });
           }
+        } else {
+          const msg = String(res.stderr || "").trim().split("\n")[0];
+          setShared("forge.state", forgeFailure(on, msg, shared("forge.state")));
         }
-      } catch {
+      } catch (e) {
+        if (machineOn(shared("space-folders.machine")) === on) setShared("forge.state", forgeFailure(on, e?.message, shared("forge.state")));
       } finally {
         this.forgeSyncing = false;
-        this.forgeLastSync = Date.now();
+        this.forgeLastSync = machineOn(shared("space-folders.machine")) !== on ? 0 : Date.now();
         setShared("forge.loading", false);
         cx.notify();
       }
@@ -736,6 +751,8 @@ export default class WorkspaceStatusUsage extends View {
     if (forgeReq && forgeReq !== this.lastForgeReq) {
       this.lastForgeReq = forgeReq;
       if (!checking()) this.syncForge(cx);
+    } else if (!checking() && machineOn(shared("space-folders.machine")) !== this.forgeOn) {
+      this.syncForge(cx);
     }
 
     const activeAgent = this.focusedAgentInfo();

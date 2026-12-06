@@ -14,3 +14,20 @@ export function machineEnv(env, on, mac) {
 
 export const agentsOn = (list, sel) =>
   typeof sel === "string" ? list.filter((a) => (a.address.includes("/") ? a.address.split("/")[0] : "") === sel) : list;
+
+export const forgeStale = (state, on) => Boolean(state) && (state.machine ?? "") !== (on ?? "");
+
+export function forgeFailure(on, message, prev) {
+  return {
+    machine: on ?? "",
+    prs: [],
+    byBranch: {},
+    summaryByProfile: {},
+    configuredProfiles: [],
+    errors: {},
+    events: [],
+    helperError: String(message || "forge-helper failed"),
+    pollIntervalSec: prev?.pollIntervalSec ?? 90,
+    updatedAt: new Date().toISOString(),
+  };
+}

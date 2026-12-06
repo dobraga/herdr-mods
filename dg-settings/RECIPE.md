@@ -21,6 +21,7 @@ A 900x640 modal dialog that replaces Herdr's native Settings with one that has a
 - Opens on Look, or on `props().section` (one of the section ids: look, keyboard, machines, alerts, git, chat, files, usage, tasks, inbox, sessions, updates, privacy). `props().selectProfile` preselects a profile in the git tab. Esc closes the dialog, or first closes an open font list or rename box.
 - Layout card click runs `layout.switch {name}`. Theme card click runs `app.theme {name}`. Only the themes of the current layout (or of no layout) are listed. Zoom runs `app.zoom_in/out/reset`.
 - Native-settings values (appearance, fonts, sizes, weight, line height, cell width, scroll speed, option_as_alt, sounds.enabled, telemetry) are written into `settings.json` in the app home with up to 3 re-read-and-write retries. A broken `settings.json` blocks saves with an error toast. Symlinks are resolved first (`readlink -f`).
+- Machine dropdown (dg-spaces, shared `space-folders.machine`): only the GitHub & Bitbucket tab (profiles and accounts), the Tasks tab (the settings file the remote's `herdr-tasks` reads) and the Inbox tab's profile list follow it. They reach the machine through `machine-io.js` (`exec` with `on`; the forge helper is staged there and run with `python3`). The Inbox settings file stays local, as does every other section: it is this computer's own Herdr file.
 - Sidebar style: sets shared `space-folders.settings` live and writes `data/space-folders/settings.json`.
 - Machines: refreshes every 3s while open (`hc machine ls --json`, temporary machines hidden). Update shows only when the remote `hc` version is older (semver compare). Rename and Remove ask first. Machines in `needs_login` show a copyable `hc machine login <name>`. "Add a machine" and the logout warning run `mod.open {name: "machine-add"}`.
 - Status bar, Files, Tasks, Inbox, Sessions: each change saves its own JSON file under `data/<mod>/settings.json` (Inbox and Sessions debounced 400ms). Files and Status bar also publish the shared keys so other mods update immediately.
@@ -31,7 +32,7 @@ A 900x640 modal dialog that replaces Herdr's native Settings with one that has a
 
 ## Built from
 
-- Files: `mod.json` (`place: none`, overlay dialog 900x640, title "Settings"), `main.js` (the `SettingsCustom` view, default export), `profiles-dialog.js` (`ProfilesDialogController`, the git tab, embedded), `agent-models.js` (pure helpers: model grouping, effort parsing; tests in `agent-models.test.mjs`, run with `node --test`).
+- Files: `mod.json` (`place: none`, overlay dialog 900x640, title "Settings"), `main.js` (the `SettingsCustom` view, default export), `profiles-dialog.js` (`ProfilesDialogController`, the git tab, embedded), `agent-models.js` (pure helpers: model grouping, effort parsing; tests in `agent-models.test.mjs`, run with `node --test`), `machine.js` (pure: `profilesOn`, `machineLabel`; `machine.test.mjs`), `machine-io.js` (the shared remote read/write/run helper, a byte-for-byte copy of the one in dg-prs; never edit it here).
 - Props: `section`, `selectProfile`, `overlay` (used by `closeOverlay`).
 - Imports: `gpui-kit` (View, div, svg, image), `gpui-base` (v_flex, h_flex, Scrollbar, InputState, Input, Popup), `herdr`: hc, run, theme, themes, fonts, updates, telemetry, settings, layouts, shared, setShared, appHome, readTextFile, writeTextFile, playSound, props, closeOverlay, notify, window, checking, exec. Also node `fs/promises` and `localStorage`.
 - Herdr commands via `run`: `layout.switch`, `app.theme`, `app.zoom_in`, `app.zoom_out`, `app.zoom_reset`, `app.settings`, `app.feedback`, `app.check_updates`, `app.update`, `app.update_core`, `app.whats_new`, `mod.open`.
@@ -57,7 +58,7 @@ A 900x640 modal dialog that replaces Herdr's native Settings with one that has a
 ## Done when
 
 - `herdr-app check mods/dg-settings` passes.
-- `node --test agent-models.test.mjs` passes.
+- `node --test agent-models.test.mjs machine.test.mjs` passes.
 - Opening the mod (`mod.open {name: "dg-settings"}`) shows a 900x640 dialog with the section nav and Look selected; Esc closes it.
 - Clicking a layout card switches layout and a theme card changes the theme; the selected card shows the accent border and a check.
 - Changing Appearance or a terminal font setting rewrites `settings.json` with 2-space JSON and a trailing newline, keeping other keys.

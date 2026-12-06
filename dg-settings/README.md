@@ -39,6 +39,7 @@ The mod is an overlay dialog (`place: none`), so it needs no layout slot. Bind a
 - Look: click a layout card to switch layout, a theme card to change theme. Also appearance (System/Light/Dark), sidebar style, zoom, and terminal and interface fonts, weight, line height, cell width and scroll speed.
 - Machines: lists remote machines (refreshes every 3s) with Update, Rename and Remove; "Add a machine" opens Herdr's own `machine-add` mod.
 - GitHub & Bitbucket: edit profiles, log in to GitHub from the browser with a one-time code, filter orgs and repos, Test, then "Save & Sync".
+- Machine dropdown (dg-spaces): GitHub & Bitbucket (profiles and accounts), Tasks settings and the Inbox profile list follow the chosen machine; the rest is this computer's.
 - Herdr Chat: toggles, plus "Open Chat Launcher". It sets `global."ctrl-t"` in `keys.json` to `mod.open:new-chat` or `tab.new`.
 - Files, Status bar, Tasks, Inbox: toggles, pills and steppers; each saves its own `data/<mod>/settings.json` in the app home. Files also has "Ignored names" and a "Use the ignore list in Search and Files" toggle (`ignoreEverywhere`, on unless set to false; Quick Open always uses the list).
 - Alerts, Updates, Privacy: sound toggle, update checks and restart, and the telemetry toggle. The mod itself sends nothing.
