@@ -33,7 +33,7 @@ Clicks and keys:
 - A toast (`notify`) fires once per agent request (not per question of a set; 5s gap starts a new request), for the active profile only, never for the first scan after start; `STOPPED` is level `warning`. Setting `notify`: `asks` (default), `all`, `off`.
 - Auto-seen: while the panel is visible for N seconds (3/5/10/20, default 5), informational rows (section NEW FOR YOU, not agents) are marked seen; with the Agents filter open, `DONE` agents too. Asks, failures and review requests are never auto-seen.
 - Space profiles: with a profile active, only its rows and profile-less rows show.
-- Machine: rows follow the chosen machine (`space-folders.machine`): agents and asks by address prefix, task runs only on this computer.
+- Machine: rows follow the chosen machine (`space-folders.machine`): agents and asks by address prefix; task runs (`herdr-tasks`), skill nudges and the maintenance log are read on that machine through `machine-io.js`; PR alerts are filtered by their `machine`. The classifier, toasts and `state.json` stay on this computer.
 
 Timers: agents scanned every 400ms (a terminal is read only when its `status:seq` changed); settings reloaded every 15s; task runs every 30s; re-render every 60s for ages; auto-seen check every 1s.
 

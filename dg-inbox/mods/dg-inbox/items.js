@@ -218,9 +218,9 @@ export const newSkillItems = (prev, items, notifyMode) => (prev === null || noti
 
 const addrMachine = (address) => { const a = String(address ?? ""), i = a.indexOf("/"); return i < 0 ? "" : a.slice(0, i); };
 
-/** Keeps the sources of the chosen machine ("" = this computer); `sel` not a string means no filter. Task runs live on this computer only. */
-export function forMachine({ agents = [], asks = [], runs = [] }, sel) {
-  if (typeof sel !== "string") return { agents, asks, runs };
+/** Keeps the sources of the chosen machine ("" = this computer); `sel` not a string means no filter. `runs` are already the chosen machine's; PR alerts carry their `machine` (missing = ""). */
+export function forMachine({ agents = [], asks = [], runs = [], notifs = [] }, sel) {
+  if (typeof sel !== "string") return { agents, asks, runs, notifs };
   const mine = (a) => addrMachine(a.address) === sel;
-  return { agents: agents.filter(mine), asks: asks.filter(mine), runs: sel === "" ? runs : [] };
+  return { agents: agents.filter(mine), asks: asks.filter(mine), runs, notifs: notifs.filter((n) => (n.machine ?? "") === sel) };
 }

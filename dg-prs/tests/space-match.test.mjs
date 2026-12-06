@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spaceForPr, profilesOf } from "../mods/dg-prs/space-match.js";
+import { spaceForPr, profilesOf, forgeFor } from "../mods/dg-prs/space-match.js";
 
 const pr = { provider: "github", repo: "Owner/Repo", sourceBranch: "feat/x" };
 const k = "github:owner/repo::feat/x";
@@ -23,4 +23,14 @@ test("profilesOf", () => {
   assert.equal(profilesOf(sf, "vps", D), R);
   assert.equal(profilesOf(sf, "x", D), L);
   assert.equal(profilesOf({}, null, D), D);
+});
+
+test("forgeFor", () => {
+  const s = { machine: "vps" };
+  assert.equal(forgeFor(null, "vps"), null);
+  assert.equal(forgeFor(s, null), s);
+  assert.equal(forgeFor(s, "vps"), s);
+  assert.equal(forgeFor(s, ""), null);
+  const o = {};
+  assert.equal(forgeFor(o, ""), o);
 });

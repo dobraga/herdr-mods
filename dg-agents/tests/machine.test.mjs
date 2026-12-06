@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { agentMachine, onMachine } from "../mods/dg-agents/machine.js";
+import { agentMachine, onMachine, nativeOn } from "../mods/dg-agents/machine.js";
 
 const list = [{ address: "t7" }, { address: "vps/t7" }, { address: "vps/t8" }];
 
@@ -20,4 +20,17 @@ test("onMachine keeps the local agents for empty string", () => {
 
 test("onMachine keeps only the named machine", () => {
   assert.deepEqual(onMachine(list, "vps"), [{ address: "vps/t7" }, { address: "vps/t8" }]);
+});
+
+test("nativeOn prefixes keys with the machine", () => {
+  const r = { agentId: "a" };
+  assert.deepEqual(nativeOn({ t7: [r] }, "vps"), { "vps/t7": [r] });
+});
+
+test("nativeOn without a machine keeps the index", () => {
+  const idx = { t7: [] };
+  assert.equal(nativeOn(idx, ""), idx);
+  assert.equal(nativeOn(idx, null), idx);
+  assert.equal(nativeOn(idx, undefined), idx);
+  assert.deepEqual(nativeOn(null, null), {});
 });

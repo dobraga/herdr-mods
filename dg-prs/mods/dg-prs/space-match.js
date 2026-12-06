@@ -11,3 +11,5 @@ export function spaceForPr(pr, branches, sel, activeId) {
 
 export const profilesOf = (sf, sel, defaults) =>
   sf?.[sel ?? ""]?.profiles?.length ? sf[sel ?? ""].profiles : sf?.[""]?.profiles?.length ? sf[""].profiles : defaults;
+
+export const forgeFor = (state, sel) => (!state ? null : typeof sel !== "string" || (state.machine ?? "") === sel ? state : null);

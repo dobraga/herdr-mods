@@ -2,8 +2,9 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, readTextFile, home, hc, openOverlay, closeOverlay, props, window, layout } from "herdr";
-import { onMachine, agentMachine } from "./machine.js";
+import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, readTextFile, home, hc, exec, openOverlay, closeOverlay, props, window, layout } from "herdr";
+import { onMachine, agentMachine, nativeOn } from "./machine.js";
+import { readOn } from "./machine-io.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -104,11 +105,23 @@ export default class Agents extends View {
 
   readNative(cx) {
     if (!this.script) readTextFile(`${home()}/.claude/herdr-subagents/script.path`).then((p) => { if (p) this.script = p.trim(); }).catch(() => {});
-    readTextFile(`${home()}/.claude/herdr-subagents/index.json`).then((raw) => {
+    const sel = shared("space-folders.machine");
+    const on = typeof sel === "string" && sel ? sel : null;
+    let read;
+    if (on) {
+      if (Date.now() - (this.nativeAt ?? 0) < 10000) return;
+      this.nativeAt = Date.now();
+      read = readOn(exec, on, ".claude/herdr-subagents/index.json");
+    } else read = readTextFile(`${home()}/.claude/herdr-subagents/index.json`);
+    read.then((raw) => {
       raw = raw ?? "";
-      if (raw === this.nativeRaw) return;
-      this.nativeRaw = raw;
-      try { this.native = raw ? JSON.parse(raw) : {}; } catch { this.native = {}; }
+      const key = `${on ?? ""}|${raw}`;
+      if (key === this.nativeRaw) return;
+      this.nativeRaw = key;
+      let parsed;
+      try { parsed = raw ? JSON.parse(raw) : {}; } catch { parsed = {}; }
+      this.native = nativeOn(parsed, on);
+      this.nativeOn = on;
       this.fetchDescriptions(cx);
       cx.notify();
     }).catch(() => {});
@@ -119,7 +132,7 @@ export default class Agents extends View {
     for (const rs of Object.values(this.native ?? {})) for (const r of rs) {
       if (r.description || r.kind === "shell" || !r.file || this.desc[r.agentId] !== undefined) continue;
       this.desc[r.agentId] = "";
-      readTextFile(r.file.replace(/\.jsonl$/, ".meta.json")).then((m) => {
+      readTextFile(r.file.replace(/\.jsonl$/, ".meta.json"), { on: this.nativeOn }).then((m) => {
         let d = "";
         try { d = JSON.parse(m ?? "{}").description || ""; } catch {}
         if (d) { this.desc[r.agentId] = d; cx.notify(); } else delete this.desc[r.agentId];
@@ -228,6 +241,7 @@ export default class Agents extends View {
 
   // A native agent has no terminal: run a viewer in a helper one and peek it.
   openDetail(k) {
+    if (this.nativeOn) return run("pane.focus", { terminal: k.parent });
     if (!k.file || !this.script) return run("pane.focus", { terminal: k.parent });
     const id = k.address.slice(7);
     const name = `view-${id.toLowerCase().replace(/[^a-z0-9]/g, "").slice(-24)}`;

@@ -39,7 +39,7 @@ The mod has `"place": "none"`, so it is not placed by itself. Dock it in a layou
 - Header: refresh (`↻`, spins while syncing) and settings (opens the `dg-settings` dialog on the "git" section).
 - Chips `All`, `Mine` and `Review` filter by role; when the workspace has several git repos, extra chips filter by repo. The search box matches title, repo, branch, author and `#number`.
 - The profile shown follows the active profile of `dg-spaces`; the panel has no switcher of its own.
-- Click a card to see checks, reviewers, comments and the description. Buttons: `Open`, `Copy URL`, `Copy branch`, `Go to Space`, `Worktree`, and `Agent` (Claude or Antigravity, as chat or TUI). `Go to Space` finds the PR's space on the machine chosen in the sidebar; worktrees are made on this computer only.
+- Click a card to see checks, reviewers, comments and the description. Buttons: `Open`, `Copy URL`, `Copy branch`, `Go to Space`, `Worktree`, and `Agent` (Claude or Antigravity, as chat or TUI). `Go to Space` finds the PR's space on the machine chosen in the sidebar; worktrees are made on this computer only. The list, accounts and details come from the chosen machine (it needs python3, and gh for GitHub logins).
 - The chat buttons only copy a prompt about the PR to the clipboard; you paste it into the new chat tab.
 - The active branch is re-detected every 10 s from the repos of the current space.
 - Settings are stored in `~/.config/herdr-forge.json` (profiles, may hold Bitbucket tokens, mode 0600).

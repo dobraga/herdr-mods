@@ -10,7 +10,8 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import * as fs from "fs/promises";
 import { exec, home, theme, spaces, panes, focused, run, notify, shared, setShared, watchFolder, knownAgents, appHome, readTextFile, writeTextFile } from "herdr";
-import { taskVisible, profileNameFor } from "./scope.js";
+import { taskVisible, profileNameFor, TASKS_REL, tasksNote } from "./scope.js";
+import { tasksOn, readOn, writeOn } from "./machine-io.js";
 import { highlight } from "./highlight.js";
 import { assignIds, availableVars, insertionFor, validateSet } from "./sets.js";
 import { DETECT_SCRIPT, parseRecords, detect } from "./detect.js";
@@ -169,7 +170,7 @@ export default class Tasks extends View {
   }
 
   async cli(args) {
-    const r = await exec(this.bin, args);
+    const r = this.on ? await tasksOn(exec, this.on, args) : await exec(this.bin, args);
     if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().replace(/^error: /, ""));
     return r.stdout;
   }
@@ -180,6 +181,7 @@ export default class Tasks extends View {
     if (loc.space === this.spaceId && loc.cwd === this.folder && loc.on === this.on) return false;
     this.spaceId = loc.space;
     this.folder = loc.cwd;
+    if (this.on !== loc.on) { this.agentList = null; this.agentsAt = 0; this.models = {}; this.efforts = {}; this.variants = {}; }
     this.on = loc.on;
     const cached = this.cache.get(JSON.stringify([loc.on, loc.cwd]));
     this.gitRoot = cached?.gitRoot ?? null;
@@ -216,36 +218,38 @@ export default class Tasks extends View {
     const current = () => this.folder === folder && this.spaceId === space && this.on === on;
     try {
       const [storeText, gitRoot, scripts, settingsText] = await Promise.all([
-        readTextFile(this.cmdFile).catch(() => ""),
+        on ? readOn(exec, on, `${TASKS_REL}/tasks.json`).catch(() => "") : readTextFile(this.cmdFile).catch(() => ""),
         folder ? exec("git", ["rev-parse", "--show-toplevel"], { cwd: folder, on }).then((r) => (r.code === 0 ? r.stdout.trim() || null : null)).catch(() => null) : null,
         folder ? exec("sh", ["-c", DETECT_SCRIPT, "detect", folder], { on }).then((r) => detect(parseRecords(r.stdout))).catch(() => []) : [],
-        readTextFile(`${appHome()}/data/tasks/settings.json`).catch(() => ""),
+        on ? readOn(exec, on, `${TASKS_REL}/settings.json`).catch(() => "") : readTextFile(`${appHome()}/data/tasks/settings.json`).catch(() => ""),
       ]);
       try { this.settings = JSON.parse(settingsText || "{}"); } catch { this.settings = {}; }
       const store = parseStore(storeText ?? "");
       if (!current()) { this.again = true; return; }
       this.store = store;
+      this.storeOn = on;
       this.gitRoot = gitRoot;
       this.scripts = scripts;
       if (folder) this.cache.set(JSON.stringify([on, folder]), { gitRoot, scripts });
       cx.notify(); // scripts and local tasks are ready; the scheduler below can take longer
-      if (this.bin) {
+      if (on || this.bin) {
         try {
           const [ls, hist] = await Promise.all([this.cli(["ls"]), this.cli(["history", "--limit", "300"])]);
+          if (!current()) { this.again = true; return; }
           this.list = JSON.parse(ls);
           this.runs = JSON.parse(hist);
           this.error = null;
           this.announce();
         } catch (e) {
+          if (!current()) { this.again = true; return; }
           this.list = null;
-          this.error = /ENOENT|not found|No such file/i.test(String(e?.message ?? e))
-            ? "herdr-tasks is not installed: scheduling and background runs are off. Run in new tab and the ▶ on detected scripts still work."
-            : String(e?.message ?? e);
+          this.error = tasksNote(on, String(e?.message ?? e));
         }
       }
     } catch (e) { this.error = String(e?.message ?? e); }
   }
 
+  // watchFolder is local only: a remote refreshes on the 30 s timer and after each action.
   watch(cx) {
     const dirs = [this.stateDir];
     for (const dir of dirs) cx.spawn(async (cx) => {
@@ -286,12 +290,11 @@ export default class Tasks extends View {
 
   // Everything shown for the active folder: saved tasks (with the daemon's next/last run) + detected scripts.
   model() {
-    // Saved tasks run on this computer: none are listed for a remote space.
-    const own = this.on ? [] : tasksFor(this.store, this.folder).map((t) => ({ ...t, folder: this.folder }));
+    const own = tasksFor(this.store, this.folder).map((t) => ({ ...t, folder: this.folder }));
     // Tasks saved for a space profile (key "@work") show in every folder of that profile.
     const prof = activeProfile();
-    if (prof && !this.on) for (const t of tasksFor(this.store, `@${prof}`)) own.push({ ...t, folder: `@${prof}` });
-    if (!this.on) for (const t of tasksFor(this.store, "@*")) own.push({ ...t, folder: "@*" }); // global: every folder, every space
+    if (prof) for (const t of tasksFor(this.store, `@${prof}`)) own.push({ ...t, folder: `@${prof}` });
+    for (const t of tasksFor(this.store, "@*")) own.push({ ...t, folder: "@*" }); // global: every folder, every space
     const rows = own.map((t) => ({ ...t, source: "task", info: this.info(t.id) }));
     const scripts = this.scripts.map((s) => ({ ...s, id: `script:${s.source}:${s.name}`, kind: "script" }));
     return { rows, scripts, names: new Set(rows.map((r) => r.name)) };
@@ -310,6 +313,9 @@ export default class Tasks extends View {
   }
 
   async saveStore() {
+    if (this.storeOn !== this.on) return;
+    // A remote store is written whole (last write wins; one person edits it).
+    if (this.on) { await writeOn(exec, this.on, `${TASKS_REL}/tasks.json`, serializeStore(this.store)); return; }
     await fs.mkdir(`${appHome()}/data/tasks`, { recursive: true });
     await writeTextFile(this.cmdFile, serializeStore(this.store), await readTextFile(this.cmdFile));
   }
@@ -473,15 +479,17 @@ export default class Tasks extends View {
   }
 
   async discoverAgents() {
+    const on = this.on;
     let candidates;
     try {
-      candidates = (await knownAgents()).filter((x) => x.agent !== false && Array.isArray(x.run) && x.run.length).map((x) => ({ name: x.name, bin: String(x.run[0]).split("/").pop() }));
+      candidates = (await knownAgents({ on })).filter((x) => x.agent !== false && Array.isArray(x.run) && x.run.length).map((x) => ({ name: x.name, bin: String(x.run[0]).split("/").pop() }));
     } catch { candidates = FALLBACK_AGENTS.map(([bin, name]) => ({ name, bin })); }
     const seen = new Set();
     const unique = candidates.filter((c) => /^[\w.-]+$/.test(c.bin) && !seen.has(c.bin) && seen.add(c.bin));
     const found = await Promise.all(unique.map(async (c) => {
-      try { return (await exec("sh", ["-c", 'command -v "$1" >/dev/null 2>&1', "chk", c.bin])).code === 0 ? { id: c.bin, name: c.name, bin: c.bin } : null; } catch { return null; }
+      try { return (await exec("sh", ["-c", 'command -v "$1" >/dev/null 2>&1', "chk", c.bin], { on })).code === 0 ? { id: c.bin, name: c.name, bin: c.bin } : null; } catch { return null; }
     }));
+    if (this.on !== on) return;
     this.agentList = found.filter((a) => a && HEADLESS_AGENTS.includes(a.id));
     this.agentsAt = Date.now();
     this.models ??= {};
@@ -489,7 +497,8 @@ export default class Tasks extends View {
     this.variants ??= {};
     await Promise.all(this.agentList.map(async (a) => {
       if (this.models[a.id] && a.id in this.efforts) return;
-      const probe = await this.probe(a.bin);
+      const probe = await this.probe(a.bin, on);
+      if (this.on !== on) return;
       this.models[a.id] = probe.models;
       this.efforts[a.id] = probe.efforts;
       this.variants[a.id] = probe.variants;
@@ -498,9 +507,9 @@ export default class Tasks extends View {
 
   // One `--help` per agent tells what it can do: a `models` subcommand lists its models, and a `--effort` flag
   // (reasoning effort) lists its levels in parentheses. Claude's model aliases are documented, so they are fixed.
-  async probe(bin) {
+  async probe(bin, on) {
     let help = "";
-    try { const r = await exec(bin, ["--help"], { timeout: 10000 }); help = `${r.stdout}\n${r.stderr}`; } catch {}
+    try { const r = await exec(bin, ["--help"], { timeout: 10000, on }); help = `${r.stdout}\n${r.stderr}`; } catch {}
     let efforts = null;
     const line = /--effort\b[^\n]*(?:\n[^\n-][^\n]*)?/.exec(help)?.[0];
     if (line) {
@@ -511,7 +520,7 @@ export default class Tasks extends View {
     let models = STATIC_MODELS[bin] ?? [];
     if (!models.length && /^\s+models\b/m.test(help)) {
       try {
-        const r = await exec(bin, ["models"], { timeout: 20000 });
+        const r = await exec(bin, ["models"], { timeout: 20000, on });
         models = [];
         for (const l of r.stdout.split("\n")) {
           const c = l.split("\t");
@@ -529,11 +538,12 @@ export default class Tasks extends View {
     const f = this.form;
     if (!f) return;
     const seq = ++f.seq;
-    if (!f.schedule || !this.bin) { f.result = null; return; }
+    if (!f.schedule || !(this.on || this.bin)) { f.result = null; return; }
     cx.spawn(async (cx) => {
       let result;
       try {
-        const r = await exec(this.bin, ["next", f.cron.value().trim(), "--count", "3"]);
+        const args = ["next", f.cron.value().trim(), "--count", "3"];
+        const r = this.on ? await tasksOn(exec, this.on, args) : await exec(this.bin, args);
         result = JSON.parse(r.stdout || "{}");
         if (r.code !== 0 && !result.problem) throw new Error((r.stderr || r.stdout).trim());
       } catch (e) { result = { problem: String(e.message ?? e) }; }
@@ -680,7 +690,7 @@ export default class Tasks extends View {
       .when(back, (el) => el.child(this.button("back", "‹", t, (cx) => { this.view = { kind: "list" }; this.form = null; cx.notify(); }, { px: 7 })))
       .child(div().font_semibold().child("Tasks"))
       .child(div().flex_1())
-      .when(!back && !this.on, (el) => el.child(this.button("new", "+", t, (cx) => this.edit(null, cx), { px: 8 })));
+      .when(!back, (el) => el.child(this.button("new", "+", t, (cx) => this.edit(null, cx), { px: 8 })));
   }
 
   banner(t, cx) {
@@ -747,7 +757,7 @@ export default class Tasks extends View {
         .child(link("pg-next", "›", (cx) => { this.page = Math.min(pages - 1, this.page + 1); cx.notify(); })));
     }
     const pinned = shown.filter((r) => r.pinned);
-    const pinnedScripts = this.folder && !this.on ? shownScripts.filter((s) => isPinnedScript(this.store, this.folder, s)) : [];
+    const pinnedScripts = this.folder ? shownScripts.filter((s) => isPinnedScript(this.store, this.folder, s)) : [];
     if (pinned.length || pinnedScripts.length) {
       col.child(section("PINNED", pinned.length + pinnedScripts.length));
       for (const r of pinned) col.child(this.taskRow(r, t));
@@ -755,8 +765,7 @@ export default class Tasks extends View {
     }
     const others = shown.filter((r) => !r.pinned);
     col.child(section("TASKS", others.length));
-    if (this.on) col.child(div().px(14).py(4).text_size(11).text_color(t.dim).child("Saved and scheduled tasks run on this computer only."));
-    else if (!others.length) col.child(div().px(14).py(4).text_size(12).text_color(t.dim).child("No tasks for this folder yet. + defines one."));
+    if (!others.length) col.child(div().px(14).py(4).text_size(12).text_color(t.dim).child("No tasks for this folder yet. + defines one."));
     for (const r of others) col.child(this.taskRow(r, t));
     if (this.chip !== "command" && this.chip !== "prompt" && this.chip !== "scheduled") {
       const restScripts = shownScripts.filter((s) => !pinnedScripts.includes(s));
@@ -772,14 +781,14 @@ export default class Tasks extends View {
 
   scriptRow(s, t) {
     return v_flex().id(`script-${s.source}-${s.name}`).mx(8).px(8).py(6).gap(2).rounded(7).cursor_pointer().hover((s2) => s2.bg(t.hover))
-      .on_click((_e, cx) => { if (!this.on) this.edit(null, cx, { kind: "command", name: s.name, command: s.command, step: 1 }); })
+      .on_click((_e, cx) => { this.edit(null, cx, { kind: "command", name: s.name, command: s.command, step: 1 }); })
       .child(h_flex().gap(7).items_center()
         .child(div().w(12).flex_none().text_color(t.muted).child(KIND_GLYPH.script))
         .child(div().flex_1().min_w(0).truncate().font_semibold().child(s.name))
         .child(div().px(6).h(16).flex().items_center().rounded(4).bg(t.raised).text_size(10.5).text_color(t.muted).child(s.source))
-        .when(!this.on, (el) => el.child(this.button(`spin-${s.source}-${s.name}`, isPinnedScript(this.store, this.folder, s) ? "★" : "☆", t, (cx) => this.persist(cx, (st) => togglePinScript(st, this.folder, s)), { px: 6, h: 22 })))
+        .child(this.button(`spin-${s.source}-${s.name}`, isPinnedScript(this.store, this.folder, s) ? "★" : "☆", t, (cx) => this.persist(cx, (st) => togglePinScript(st, this.folder, s)), { px: 6, h: 22 }))
         .child(this.button(`srun-${s.source}-${s.name}`, "▶", t, (cx) => this.runInTab(s.name, s.command, s.dir, cx), { px: 6, h: 22 }))
-        .when(!this.on, (el) => el.child(this.button(`ssched-${s.source}-${s.name}`, this.clock(t, false), t, (cx) => this.edit(null, cx, { kind: "command", name: s.name, command: s.command, step: 2 }), { px: 6, h: 22 }))))
+        .child(this.button(`ssched-${s.source}-${s.name}`, this.clock(t, false), t, (cx) => this.edit(null, cx, { kind: "command", name: s.name, command: s.command, step: 2 }), { px: 6, h: 22 })))
       .child(div().pl(19).text_size(11).text_color(t.dim).truncate().child(s.preview || s.command));
   }
 

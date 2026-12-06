@@ -41,7 +41,7 @@ The stack is `panel-body` inside a node with id `panel`. The `dg-tabs` mod adds 
 
 - Filter chips: `All`, `Asks`, `Agents`, `PRs`, `Tasks`, `Skills`, each with a count. A chip is hidden when its source is turned off in settings.
 - Rows are grouped as `NEEDS YOU NOW`, `REVIEW` and `NEW FOR YOU`, newest first.
-- With the machine dropdown in dg-spaces, agents and asks show for the chosen machine only; task runs show on this computer.
+- With the machine dropdown in dg-spaces, agents, asks, task runs, skill nudges and PR alerts all show for the chosen machine only.
 - Click a row to open it (focus the agent, show the PR or the task) and mark it seen.
 - `Seen` marks one row, `Mark all seen` marks all, `Dismiss` hides a row, `Show seen` / `Hide seen` toggles seen rows.
 - Ask cards: click a numbered option, or type under `Other answer` and press `Send`. Recommended options are marked with a star. Multi-question dialogs have `‹ Back`, `Next ›` and `Continue`. Answering presses keys in the agent's terminal.

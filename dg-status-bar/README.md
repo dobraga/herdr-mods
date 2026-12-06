@@ -52,6 +52,7 @@ The mod's `place` is `none`, so the layout has to mount it. Add a block at the b
 
 - **Network:** sends your Claude Code OAuth token to `api.anthropic.com` to read usage. The PR helper talks to GitHub / Bitbucket.
 - **Reads outside its folder:** `~/.claude/.credentials.json` (or the macOS Keychain entry), `~/.cache/agy-statusline/quota.json`, `~/.cache/herdr-statusline/`, `/proc`, and home-folder sizes via `du`. It creates `~/.cache/herdr-statusline/`.
+- **Remote machines:** the PR chip and counts follow the machine chosen in the Spaces dropdown; the PR sync runs there (needs `python3`, and `gh` for GitHub logins).
 - **Programs it runs:** `git`, `python3` (runs `dg-prs`'s `forge-helper.py`), `agy`, `ps`, `df`, `du`, `uptime`, `top`, `nvidia-smi`, `busctl` and `wpctl` (Linux), `nowplaying-cli` (macOS). Optional ones simply hide their part.
 - **Sibling mods:** `dg-prs` for the PR chip, counts and toasts; `dg-settings` to edit settings; `dg-spaces` for the PR profile. The layout needs `panel` and `panel-body` nodes with a `prs` child, and the `media-card` icons for media button icons.
 

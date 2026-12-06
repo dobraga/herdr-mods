@@ -7,6 +7,7 @@ import { v_flex, h_flex, Input, InputState, ScrollHandle } from "gpui-base";
 import { spaces, panes, focused, exec, theme, run, shared, setShared, home, appHome, readTextFile, checking } from "herdr";
 import { TOOLS, SCAN_SCRIPT, buildSpecs, flattenSpecs, parseRecords, pluginSpecs, buildInventory, parseMcpList, sortRows, SCOPE_CHIPS, scopeMatches } from "./scan.js";
 import { annotate, toggleClick, toggleExpired, pluginToggleArgs, toggleSuccessText, parseToggleResult, TOGGLE_DISARM_MS, MCP_HINT, MCP_COPY, PROJECT_SCOPE_HINT, SCOPE_LABEL } from "./toggles.js";
+import { sh, tasksOn } from "./machine-io.js";
 import { parseReport, parseDoctor, parsePrune, parseLog, matchSkill, badge, actions, archiveClick, passesFilter, maintenanceView, consolidateOutcome } from "./usage.js";
 
 function location() {
@@ -99,19 +100,19 @@ export default class Skills extends View {
       this.filter = this.input.value().trim().toLowerCase();
       cx.notify();
     });
-    // Maintenance (global skills only, local machine only). `exists` stays null until the first check for the script.
+    // Maintenance (global skills only, on the active space's machine). `exists` stays null until the first check for the script.
     this.py = `${home()}/.claude/hooks/skill_usage.py`;
     this.maint = { exists: null, report: null, doctor: null, log: [], error: null, loading: false, again: false, busy: null, msg: null };
     this.maintOpen = false;
     this.stateFilter = "";
     this.confirming = null;
     this.archivedOpen = true;
-    this.local = true;
+    this.maintMachine = null;
     this.em = new WeakMap();
     this.scroll = ScrollHandle.new();
     this.scrollMaint = false;
     this.rescan = false;
-    // Plugin Enable/Disable (local machine only): `tog` is the armed confirm (toggles.js), `togBusy` the id being toggled, `togMsg` the last result.
+    // Plugin Enable/Disable (on the active space's machine): `tog` is the armed confirm (toggles.js), `togBusy` the id being toggled, `togMsg` the last result.
     this.tog = null;
     this.togBusy = null;
     this.togMsg = null;
@@ -138,21 +139,26 @@ export default class Skills extends View {
   refreshMaint(cx) {
     const m = this.maint;
     if (m.loading) { m.again = true; return; }
-    if (location().on) return;
+    const on = location().on;
+    if (on !== this.maintMachine) { m.report = null; m.doctor = null; m.log = []; m.error = null; m.exists = null; this.maintMachine = on; }
     m.loading = true;
     cx.spawn(async (cx) => {
       try {
-        m.exists = (await exec("test", ["-f", this.py]).catch(() => ({ code: 1 }))).code === 0;
+        m.exists = (await (on ? sh(exec, on, '[ -f "$HOME/.claude/hooks/skill_usage.py" ]') : exec("test", ["-f", this.py])).catch(() => ({ code: 1 }))).code === 0;
+        if (location().on !== on) return;
         if (!m.exists) { m.report = null; m.doctor = null; m.log = []; m.error = null; return; }
         const [rep, doc] = await Promise.all([
-          exec(this.py, ["report", "--json", "--evals"], { timeout: 20000 }),
-          exec(this.py, ["doctor", "--json"], { timeout: 20000 }).catch(() => null),
+          this.py(on, ["report", "--json", "--evals"], { timeout: 20000 }),
+          this.py(on, ["doctor", "--json"], { timeout: 20000 }).catch(() => null),
         ]);
+        if (location().on !== on) return;
         const report = parseReport(rep.stdout);
         if (!report.ok) throw new Error(firstLine(rep.stderr) || firstLine(rep.stdout) || "report failed");
+        const log = parseLog((await readTextFile(`${report.skillsDir}/.maintenance.log`, { on }).catch(() => "")) ?? "");
+        if (location().on !== on) return;
         m.report = report;
         m.doctor = parseDoctor(doc?.stdout ?? "");
-        m.log = parseLog((await readTextFile(`${report.skillsDir}/.maintenance.log`).catch(() => "")) ?? "");
+        m.log = log;
         m.error = null;
         this.em = new WeakMap();
       } catch (e) {
@@ -187,8 +193,10 @@ export default class Skills extends View {
   }
 
   // skill_usage.py with --json: resolves { json, error }. Failures print {"error": ...} and exit 1.
+  py(on, args, opts) { return on ? sh(exec, on, 'exec "$HOME/.claude/hooks/skill_usage.py" "$@"', args, opts) : exec(this.py, args, opts); }
+
   async skillCmd(args) {
-    const r = await exec(this.py, [...args, "--json"], { timeout: 60000 });
+    const r = await this.py(location().on, [...args, "--json"], { timeout: 60000 });
     const json = tryJson(r.stdout);
     const error = json?.error ?? (r.code !== 0 ? firstLine(r.stderr) || firstLine(r.stdout) || `exit ${r.code}` : null);
     return { json, error, stdout: r.stdout };
@@ -235,15 +243,17 @@ export default class Skills extends View {
 
   consolidate(cx) {
     this.act(cx, "consolidation", async (cx) => {
-      this.bin = this.bin ?? (await locateTasks());
+      const on = location().on;
+      if (!on) this.bin = this.bin ?? (await locateTasks());
+      const tasks = (args, opts) => on ? tasksOn(exec, on, args, opts) : exec(this.bin, args, opts);
       const since = Date.now();
-      const r = await exec(this.bin, ["run", "dg-skills.consolidate"], { timeout: 20000 });
+      const r = await tasks(["run", "dg-skills.consolidate"], { timeout: 20000 });
       if (r.code !== 0) return `Could not start it: ${firstLine(r.stderr) || firstLine(r.stdout) || `exit ${r.code}`}`;
       // Exit 0 only means the run was started; ask the history what became of it.
       let out = consolidateOutcome([], since);
       for (let i = 0; i < 4; i++) {
         await cx.sleep(1500);
-        const h = await exec(this.bin, ["history", "--json", "--task", "dg-skills.consolidate", "--limit", "1"], { timeout: 10000 });
+        const h = await tasks(["history", "--json", "--task", "dg-skills.consolidate", "--limit", "1"], { timeout: 10000 });
         out = consolidateOutcome(tryJson(h.stdout) ?? [], since);
         if (out.state === "failed" || out.state === "done") break;
       }
@@ -256,7 +266,7 @@ export default class Skills extends View {
     const r = toggleClick(this.tog, ev, Date.now());
     this.tog = r.state;
     if (r.state) cx.timer.after(TOGGLE_DISARM_MS + 50, (cx) => { if (toggleExpired(this.tog)) { this.tog = null; cx.notify(); } });
-    if (r.run && this.local) this.runToggle(r.run, cx);
+    if (r.run) this.runToggle(r.run, cx);
     cx.notify();
   }
 
@@ -270,8 +280,10 @@ export default class Skills extends View {
     cx.spawn(async (cx) => {
       let msg;
       try {
-        this.claudeBin = this.claudeBin ?? (await locateClaude());
-        const r = await exec(this.claudeBin, pluginToggleArgs(id, enable, scope), { cwd, timeout: 60000 });
+        const on = location().on;
+        const r = on
+          ? await sh(exec, on, 'b=$(command -v claude 2>/dev/null) || b="$HOME/.local/bin/claude"; exec "$b" "$@"', pluginToggleArgs(id, enable, scope), { cwd, timeout: 60000 })
+          : await exec((this.claudeBin = this.claudeBin ?? (await locateClaude())), pluginToggleArgs(id, enable, scope), { cwd, timeout: 60000 });
         const res = parseToggleResult(r.stdout, r.code, id, r.stderr);
         msg = res.ok ? { ok: true, text: toggleSuccessText(id, enable, scope) } : { ok: false, text: res.message };
       } catch (e) {
@@ -289,14 +301,14 @@ export default class Skills extends View {
     });
   }
 
-  // The report entry of a scanned skill row (null for non-global rows, remote machines, or when maintenance is unavailable).
+  // The report entry of a scanned skill row (null for non-global rows or when maintenance is unavailable).
   entryOf(r) {
-    if (!this.local || r.kind !== "skill" || !this.maint.report?.ok) return null;
+    if (r.kind !== "skill" || !this.maint.report?.ok) return null;
     if (!this.em.has(r)) this.em.set(r, matchSkill(r, this.maint.report, home()));
     return this.em.get(r);
   }
 
-  get maintOn() { return this.local && this.maint.exists === true; }
+  get maintOn() { return this.maint.exists === true; }
 
   refresh(cx, force = false, manual = false) {
     const loc = location();
@@ -446,7 +458,7 @@ export default class Skills extends View {
             )
             .children(paths.map((p) => div().text_size(11).text_color(t.muted).child(p)))
             .children((r.links ?? []).map((l) => div().text_size(11).text_color(t.dim).child(`→ ${l}`)))
-            .when(r.kind === "mcp" && this.local && r.tools.has("claude"), (e) =>
+            .when(r.kind === "mcp" && r.tools.has("claude"), (e) =>
               e.child(div().text_size(11).text_color(t.dim).child(MCP_HINT))
                 .child(h_flex().gap(6).child(btn("mcp-copy", this.copied === `${id}-mcp` ? "Copied" : `Copy ${MCP_COPY}`, (_e, cx) => { cx.stop_propagation(); this.copy(MCP_COPY, `${id}-mcp`, cx); }))))
             .child(
@@ -604,7 +616,7 @@ export default class Skills extends View {
       div().id(`${id}-${bid}`).h(22).px(8).flex().items_center().rounded(5).cursor_pointer().text_size(11.5).bg(t.raised).text_color(t.muted)
         .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(onClick).child(label);
     const off = p.enabled === false;
-    const canToggle = this.local && Boolean(p.state?.id) && Boolean(p.choices?.length);
+    const canToggle = Boolean(p.state?.id) && Boolean(p.choices?.length);
     const show = (tab, cx) => { cx.stop_propagation(); this.filter = p.name.toLowerCase(); this.input.set_value(p.name); this.scope = "plugin"; this.tab = tab; cx.notify(); };
     return v_flex().id(id).w_full().px(8).py(6).rounded(6).gap(3).cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { open ? this.expanded.delete(id) : this.expanded.add(id); cx.notify(); })
@@ -654,17 +666,15 @@ export default class Skills extends View {
   render(cx) {
     const t = theme();
     if (key() !== this.context?.key) this.refresh(cx);
-    this.local = !location().on;
     // The Inbox asks for Skills > Maintenance through shared("loadout.tab") = { tab, section, seq }; a new seq is a new request.
     const req = shared("loadout.tab");
     if (req && typeof req === "object" && req.seq !== this.tabSeq) {
       this.tabSeq = req.seq;
       if (req.tab === "skills") {
         this.tab = "skills";
-        if (req.section === "maintenance" && this.local) { this.maintOpen = true; this.scrollMaint = true; this.refreshMaint(cx); }
+        if (req.section === "maintenance") { this.maintOpen = true; this.scrollMaint = true; this.refreshMaint(cx); }
       }
     }
-    if (!this.local) this.stateFilter = "";
     const mview = this.maintOn ? maintenanceView({ report: this.maint.report, doctor: this.maint.doctor, log: this.maint.log }) : null;
     const skills = this.visible(this.inv.skills);
     const mcps = this.visible(this.inv.mcps);
