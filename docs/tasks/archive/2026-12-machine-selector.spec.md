@@ -228,3 +228,7 @@ ba4d6e736f3f1e8c78b78969c4cb728d9b4b19db
 ?? docs/tasks/plan-machine-selector.md
 ?? docs/tasks/plan-machine-selector.spec.md
 ```
+
+## Archived
+
+Archived by hand on 2026-12-06 with "Live steps 1-9" still open (the person merged after partial live use: the dropdown showed with 192.168.0.47 added). Done so plan-machine-follow, which reverses its V13/V18 pins, can start.
