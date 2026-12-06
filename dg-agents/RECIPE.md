@@ -8,7 +8,7 @@ A sidebar list of every running agent, grouped by space or sorted by urgency (Ne
 
 A full-height column (`size_full`) with background `t.chrome`, a 1px top border `t.border`, base text 13px. It has no mod `place` of its own (`"place": "none"`), so a layout block places it.
 
-- **Header (41px, wide mode only):** "Agents" at 11.5px, medium, `t.dim`, 16px side padding. On the right a 14px sort icon (clock for Priority, layers for Grouped by space) in `t.dim`, tooltip "Sort agents: <label>".
+- **Header (41px, wide mode only):** "Agents" at 11.5px, medium, `t.dim`, 16px side padding.
 - **List:** scrolling area with 8px side padding, always-visible scrollbar.
   - **Group headers (30px):** label at 11px medium plus a count. In Priority the label is colored by status (blocked, done, working); otherwise `t.dim`. A "Pinned" group comes first if anything is pinned. Folded, the header adds a right chevron, and in Grouped mode the most urgent status mark.
   - **Agent row (30px, rounded 8):** 16px agent icon, then a name (max 200px, truncated; 120px when a detail follows), then optional dim `· detail`, then a machine name (10px, dim) for agents on other machines (address like `vps/t7`), a fold chevron with child count if it has sub-agents, and at right either the time since its last state change (11px, dim; `<1m`, `5m`, `2h`, `3d`) or, on hover, a pin button. The focused row is filled `t.selected`; an idle unfocused row's name is `t.muted`.
@@ -37,18 +37,18 @@ Clicks:
 - Row click: `pane.focus` on the agent's pane. Sub-agent with a pane: `pane.focus`; without: `terminal.peek`.
 - Click the agent icon of a row with sub-agents: fold or unfold its tree. The chevron does the same. Group header click: fold or unfold the group. Folds are in memory only.
 - Hover a row: pin button appears (`terminal.pin`, toggles). Pinned state is kept by Herdr as the terminal label `herdr.pinned`.
-- Sort icon opens a popup; choosing an option writes `agents.sort` and closes it.
+- Grouped by space only; spaces ordered by their most urgent agent (blocked, done, working, idle), then latest change. No sort menu, no machine badge on rows.
 - Rail: row click focuses; "»" widens the sidebar back to its previous width (default 268px).
 
 ## Built from
 
-Files: `main.js` (one `View` class, default export), `mod.json` = `{ "place": "none", "title": "Agents" }`. Also ships `jsconfig.json` and `gpui-kit.d.ts` for editor typing only (not needed at run time). No `props` roles: the same class renders the list normally and the sort popup when `props().sortMenu` is set.
+Files: `main.js` (one `View` class, default export), `mod.json` = `{ "place": "none", "title": "Agents" }`. Also ships `jsconfig.json` and `gpui-kit.d.ts` for editor typing only (not needed at run time). No `props` roles.
 
 Imports: `gpui-kit` (`View, div, image, svg`), `gpui-base` (`v_flex, h_flex`), `herdr` (`agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout`).
 
-Herdr commands via `run`: `pane.focus`, `terminal.peek`, `terminal.pin`, `layout.resize`. Overlay: `openOverlay({ mod: "agents", kind: "popup", width: 200, height: 140, props: { sortMenu: true } })`.
+Herdr commands via `run`: `pane.focus`, `terminal.peek`, `terminal.pin`, `layout.resize`.
 
-`shared()` keys: reads and writes `agents.sort` (`priority` or `grouped`, default priority), `sidebar.width`, `sidebar.collapsed` (written for older mods; the rail is detected from the sidebar's width). Reads `space-folders.machine` (from dg-spaces): a string keeps only that machine's agents (`""` = this computer); `null` or unset shows all. Local storage: `changed` (each agent's last state and timestamp, pruned after 30 days) and `pins` (legacy pending pins, migrated to `terminal.pin`). Native sub-agents come from the chosen machine's `~/.claude/herdr-subagents/index.json`, read through `machine-io.js` (`readOn`, at most every 10 s on a remote) and keyed `<machine>/<terminal>`; the viewer is this computer's, so on a remote a click focuses the parent terminal.
+`shared()` keys: `sidebar.width`, `sidebar.collapsed` (written for older mods; the rail is detected from the sidebar's width). Reads `space-folders.machine` (from dg-spaces): a string keeps only that machine's agents (`""` = this computer); `null` or unset shows all. Local storage: `changed` (each agent's last state and timestamp, pruned after 30 days) and `pins` (legacy pending pins, migrated to `terminal.pin`). Native sub-agents come from the chosen machine's `~/.claude/herdr-subagents/index.json`, read through `machine-io.js` (`readOn`, at most every 10 s on a remote) and keyed `<machine>/<terminal>`; the viewer is this computer's, so on a remote a click focuses the parent terminal.
 
 Shipped assets used: `mods/workspace-chrome/{clock,layers,check,spinner,chevron-down,chevron-right,pin,pin-off}.svg` (sizes 10 to 14px). Agent icons come from `program.icon` of each agent (an SVG tinted to the text color if `program.tint`, otherwise an image). No art of its own.
 
@@ -65,7 +65,6 @@ Derived from Herdr's agents mod (Apache-2.0), see ../NOTICE.
 
 ## Watch out
 
-- The sort popup opens the mod named `agents` (the upstream one), not `dg-agents`. Herdr's shipped `agents` mod must stay installed and must still support `props.sortMenu`, or the sort icon opens nothing useful.
 - Needs the shipped `workspace-chrome` mod's SVGs (`mods/workspace-chrome/*.svg`); a missing file leaves blank icons.
 - `sidebar.width` and `sidebar.collapsed` are shared with `dg-workspace-chrome`, which also toggles the rail with the same keys. The two stay consistent only because both use the same logic (rail means sidebar under 160px; 76px on macOS for the traffic lights, 44px elsewhere).
 - Idle agents with an icon show no status mark at all; only the icon and the dimmed name tell them apart. This is intentional.
@@ -78,7 +77,7 @@ Derived from Herdr's agents mod (Apache-2.0), see ../NOTICE.
 - `herdr-app check mods/dg-agents` passes.
 - The sidebar shows an "Agents" header and agent rows; with no agents it shows the empty-state text.
 - A working agent shows a spinning badge on its icon; a done agent a green dot; a blocked agent a "Needs you" pill; an idle agent only a dimmed name.
-- The sort icon opens a popup with "Priority" and "Grouped by space"; choosing one regroups the list and persists in `agents.sort`.
+- Spaces are ordered by urgency: a space with an agent that needs you or is done moves to the top.
 - Clicking a row focuses that agent's pane; hovering shows a pin button that moves the row into "Pinned".
 - An agent with live sub-agents shows a tree with `├` and `└` lines, and clicking its icon or chevron folds it.
 - Dragging the sidebar under 160px switches to the numbered rail; "»" restores the previous width.
