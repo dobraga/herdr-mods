@@ -33,6 +33,7 @@ Clicks and keys:
 - A toast (`notify`) fires once per agent request (not per question of a set; 5s gap starts a new request), for the active profile only, never for the first scan after start; `STOPPED` is level `warning`. Setting `notify`: `asks` (default), `all`, `off`.
 - Auto-seen: while the panel is visible for N seconds (3/5/10/20, default 5), informational rows (section NEW FOR YOU, not agents) are marked seen; with the Agents filter open, `DONE` agents too. Asks, failures and review requests are never auto-seen.
 - Space profiles: with a profile active, only its rows and profile-less rows show.
+- Machine: rows follow the chosen machine (`space-folders.machine`): agents and asks by address prefix, task runs only on this computer.
 
 Timers: agents scanned every 400ms (a terminal is read only when its `status:seq` changed); settings reloaded every 15s; task runs every 30s; re-render every 60s for ages; auto-seen check every 1s.
 
@@ -57,7 +58,7 @@ Programs run:
 - `mkdir -p`, `rm -f` via `exec`.
 
 `shared()` keys:
-- Read: `dg-spaces` (key `""`: `of`, `list`, `spaceProfiles`, to map a space to a profile), `space-folders.profile` (active profile), `forge.notifs` (array of `{id, title, body, level, at, read, prKey, profile}`).
+- Read: `dg-spaces` (key `""` or the machine name: `of`, `list`, `spaceProfiles`, to map a space to a profile; read from each space's own machine entry), `space-folders.profile` (active profile), `space-folders.machine` (chosen machine, null = no filter), `forge.notifs` (array of `{id, title, body, level, at, read, prKey, profile}`).
 - Written: `inbox.count` = `{ needsYou, asks }` (set on every render), `forge.notifs` (marks items `read: true`), `forge.focusPrKey` = `{ key, seq }`.
 
 Files outside the mod folder, under `~/.config/herdr-app/data/inbox/` (appHome): `settings.json` (read; written by the settings mod), `state.json` (read once, then written, debounced 300ms; `{version:1, seen, dismissed, answered, classified}`, pruned to `retentionDays` default 14, answered capped at 100), `decisions/<space-slug>.md` (appended decision log, one line per answer), `tmp-<hash>.txt` (classifier prompt, deleted after).
@@ -82,7 +83,7 @@ Skills source (items.js `skillItems`, loaded by `loadSkills` every 30 s and once
   - `dg-status-bar` produces `forge.notifs` and `forge.focusPrKey`.
   - `dg-prs` consumes `forge.focusPrKey` and must be the `prs` child of the panel stack.
   - `dg-tasks` provides the Tasks panel (the `dg-tasks` child) and `herdr-tasks` data; `tasks/main.js` uses its own unrelated `dg-inbox` feed name.
-  - `dg-spaces` produces `dg-spaces` and `space-folders.profile`.
+  - `dg-spaces` produces `dg-spaces`, `space-folders.profile` and `space-folders.machine`.
   - `dg-tabs` hosts it: it adds the Inbox button (`mods/dg-inbox/inbox.svg`) to the panel, reads `inbox.count` for the badge, and the layout must have nodes `panel` and a stack `panel-body` with child id `dg-inbox`.
   - `dg-settings` has the `Inbox` section that writes `data/inbox/settings.json` (without it, edit that JSON by hand).
 - Non-Herdr programs required: `hc` and `herdr-tasks` (the latter only for the Tasks source and the classifier).

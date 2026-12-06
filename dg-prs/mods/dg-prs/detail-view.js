@@ -1,7 +1,8 @@
 // Inline PR detail view with CI checks, reviewers, unresolved comments/tasks, and workflow actions.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, TextView } from "gpui-base";
-import { appHome, exec, notify, openOverlay, panes, run, spaces } from "herdr";
+import { appHome, exec, notify, openOverlay, panes, run, shared, spaces } from "herdr";
+import { spaceForPr } from "./space-match.js";
 
 const EMOJI = { mag: "🔍", clipboard: "📋", white_check_mark: "✅", x: "❌", warning: "⚠️", bulb: "💡", memo: "📝", rocket: "🚀", bug: "🐛", lock: "🔒", eyes: "👀", question: "❓", information_source: "ℹ️", tada: "🎉", wrench: "🔧", sparkles: "✨" };
 
@@ -48,11 +49,14 @@ export function buildPrPrompt(pr, detail) {
 }
 
 function findSpaceForPr(pr) {
-  if (!pr?.localPath) return null;
+  if (!pr) return null;
+  const sel = shared("space-folders.machine");
+  const id = spaceForPr(pr, shared("space-folders.branches") ?? {}, sel, spaces().find((s) => s.active)?.id);
+  if (id) return spaces().find((s) => s.id === id) ?? null;
+  if (sel || !pr.localPath) return null;
   const allPanes = panes();
   const norm = pr.localPath.replace(/\/+$/, "");
-  for (const s of spaces()) {
-    if (s.machine) continue;
+  for (const s of spaces().filter((x) => !x.machine)) {
     const tabIds = new Set((s.tabs ?? []).map((tb) => tb.id));
     const cwd = (allPanes.find((p) => tabIds.has(p.tab) && p.cwd)?.cwd || s.folder || "").replace(/\/+$/, "");
     const branch = s.branch || allPanes.find((p) => tabIds.has(p.tab) && p.branch)?.branch || "";
@@ -282,10 +286,13 @@ export function renderDetailView(panel, pr, detail, t, cx) {
                         pillBtn("pr-act-go-space", "Go to Space", true, () => run("space.select", { id: matchingSpace.id })),
                       ),
                     )
-                    .when(!matchingSpace && Boolean(pr.localPath), (el) =>
+                    .when(!matchingSpace && Boolean(pr.localPath) && !shared("space-folders.machine"), (el) =>
                       el.child(
                         pillBtn("pr-act-worktree", panel.wtBusy ? "Preparing…" : "Worktree", false, (_e, cx) => launchWorktree(cx), panel.wtBusy),
                       ),
+                    )
+                    .when(!matchingSpace && Boolean(shared("space-folders.machine")), (el) =>
+                      el.child(div().text_size(11).text_color(t.dim).child("Worktrees from a PR are made on this computer only.")),
                     )
                     .child(
                       pillBtn("pr-act-agent", panel.showAgentPicker ? "Agent ▴" : "Agent ▾", panel.showAgentPicker, (_e, cx) => {

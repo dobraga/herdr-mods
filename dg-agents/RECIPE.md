@@ -48,7 +48,7 @@ Imports: `gpui-kit` (`View, div, image, svg`), `gpui-base` (`v_flex, h_flex`), `
 
 Herdr commands via `run`: `pane.focus`, `terminal.peek`, `terminal.pin`, `layout.resize`. Overlay: `openOverlay({ mod: "agents", kind: "popup", width: 200, height: 140, props: { sortMenu: true } })`.
 
-`shared()` keys: reads and writes `agents.sort` (`priority` or `grouped`, default priority), `sidebar.width`, `sidebar.collapsed` (written for older mods; the rail is detected from the sidebar's width). Local storage: `changed` (each agent's last state and timestamp, pruned after 30 days) and `pins` (legacy pending pins, migrated to `terminal.pin`).
+`shared()` keys: reads and writes `agents.sort` (`priority` or `grouped`, default priority), `sidebar.width`, `sidebar.collapsed` (written for older mods; the rail is detected from the sidebar's width). Reads `space-folders.machine` (from dg-spaces): a string keeps only that machine's agents (`""` = this computer); `null` or unset shows all. Local storage: `changed` (each agent's last state and timestamp, pruned after 30 days) and `pins` (legacy pending pins, migrated to `terminal.pin`).
 
 Shipped assets used: `mods/workspace-chrome/{clock,layers,check,spinner,chevron-down,chevron-right,pin,pin-off}.svg` (sizes 10 to 14px). Agent icons come from `program.icon` of each agent (an SVG tinted to the text color if `program.tint`, otherwise an image). No art of its own.
 

@@ -53,11 +53,13 @@ export function pruneState(state, now, days) {
   return { ...state, seen: keep(state.seen), dismissed: keep(state.dismissed), classified: keep(state.classified), answered: state.answered.filter((a) => Number(a.at) >= cutoff).slice(-100) };
 }
 
-/** The space profile a space belongs to (space-folders' shared state, local machine), or null. */
+/** The space profile a space belongs to (space-folders' shared state, read from the space's own machine entry), or null. */
 export function profileOf(space, sf) {
-  const f = asObj(asObj(sf)[""]);
-  const id = space?.id;
-  if (id == null) return null;
+  const sid = String(space?.id ?? "");
+  if (space?.id == null) return null;
+  const cut = sid.indexOf("/");
+  const m = cut < 0 ? "" : sid.slice(0, cut), id = cut < 0 ? sid : sid.slice(cut + 1);
+  const f = asObj(asObj(sf)[m]);
   const folder = asObj(f.of)[id];
   if (folder !== undefined) return (Array.isArray(f.list) ? f.list.find((x) => x.id === folder)?.profile : null) ?? null;
   return asObj(f.spaceProfiles)[id] ?? null;
@@ -213,3 +215,12 @@ export function skillItems({ markers = [], log = [], now = Date.now(), retention
 
 /** Rows to toast: none on the first scan (`prev` null, so a restart does not toast old rows), none when notify is off, else the keys not seen before. */
 export const newSkillItems = (prev, items, notifyMode) => (prev === null || notifyMode === "off" ? [] : items.filter((i) => !prev.has(i.key)));
+
+const addrMachine = (address) => { const a = String(address ?? ""), i = a.indexOf("/"); return i < 0 ? "" : a.slice(0, i); };
+
+/** Keeps the sources of the chosen machine ("" = this computer); `sel` not a string means no filter. Task runs live on this computer only. */
+export function forMachine({ agents = [], asks = [], runs = [] }, sel) {
+  if (typeof sel !== "string") return { agents, asks, runs };
+  const mine = (a) => addrMachine(a.address) === sel;
+  return { agents: agents.filter(mine), asks: asks.filter(mine), runs: sel === "" ? runs : [] };
+}

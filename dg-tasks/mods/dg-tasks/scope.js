@@ -23,3 +23,10 @@ export function taskVisible(folder, spaces, sf, active) {
   if (!near.length) return true;
   return near.some((s) => profileOf(s, sf) === active);
 }
+
+/** Display name of profile `id` as the selected machine `sel` (null = this computer) lists it, else this computer's list, else the capitalised id. */
+export function profileNameFor(sf, sel, id) {
+  const lists = [obj(obj(sf)[sel ?? ""]).profiles, obj(obj(sf)[""]).profiles];
+  for (const l of lists) { const n = Array.isArray(l) ? l.find((p) => p.id === id)?.name : null; if (n) return n; }
+  return id.charAt(0).toUpperCase() + id.slice(1);
+}

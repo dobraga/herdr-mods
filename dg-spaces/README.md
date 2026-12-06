@@ -47,11 +47,12 @@ Optional keys to step through spaces (not shipped, add them to `keys.json`):
 - **Folders:** click to fold, "+" to start a space in the folder's start path, right-click for color, profile, "New space here", "Edit folder..." and "Delete folder".
 - **Edit folder:** name, profile, "Start new spaces in" and "Collect spaces from" rules (`~`, `*`, or a folder name at any depth).
 - **Drag and drop:** a space onto a folder joins it, onto another space moves it, onto the empty list takes it out. Drag a folder to reorder it.
+- **Machines:** with two or more machines (this computer counts, so one added with `hc machine add` is enough) a dropdown above the profile chips picks the machine. The list then shows that machine's spaces, folders and profiles only, and the other panels follow it. The choice is shared as `space-folders.machine`. With no machine added there is no dropdown.
 - **Profiles:** click a chip to filter the list, right-click to rename or delete, "+" adds one. The chip follows focus unless the shared `space-folders.follow` is `false`.
 - **Rows:** a space shows its git tail (repo, branch, PR chip, ahead/behind); tabs and worktrees are listed under it. Click a tab to select its space, tab and pane.
 - **Status:** "!" blocked, a checkmark finished, a spinner working.
 - **Style:** `tree` (default) or `compact`, set from the dg-settings mod or in `~/.config/herdr-app/data/space-folders/settings.json`.
-- **Where data lives:** folders and profiles in `~/.config/herdr-space-folders.json` (on every connected machine).
+- **Where data lives:** folders and profiles in `~/.config/herdr-space-folders.json`, one per machine: each machine has its own profiles (without a list of its own it shows this computer's).
 
 ## Requirements
 

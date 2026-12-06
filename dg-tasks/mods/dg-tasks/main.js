@@ -10,7 +10,7 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import * as fs from "fs/promises";
 import { exec, home, theme, spaces, panes, focused, run, notify, shared, setShared, watchFolder, knownAgents, appHome, readTextFile, writeTextFile } from "herdr";
-import { taskVisible } from "./scope.js";
+import { taskVisible, profileNameFor } from "./scope.js";
 import { highlight } from "./highlight.js";
 import { assignIds, availableVars, insertionFor, validateSet } from "./sets.js";
 import { DETECT_SCRIPT, parseRecords, detect } from "./detect.js";
@@ -98,7 +98,7 @@ function location() {
   const fallback = allPanes.find((p) => spaceTabIds.has(p.tab) && p.cwd)?.cwd;
   // Same rule as the Skills and Files panels. (`space.folder` is not used first: it can be a group folder
   // shared by several spaces.)
-  return { cwd: pane?.cwd || f?.cwd || fallback || space?.folder, space: space?.id };
+  return { cwd: pane?.cwd || f?.cwd || fallback || space?.folder, space: space?.id, on: space?.machine ?? null };
 }
 
 // Same behaviour as the Files tab: reuse a tab already showing the file, else the preview slot, else a new tab.
@@ -177,10 +177,11 @@ export default class Tasks extends View {
   // Called on every render when the space or folder changed: drop what belongs to the old one right away.
   syncContext() {
     const loc = location();
-    if (loc.space === this.spaceId && loc.cwd === this.folder) return false;
+    if (loc.space === this.spaceId && loc.cwd === this.folder && loc.on === this.on) return false;
     this.spaceId = loc.space;
     this.folder = loc.cwd;
-    const cached = this.cache.get(loc.cwd);
+    this.on = loc.on;
+    const cached = this.cache.get(JSON.stringify([loc.on, loc.cwd]));
     this.gitRoot = cached?.gitRoot ?? null;
     this.scripts = cached?.scripts ?? [];
     return true;
@@ -211,13 +212,13 @@ export default class Tasks extends View {
 
   async load(cx) {
     this.syncContext();
-    const folder = this.folder, space = this.spaceId;
-    const current = () => this.folder === folder && this.spaceId === space;
+    const folder = this.folder, space = this.spaceId, on = this.on;
+    const current = () => this.folder === folder && this.spaceId === space && this.on === on;
     try {
       const [storeText, gitRoot, scripts, settingsText] = await Promise.all([
         readTextFile(this.cmdFile).catch(() => ""),
-        folder ? exec("git", ["rev-parse", "--show-toplevel"], { cwd: folder }).then((r) => (r.code === 0 ? r.stdout.trim() || null : null)).catch(() => null) : null,
-        folder ? exec("sh", ["-c", DETECT_SCRIPT, "detect", folder]).then((r) => detect(parseRecords(r.stdout))).catch(() => []) : [],
+        folder ? exec("git", ["rev-parse", "--show-toplevel"], { cwd: folder, on }).then((r) => (r.code === 0 ? r.stdout.trim() || null : null)).catch(() => null) : null,
+        folder ? exec("sh", ["-c", DETECT_SCRIPT, "detect", folder], { on }).then((r) => detect(parseRecords(r.stdout))).catch(() => []) : [],
         readTextFile(`${appHome()}/data/tasks/settings.json`).catch(() => ""),
       ]);
       try { this.settings = JSON.parse(settingsText || "{}"); } catch { this.settings = {}; }
@@ -226,7 +227,7 @@ export default class Tasks extends View {
       this.store = store;
       this.gitRoot = gitRoot;
       this.scripts = scripts;
-      if (folder) this.cache.set(folder, { gitRoot, scripts });
+      if (folder) this.cache.set(JSON.stringify([on, folder]), { gitRoot, scripts });
       cx.notify(); // scripts and local tasks are ready; the scheduler below can take longer
       if (this.bin) {
         try {
@@ -285,11 +286,12 @@ export default class Tasks extends View {
 
   // Everything shown for the active folder: saved tasks (with the daemon's next/last run) + detected scripts.
   model() {
-    const own = tasksFor(this.store, this.folder).map((t) => ({ ...t, folder: this.folder }));
+    // Saved tasks run on this computer: none are listed for a remote space.
+    const own = this.on ? [] : tasksFor(this.store, this.folder).map((t) => ({ ...t, folder: this.folder }));
     // Tasks saved for a space profile (key "@work") show in every folder of that profile.
     const prof = activeProfile();
-    if (prof) for (const t of tasksFor(this.store, `@${prof}`)) own.push({ ...t, folder: `@${prof}` });
-    for (const t of tasksFor(this.store, "@*")) own.push({ ...t, folder: "@*" }); // global: every folder, every space
+    if (prof && !this.on) for (const t of tasksFor(this.store, `@${prof}`)) own.push({ ...t, folder: `@${prof}` });
+    if (!this.on) for (const t of tasksFor(this.store, "@*")) own.push({ ...t, folder: "@*" }); // global: every folder, every space
     const rows = own.map((t) => ({ ...t, source: "task", info: this.info(t.id) }));
     const scripts = this.scripts.map((s) => ({ ...s, id: `script:${s.source}:${s.name}`, kind: "script" }));
     return { rows, scripts, names: new Set(rows.map((r) => r.name)) };
@@ -678,7 +680,7 @@ export default class Tasks extends View {
       .when(back, (el) => el.child(this.button("back", "‹", t, (cx) => { this.view = { kind: "list" }; this.form = null; cx.notify(); }, { px: 7 })))
       .child(div().font_semibold().child("Tasks"))
       .child(div().flex_1())
-      .when(!back, (el) => el.child(this.button("new", "+", t, (cx) => this.edit(null, cx), { px: 8 })));
+      .when(!back && !this.on, (el) => el.child(this.button("new", "+", t, (cx) => this.edit(null, cx), { px: 8 })));
   }
 
   banner(t, cx) {
@@ -745,7 +747,7 @@ export default class Tasks extends View {
         .child(link("pg-next", "›", (cx) => { this.page = Math.min(pages - 1, this.page + 1); cx.notify(); })));
     }
     const pinned = shown.filter((r) => r.pinned);
-    const pinnedScripts = this.folder ? shownScripts.filter((s) => isPinnedScript(this.store, this.folder, s)) : [];
+    const pinnedScripts = this.folder && !this.on ? shownScripts.filter((s) => isPinnedScript(this.store, this.folder, s)) : [];
     if (pinned.length || pinnedScripts.length) {
       col.child(section("PINNED", pinned.length + pinnedScripts.length));
       for (const r of pinned) col.child(this.taskRow(r, t));
@@ -753,7 +755,8 @@ export default class Tasks extends View {
     }
     const others = shown.filter((r) => !r.pinned);
     col.child(section("TASKS", others.length));
-    if (!others.length) col.child(div().px(14).py(4).text_size(12).text_color(t.dim).child("No tasks for this folder yet. + defines one."));
+    if (this.on) col.child(div().px(14).py(4).text_size(11).text_color(t.dim).child("Saved and scheduled tasks run on this computer only."));
+    else if (!others.length) col.child(div().px(14).py(4).text_size(12).text_color(t.dim).child("No tasks for this folder yet. + defines one."));
     for (const r of others) col.child(this.taskRow(r, t));
     if (this.chip !== "command" && this.chip !== "prompt" && this.chip !== "scheduled") {
       const restScripts = shownScripts.filter((s) => !pinnedScripts.includes(s));
@@ -769,14 +772,14 @@ export default class Tasks extends View {
 
   scriptRow(s, t) {
     return v_flex().id(`script-${s.source}-${s.name}`).mx(8).px(8).py(6).gap(2).rounded(7).cursor_pointer().hover((s2) => s2.bg(t.hover))
-      .on_click((_e, cx) => this.edit(null, cx, { kind: "command", name: s.name, command: s.command, step: 1 }))
+      .on_click((_e, cx) => { if (!this.on) this.edit(null, cx, { kind: "command", name: s.name, command: s.command, step: 1 }); })
       .child(h_flex().gap(7).items_center()
         .child(div().w(12).flex_none().text_color(t.muted).child(KIND_GLYPH.script))
         .child(div().flex_1().min_w(0).truncate().font_semibold().child(s.name))
         .child(div().px(6).h(16).flex().items_center().rounded(4).bg(t.raised).text_size(10.5).text_color(t.muted).child(s.source))
-        .child(this.button(`spin-${s.source}-${s.name}`, isPinnedScript(this.store, this.folder, s) ? "★" : "☆", t, (cx) => this.persist(cx, (st) => togglePinScript(st, this.folder, s)), { px: 6, h: 22 }))
+        .when(!this.on, (el) => el.child(this.button(`spin-${s.source}-${s.name}`, isPinnedScript(this.store, this.folder, s) ? "★" : "☆", t, (cx) => this.persist(cx, (st) => togglePinScript(st, this.folder, s)), { px: 6, h: 22 })))
         .child(this.button(`srun-${s.source}-${s.name}`, "▶", t, (cx) => this.runInTab(s.name, s.command, s.dir, cx), { px: 6, h: 22 }))
-        .child(this.button(`ssched-${s.source}-${s.name}`, this.clock(t, false), t, (cx) => this.edit(null, cx, { kind: "command", name: s.name, command: s.command, step: 2 }), { px: 6, h: 22 })))
+        .when(!this.on, (el) => el.child(this.button(`ssched-${s.source}-${s.name}`, this.clock(t, false), t, (cx) => this.edit(null, cx, { kind: "command", name: s.name, command: s.command, step: 2 }), { px: 6, h: 22 }))))
       .child(div().pl(19).text_size(11).text_color(t.dim).truncate().child(s.preview || s.command));
   }
 
@@ -1008,7 +1011,7 @@ export default class Tasks extends View {
 
 // The selected space profile (space-folders' shared state): null when none.
 const activeProfile = () => shared("space-folders.profile") || null;
-const profileName = (id) => (shared("space-folders")?.[""]?.profiles ?? []).find((p) => p.id === id)?.name ?? id.charAt(0).toUpperCase() + id.slice(1);
+const profileName = (id) => profileNameFor(shared("space-folders"), shared("space-folders.machine"), id);
 
 // The row the panel builds adds display fields; the store keeps only the task.
 function stripRow(r) {

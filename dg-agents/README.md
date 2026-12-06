@@ -48,6 +48,7 @@ The mod has `"place": "none"`, so a layout block must place it. Add a block like
 - Click a row to focus that agent's pane. Hover a row to pin it; pinned agents move to a "Pinned" group.
 - Agents with sub-agents show a tree. Sub-agents started with `hc run --bg` appear automatically; native Claude Code sub-agents (the `Agent` tool) need the hook below. Click the icon or chevron to fold it; click a group header to fold the group (folds are not saved).
 - The sort icon in the header opens a popup: Priority or Grouped by space. The choice is stored in Herdr's shared state as `agents.sort`.
+- When dg-spaces' machine dropdown is shown, the list keeps only the chosen machine's agents (this computer's agents for "this computer"); with no choice, all agents show.
 - Drag the sidebar under 160px to get a numbered rail; the "»" button restores the previous width.
 - The order shown also drives Herdr's agent-jump keys.
 

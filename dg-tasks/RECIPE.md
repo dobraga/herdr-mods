@@ -27,7 +27,7 @@ Colors come only from the theme: running = `working`, failed = `ansi1`, schedule
 
 ## How it behaves
 
-- **Context:** follows the active space. The folder is the focused pane's cwd, else the focus cwd, else the cwd of any pane in the space, else the space folder. Checked every second; on change it clears the old folder's data and reloads. Full refresh also every 30 s and whenever `~/.local/state/herdr/tasks` changes.
+- **Context:** follows the active space and its machine (`space?.machine ?? null`, passed as `on` to the git and script-detection `exec`, and part of the cache key). The folder is the focused pane's cwd, else the focus cwd, else the cwd of any pane in the space, else the space folder. Checked every second; on change it clears the old folder's data and reloads. Full refresh also every 30 s and whenever `~/.local/state/herdr/tasks` changes.
 - **Statuses:** running (yellow row title, `◌` instead of `▶`, button "Running..."), done (green), failed (red), missed (red/warning toast), cancelled (dim), paused task (dim icon, "(paused)"), scheduled (green clock). Failed/missed runs and late catch-up runs raise toasts depending on the setting `notify` (`failures` default, `late`, `all`, `off`), only for runs that finished after the panel started, and only for tasks whose folder belongs to the selected space profile.
 - **Run:** a saved task (command, prompt or set) is sent to `herdr-tasks run <id>`: it shows Running… and lands in History like a scheduled run; a "Started" toast shows. A command also has a ▾ "Run in new tab" that opens a tab named after it (32 chars max) in its folder, running `sh -c <command>`, right after the current tab (not in History). A detected script's ▶ always opens the tab. Prompt and set output is a Markdown file per run, opened by clicking a run (reusing a dg-file-view tab if it already shows it, else the preview slot, else a new tab).
 - **Click a run in Inbox/History:** marks it seen (`herdr-tasks seen <run>`) and opens its output file, or the task detail when it has none.
@@ -35,6 +35,7 @@ Colors come only from the theme: running = `working`, failed = `ansi1`, schedule
 - **Pin/star:** tasks keep `pinned` in the store; detected scripts are pinned by `source:name` in `pins[folder]`. Pinned items go in their own section.
 - **Scheduling:** saving writes the store; the daemon picks it up on its next 30 s tick. Pause/Resume toggles `paused` in the store. Cron is validated by `herdr-tasks next <cron> --count 3`; Save is refused on a problem.
 - **Sets:** steps are references to saved tasks (live: editing the task changes the set, deleting it makes the set fail) or a detected script copied in as a read-only command step. A set cannot include itself (cycle check). Results flow to later prompt steps via `{{steps.<id>.<field>}}` and to command steps only as `$HERDR_<ID>_<FIELD>` environment variables (never text-substituted).
+- **Remote space:** the TASKS section shows "Saved and scheduled tasks run on this computer only."; the `+`, pin and schedule controls and the PINNED block are hidden. Detected scripts still list and "Run in tab" opens in the remote space.
 - **Profiles:** a task saved with "All <profile> spaces" is stored under the key `@<profile>` and shows in every folder of that profile.
 - Delete asks for a second click. Nothing runs when the panel opens.
 
@@ -55,7 +56,7 @@ Programs run (`exec`): `herdr-tasks` (`version`, `ls`, `history --limit 300`, `r
 
 Files: reads/writes `<appHome>/data/tasks/tasks.json` (the store, written with `writeTextFile` with the previous text as guard); reads `<appHome>/data/tasks/settings.json` (`notify`); watches `~/.local/state/herdr/tasks`; reads project files of the current folder (listed above).
 
-`shared()` keys: reads `space-folders` (`""` -> `list`, `of`, `spaceProfiles`, `profiles`) and `space-folders.profile`; reads and writes `file-view.slots` (entries `{spaceId, tabId, kind:"file", path, root, on, name, preview, updatedAt}`) and opens a `dg-file-view` mod tab with props `{slotId, ...entry, beforeTabs}`.
+`shared()` keys: reads `space-folders` (`""` -> `list`, `of`, `spaceProfiles`, `profiles`), `space-folders.profile` and `space-folders.machine` (profile names come from that machine's list, else this computer's); reads and writes `file-view.slots` (entries `{spaceId, tabId, kind:"file", path, root, on, name, preview, updatedAt}`) and opens a `dg-file-view` mod tab with props `{slotId, ...entry, beforeTabs}`.
 
 Art: `mods/dg-tasks/clock.svg` via `svg()`; agent logos via `image("icons/claude.svg" | "icons/antigravity.svg")` from the app's shared icons folder (not inside this mod). Glyphs: `▸` script, `$` command, `✦` prompt, a chain glyph for set. No network code.
 
@@ -63,6 +64,7 @@ Sibling mods: `dg-file-view` (must exist and use the `file-view.slots` contract)
 
 ## Watch out
 
+- **Saved and scheduled tasks are this computer's only.** `herdr-tasks` is a local service; on a remote space only detection (git, scripts) runs there.
 - **Runs programs.** It executes `herdr-tasks`, `git`, `sh`, `mkdir` and each agent's CLI (`--help`, `models`) on its own. Clicking Run executes whatever command is stored, and scheduled prompts run an AI agent unattended; permission "Full access" disables all safety prompts.
 - **Reads and writes outside its folder:** `<appHome>/data/tasks/`, `~/.local/state/herdr/tasks`, `~/.local/bin/herdr-tasks` (fallback path), and project files in whichever folder is active. It makes no network calls itself, but the agents and commands it launches may.
 - **Needs `herdr-tasks`** (not part of Herdr; it lives in this repo at `tools/tasks`, and `./install.sh` links it and installs its login service; needs bun). Without it the panel shows "herdr-tasks is not installed: scheduling and background runs are off. "Run in new tab" and the ▶ on detected scripts still work." Command/script tabs and the script list still work. `herdr-tasks` also owns the crontab/history and the prompt-agent run logic; `claude` or `agy` must be on PATH for prompt tasks.

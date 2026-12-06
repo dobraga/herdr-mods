@@ -38,6 +38,7 @@ The mod ships with `"place": "none"`, so it is not placed anywhere by default. A
 ## Usage
 
 - **Scripts:** detected from `package.json`, `Makefile`, `justfile` and `pyproject.toml`, each with a source badge. Nothing runs when the panel opens.
+- **Remote machine:** with a remote space active, scripts are detected on that machine; saved and scheduled tasks stay on this computer only (the panel says so and hides the controls).
 - **Filters:** All, Scripts, Commands, Prompts, Sets, Scheduled.
 - **`+`:** new task. Kinds are Command, Prompt (agent, model, effort, permission) and Set (ordered steps that pass results along).
 - **`▶`:** on a saved task runs it through `herdr-tasks` in the background (Running… and History, like a scheduled run); on a detected script it opens a new tab (`sh -c`).

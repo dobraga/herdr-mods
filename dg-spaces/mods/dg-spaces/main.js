@@ -1,17 +1,18 @@
-// Workspace spaces: stable colored avatars, worktrees under their checkout,
-// grouped by machine when more than one is known. After a space's name, the repo
+// Workspace spaces: stable colored avatars, worktrees under their checkout.
+// With more than one machine a dropdown above the profile chips picks the
+// machine, and the list shows that machine's spaces only. After a space's name, the repo
 // its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
 // switch, right-click for its menu, drag to reorder.
 //
 // Folders (Herdr's own spaces mod, cloned): spaces join a folder by its "+" or
 // its rules, never by drag. A folder folds; right-click colors, edits or deletes it.
 // A folder can start its new spaces in a folder, and collect the spaces
-// working in folders matching its rules. A folder on this computer collects
-// another machine too, with its header and spaces, when a rule matches the
-// machine's name or the folder one of its spaces works in.
+// working in folders matching its rules. Each machine has its own folders and
+// profiles.
 
 import { groupTabs, tabKey, worktreesFirst } from "./groups.js";
 import { iconFor, iconPath } from "./icon-for.js"; // copy of files-tabs' (as tabs-folders keeps one)
+import { machineChoices, showMachinePicker, pickMachine, profilesFor } from "./machines.js";
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { spaces, focused, agents, machines, panes, run, openOverlay, closeOverlay, props, exec, hc, theme, shared, setShared, watchFolder, window, layout, pickFolder, home, appHome, checking, nextCommand, readTextFile } from "herdr";
@@ -69,17 +70,19 @@ const folders = (machine) => {
     at: f.at ?? 0,
   };
 };
-const getProfiles = () => folders(null).profiles ?? DEFAULT_PROFILES;
+// The machine the dropdown picked, in the form folders() takes: null is this computer.
+// dg-spaces writes it in render(): null while the dropdown is hidden (no filter).
+const selMachine = () => shared("space-folders.machine") || null;
+const getProfiles = (m = selMachine()) => profilesFor(all(), m, DEFAULT_PROFILES);
 const activeProfile = () => {
   const p = shared("space-folders.profile");
   return p && getProfiles().some((x) => x.id === p) ? p : null;
 };
 const localId = (s) => (s.machine ? s.id.slice(s.machine.length + 1) : s.id);
 const URGENT = ["blocked", "done", "working"];
-// Left padding of a row: 8 at the top, a step of 18 under a folder; a machine
-// in a folder has its header at 26 and what's under it a step further, at 44.
+// Left padding of a row: 8 at the top, a step of 18 under a folder.
 const STEP = 18;
-const indent = (folder, nested) => 8 + (nested ? 2 * STEP : 0) + (folder ? STEP : 0);
+const indent = (folder) => 8 + (folder ? STEP : 0);
 
 async function readFolders(machine) {
   const r = await exec("sh", ["-c", `cat ${FILE} 2>/dev/null`], { on: machine });
@@ -142,8 +145,6 @@ export function rule(pattern) {
   return new RegExp(`${/^[/~]/.test(p) ? "^" : "(?:^|/)"}${body}(?:/|$)`);
 }
 
-const collects = (f, path) => Boolean(path) && (f.match ?? "").split(",").some((p) => rule(p)?.test(path));
-
 // How deep into the path a folder's rules reach: 0 when none match. A rule
 // that takes ~/code/client wins over one that takes ~/code; a bare "*" reaches
 // least (it matches the first slash) but still counts.
@@ -165,13 +166,6 @@ function folderOf(s, { list, of }, ps) {
   const id = of[localId(s)];
   if (id !== undefined) return list.some((f) => f.id === id) ? id : null;
   return deepest(list, (f) => reach(f, place(s, ps)));
-}
-
-// The folder on this computer that takes in another machine: the first whose
-// rules match its name ("vm-*") or the folder one of its spaces works in. Not
-// the deepest: a machine's name is no path, so its depth says nothing.
-function machineFolder(m, rows, ps) {
-  return folders(null).list.find((f) => collects(f, m) || rows.some((r) => collects(f, place(r.w, ps))))?.id ?? null;
 }
 
 function saveFolders(machine, data) {
@@ -309,12 +303,19 @@ function tabLabel(tab, lead) {
 export default class Spaces extends View {
   init(_props, cx) {
     // As an overlay of the sidebar: a folder's menu, profile menu, or edit dialog.
-    const { folderMenu, edit, profileMenu, editProfile, freshProfile = false, machine = null, fresh = false, overlay } = props() ?? {};
+    const { folderMenu, edit, profileMenu, editProfile, freshProfile = false, machine = null, connected, machineNames, machineStates, fresh = false, overlay } = props() ?? {};
+    // Overlays get the connected machines as a flat string: they don't run refreshMachines.
+    if (connected !== undefined) this.overConnected = connected.split("\n").filter(Boolean);
+    if (machineNames !== undefined) {
+      const names = machineNames.split("\n"), states = (machineStates ?? "").split("\n");
+      this.machineMenu = { list: names.map((name, i) => ({ name, state: states[i] ?? "connected" })), current: machine ?? "", overlay };
+      return;
+    }
     if (folderMenu) { this.folderMenu = { id: folderMenu, machine, overlay }; return; }
-    if (profileMenu) { this.profileMenu = { id: profileMenu, overlay }; return; }
+    if (profileMenu) { this.profileMenu = { id: profileMenu, machine, overlay }; return; }
     if (editProfile !== undefined) {
-      const existing = editProfile ? getProfiles().find((p) => p.id === editProfile) : null;
-      this.editingProfile = { id: editProfile, fresh: freshProfile, overlay };
+      const existing = editProfile ? getProfiles(machine).find((p) => p.id === editProfile) : null;
+      this.editingProfile = { id: editProfile, fresh: freshProfile, machine, overlay };
       this.profileName = InputState.new({ value: existing?.name ?? "", placeholder: "e.g. Client X" });
       this.profileName.on("submit", () => this.saveProfile());
       this.profileName.set_selected_range({ start: 0, end: this.profileName.value().length });
@@ -378,10 +379,9 @@ export default class Spaces extends View {
     this.pressed = null;
     this.over = null;
     this.machines = [];
-    try {
-      const folded = JSON.parse(localStorage.getItem("machines.folded") ?? "[]");
-      this.folded = new Set(Array.isArray(folded) ? folded.filter((m) => typeof m === "string") : []);
-    } catch { this.folded = new Set(); }
+    // The machine the dropdown wants ("" is this computer); render() publishes it once it is a choice.
+    this.machineWanted = localStorage.getItem("space-folders.machine") ?? "";
+    this.lastShownMachine = {}; // machine -> its space last shown, for pickMachine
     this.scroll = ScrollHandle.new(); // the list's position: the active space is brought into view through it
     this.activeAt = -1; // the active space's place among the list's children, -1 when not drawn
     // Spaces whose terminal list was opened (true) or closed (false) by hand; otherwise only the active space's is open.
@@ -472,7 +472,7 @@ export default class Spaces extends View {
     if (window().active) {
       for (const k of keys) {
         const asks = this.git[k] || this.unsure.has(k);
-        if (asks && !this.folded.has(JSON.parse(k)[0]) && now - (this.checked[k] ?? 0) > FALLBACK) due.add(k);
+        if (asks && !this.offMachine(JSON.parse(k)[0]) && now - (this.checked[k] ?? 0) > FALLBACK) due.add(k);
       }
     }
     return due;
@@ -482,6 +482,22 @@ export default class Spaces extends View {
   sameRepo(key, keys) {
     const repo = this.git[key]?.repo;
     return [key, ...(repo ? [...keys].filter((k) => this.git[k]?.repo === repo) : [])];
+  }
+
+  // Whether a machine (null: this computer) is not the one shown: the dropdown is up and picked another.
+  offMachine(m) {
+    const s = shared("space-folders.machine");
+    return typeof s === "string" && (m ?? "") !== s;
+  }
+
+  // Machines (besides this computer) a profile can be changed on right now.
+  connectedNames() {
+    return this.overConnected ?? (this.machines ?? []).filter((m) => m.state === "connected").map((m) => m.name);
+  }
+
+  // A remote that is not connected can't take a profile change: its file can't be written.
+  offline(m) {
+    return Boolean(m) && !this.connectedNames().includes(m);
   }
 
   refreshMachines(cx) {
@@ -685,10 +701,34 @@ export default class Spaces extends View {
     if (was.near && sp.some((s) => s.id === was.near)) run("space.select", { id: was.near });
   }
 
+  // The profile each machine last had ({ machineKey: profileId }), "" being this computer.
+  profileByMachine() {
+    try { return JSON.parse(localStorage.getItem("space-folders.profileByMachine") ?? "{}") ?? {}; } catch { return {}; }
+  }
+
   setProfile(id) {
     const next = id && getProfiles().some((p) => p.id === id) ? id : null;
     localStorage.setItem("space-folders.profile", next ?? "");
     setShared("space-folders.profile", next);
+    localStorage.setItem("space-folders.profileByMachine", JSON.stringify({ ...this.profileByMachine(), [key(selMachine())]: next }));
+  }
+
+  // The dropdown's machine ("" is this computer): published first, so setProfile checks
+  // against its profiles; the profile it last had comes back, else none.
+  setMachine(m) {
+    this.machineWanted = m;
+    localStorage.setItem("space-folders.machine", m);
+    setShared("space-folders.machine", m);
+    const last = this.profileByMachine()[m];
+    this.setProfile(last && getProfiles(m || null).some((p) => p.id === last) ? last : null);
+  }
+
+  // The dropdown's pick: that machine's view, on its space last shown, else its first.
+  pickMachine(name) {
+    this.setMachine(name);
+    const id = this.lastShownMachine[name];
+    const to = spaces().find((s) => s.id === id) ?? this.ordered().find((r) => !r.virtual && (r.w.machine ?? "") === name)?.w;
+    if (to) run("space.select", { id: to.id });
   }
 
   // The profile a space is under: its folder's, or its own when it's in no folder. null: none.
@@ -706,7 +746,7 @@ export default class Spaces extends View {
     const sp = spaces(), ps = panes();
     const shown = sp.find((x) => x.active);
     if (shown && this.profileOf(shown, ps) === pid) return;
-    const mine = sp.filter((x) => this.profileOf(x, ps) === pid);
+    const mine = sp.filter((x) => !this.offMachine(x.machine) && this.profileOf(x, ps) === pid);
     const to = mine.find((x) => x.id === this.lastShown?.[pid]) ?? mine[0];
     if (to) run("space.select", { id: to.id });
   }
@@ -717,45 +757,43 @@ export default class Spaces extends View {
   }
 
   saveProfile() {
-    const { id, fresh, overlay } = this.editingProfile;
+    const { id, fresh, machine, overlay } = this.editingProfile;
     const name = this.profileName.value().trim();
-    if (!name) { closeOverlay(overlay); return; }
-    const f = folders(null);
-    const list = [...getProfiles()];
+    if (!name || this.offline(machine)) { closeOverlay(overlay); return; }
+    // A machine without a list of its own gets this one: the inherited list plus the change.
+    const f = folders(machine);
+    const list = [...getProfiles(machine)];
     if (fresh) {
       const newId = `p${Date.now().toString(36)}`;
       list.push({ id: newId, name });
-      saveFolders(null, { ...f, profiles: list });
+      saveFolders(machine, { ...f, profiles: list });
       this.setProfile(newId);
     } else {
-      saveFolders(null, { ...f, profiles: list.map((p) => p.id === id ? { ...p, name } : p) });
+      saveFolders(machine, { ...f, profiles: list.map((p) => p.id === id ? { ...p, name } : p) });
     }
     closeOverlay(overlay);
   }
 
-  deleteProfile(id) {
-    const list = getProfiles().filter((p) => p.id !== id);
-    const f = folders(null);
-    const cleanSpaceProfiles = Object.fromEntries(Object.entries(f.spaceProfiles).filter(([, v]) => v !== id));
-    saveFolders(null, {
-      ...f,
-      profiles: list,
-      list: f.list.map((x) => x.profile === id ? { ...x, profile: null } : x),
-      spaceProfiles: cleanSpaceProfiles,
-    });
-    for (const m of this.machines) {
-      if (m.state !== "connected") continue;
-      const mf = folders(m.name);
-      if (mf.list.some((x) => x.profile === id) || Object.values(mf.spaceProfiles).includes(id)) {
-        saveFolders(m.name, {
-          ...mf,
-          list: mf.list.map((x) => x.profile === id ? { ...x, profile: null } : x),
-          spaceProfiles: Object.fromEntries(Object.entries(mf.spaceProfiles).filter(([, v]) => v !== id)),
-        });
-      }
-    }
+  // On this computer: also on the connected remotes that inherit its list. On a remote: that one.
+  deleteProfile(id, m = selMachine()) {
+    if (this.offline(m)) return;
+    const clean = (name, own) => {
+      const f = folders(name);
+      if (!own && !f.list.some((x) => x.profile === id) && !Object.values(f.spaceProfiles).includes(id)) return;
+      saveFolders(name, {
+        ...f,
+        ...(own ? { profiles: getProfiles(name).filter((p) => p.id !== id) } : {}),
+        list: f.list.map((x) => x.profile === id ? { ...x, profile: null } : x),
+        spaceProfiles: Object.fromEntries(Object.entries(f.spaceProfiles).filter(([, v]) => v !== id)),
+      });
+    };
+    clean(m, true);
+    // A remote with no list of its own inherits this computer's: its folders and spaces lose the profile too.
+    if (!m) for (const name of this.connectedNames()) if (folders(name).profiles === null) clean(name, false);
     if (activeProfile() === id) this.setProfile(null);
-    if (!checking()) {
+    // The accounts are keyed by profile id on this computer: dropped once no machine has the profile.
+    const known = [null, ...new Set([...Object.keys(all()).filter(Boolean), ...(this.machines ?? []).map((k) => k.name)])];
+    if (!checking() && !known.some((x) => getProfiles(x).some((p) => p.id === id))) {
       exec("python3", [`${appHome()}/mods/dg-prs/forge-helper.py`, "delete-profile", "--id", id]).catch(() => null);
       setShared("forge.refreshReq", Date.now());
     }
@@ -789,11 +827,10 @@ export default class Spaces extends View {
     });
   }
 
-  // A machine's folders, each with its spaces and the machines it takes in,
-  // then the spaces in none. A worktree goes where its checkout's space goes.
-  // Every space goes in `seen` in this order, folded away (`hidden`) or not,
-  // for the keys that step through the list.
-  foldered(rows, machine, t, collapsed, { guests = [], nested = false, hidden = false, seen = [] } = {}) {
+  // A machine's folders, each with its spaces, then the spaces in none. A
+  // worktree goes where its checkout's space goes. Every space goes in `seen`
+  // in this order, folded away or not, for the keys that step through the list.
+  foldered(rows, machine, t, collapsed, { seen = [] } = {}) {
     const draw = (r, away, bare = false) => {
       // A worktree listed only through its tabs has no space of its own to step to or show in the rail.
       if (r.virtual && collapsed) return [];
@@ -825,24 +862,22 @@ export default class Spaces extends View {
         parent = folderOf(r.w, f, ps);
         looseProf = spaceProfiles[localId(r.w)] ?? null;
       }
-      return { ...r, folder: parent, spaceProfile: looseProf, nested };
+      return { ...r, folder: parent, spaceProfile: looseProf };
     });
     return [
       ...list.flatMap((f, n) => {
         const inside = placed.filter((r) => r.folder === f.id);
-        const visitors = guests.filter((g) => g.folder === f.id);
-        const counted = [...inside.filter((r) => !r.virtual), ...visitors.flatMap((g) => g.rows)];
+        const counted = inside.filter((r) => !r.virtual);
         const profHidden = Boolean(prof) && f.profile !== prof;
-        const away = hidden || profHidden || f.folded;
+        const away = profHidden || f.folded;
         return [
-          ...(hidden || profHidden ? [] : [this.folderHead(f, n, machine, counted, t, collapsed, nested)]),
+          ...(profHidden ? [] : [this.folderHead(f, n, machine, counted, t, collapsed)]),
           // Worktrees first, each with its header; then the checkout's own tabs with no header of theirs.
           // Compact keeps the order: the checkout's own tabs, then its worktrees'.
           ...this.joinCompact((compact && !collapsed ? inside : worktreesFirst(inside)).flatMap((r) => draw(r, away, !r.tree)), t),
-          ...visitors.flatMap((g) => this.machineSection(g.m, g.rows, t, collapsed, { nested: true, hidden: away, seen })),
         ];
       }),
-      ...this.joinCompact(placed.filter((r) => !r.folder).flatMap((r) => draw(r, hidden || (Boolean(prof) && r.spaceProfile !== prof))), t),
+      ...this.joinCompact(placed.filter((r) => !r.folder).flatMap((r) => draw(r, Boolean(prof) && r.spaceProfile !== prof)), t),
     ];
   }
 
@@ -865,14 +900,14 @@ export default class Spaces extends View {
     return out;
   }
 
-  folderHead(f, n, machine, inside, t, collapsed, nested = false) {
+  folderHead(f, n, machine, inside, t, collapsed) {
     const status = URGENT.find((s) => inside.some((r) => r.w.status === s));
     // The folder shown in Changes/Files while it has no space (see the click below).
     const isPreview = previewed()?.folder === f.id;
     // A folder dragged over this one: a line where it would go, as for spaces.
     const moving = this.moving, aimed = moving && moving.id !== f.id && this.overMove === f.id;
     // As tall as a space's row, with an 18px tile where a space has its avatar.
-    const head = h_flex().relative().id(`folder-${f.id}`).h(30).flex_none().px(collapsed ? 2 : 8).when(!collapsed, (el) => el.pl(indent(null, nested))).gap(9).items_center().rounded(8)
+    const head = h_flex().relative().id(`folder-${f.id}`).h(30).flex_none().px(collapsed ? 2 : 8).when(!collapsed, (el) => el.pl(indent(null))).gap(9).items_center().rounded(8)
       .text_color(t.foreground).cursor_pointer()
       .when(isPreview, (el) => el.bg(t.selected))
       .when(!isPreview, (el) => el.hover((s) => s.bg(t.hover)))
@@ -949,7 +984,7 @@ export default class Spaces extends View {
       .child(h_flex().px(8).pt(6).pb(6).gap(6).items_center().children([null, ...Object.keys(MARK)].map(swatch)))
       .child(h_flex().px(8).pb(6).gap(4).flex_wrap().items_center()
         .child(profChip(null, "None"))
-        .children(getProfiles().map((p) => profChip(p.id, p.name))))
+        .children(getProfiles(machine).map((p) => profChip(p.id, p.name))))
       .child(item("folder-space", "New space here", () => newSpaceIn(machine, id)))
       .child(item("folder-edit", "Edit folder…", () => openOverlay({ mod: "dg-spaces", kind: "dialog", width: 460, props: { edit: id, machine } })))
       .child(item("folder-delete", "Delete folder", () => {
@@ -959,13 +994,31 @@ export default class Spaces extends View {
   }
 
   profileMenuView(t) {
-    const { id, overlay } = this.profileMenu;
+    const { id, machine, overlay } = this.profileMenu;
     const item = (key, label, action) => div().id(key).h(30).px(10).flex().items_center().rounded(6).cursor_pointer()
       .hover((s) => s.bg(t.hover)).on_click(() => { closeOverlay(overlay); action(); }).child(label);
+    // On a remote that is not connected its file can't be written: dim, no click.
+    const blocked = this.offline(machine);
+    const edit = (key, label, action) => blocked
+      ? div().id(key).h(30).px(10).flex().items_center().rounded(6).text_color(t.dim).child(label)
+      : item(key, label, action);
     return v_flex().id("profile-menu").size_full().p(5).gap(1).bg(t.popover).text_color(t.foreground).text_size(12.5)
       .child(item("prof-forge", "Configure GitHub / Bitbucket…", () => openOverlay({ mod: "dg-settings", kind: "dialog", width: 900, height: 640, props: { section: "git", selectProfile: id } })))
-      .child(item("prof-rename", "Rename profile…", () => openOverlay({ mod: "dg-spaces", kind: "dialog", width: 380, props: { editProfile: id, freshProfile: false } })))
-      .child(item("prof-delete", "Delete profile", () => this.deleteProfile(id)));
+      .child(edit("prof-rename", "Rename profile…", () => openOverlay({ mod: "dg-spaces", kind: "dialog", width: 380, props: { editProfile: id, freshProfile: false, machine, connected: this.connectedNames().join("\n") } })))
+      .child(edit("prof-delete", "Delete profile", () => this.deleteProfile(id, machine)));
+  }
+
+  // The machine dropdown's popup: one row per machine, the shown one checked.
+  machineMenuView(t) {
+    const { list, current, overlay } = this.machineMenu;
+    return v_flex().id("machine-menu").size_full().p(5).gap(1).bg(t.popover).text_color(t.foreground).text_size(12.5)
+      .children(list.map(({ name, state }) => h_flex().id(`machine-pick-${name || "local"}`).h(28).flex_none().px(8).gap(7).items_center().rounded(6).cursor_pointer()
+        .hover((s) => s.bg(t.hover))
+        .on_click(() => { setShared("space-folders.machinePick", name); closeOverlay(overlay); })
+        .child(svg(`mods/workspace-chrome/${name ? "server" : "monitor"}.svg`).size(13).flex_none().text_color(t.dim))
+        .child(div().flex_1().min_w(0).truncate().child(name || "This computer"))
+        .when(state !== "connected", (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(state.replace(/_/g, " "))))
+        .when(name === current, (el) => el.child(svg("mods/workspace-chrome/check.svg").size(12).flex_none().text_color(t.foreground)))));
   }
 
   editProfileView(t) {
@@ -1012,7 +1065,7 @@ export default class Spaces extends View {
         .child(div().text_size(12).font_medium().text_color(t.muted).child("Profile"))
         .child(h_flex().gap(6).flex_wrap()
           .child(profChip(null, "None"))
-          .children(getProfiles().map((p) => profChip(p.id, p.name)))))
+          .children(getProfiles(machine).map((p) => profChip(p.id, p.name)))))
       .child(field("Start new spaces in", this.path, "Its + and New space here open a space there.",
         machine ? null : button("folder-choose", "Choose…", false, (_e, cx) => this.choose(cx))))
       .child(field("Collect spaces from", this.match,
@@ -1063,36 +1116,36 @@ export default class Spaces extends View {
     return div().id(`machine-loading-${m ?? "local"}`).h(28).flex_none().px(8).text_size(12).text_color(t.dim).child(collapsed ? "…" : "Loading…");
   }
 
-  // A machine's header and, unless it's folded, its folders and spaces. In a
-  // folder on this computer (`nested`) the header is indented like the
-  // folder's spaces, and the machine's folders and spaces a step further (see indent).
-  machineSection(m, mine, t, collapsed, { nested = false, guests = [], hidden = false, seen = [] } = {}) {
-    const machine = this.machines.find(k => k.name === m);
-    const connected = !m || machine?.state === "connected";
-    const folded = this.folded.has(m);
-    const head = h_flex().id(`machine-${m ?? "local"}`).h(26).flex_none().pl(collapsed ? 2 : nested ? 26 : 8).pr(collapsed ? 2 : 8).gap(7).items_center().text_size(11).text_color(t.dim)
-      .cursor_pointer().hover(s => s.bg(t.hover))
-      .on_click((_e, cx) => {
-        folded ? this.folded.delete(m) : this.folded.add(m);
-        localStorage.setItem("machines.folded", JSON.stringify([...this.folded]));
-        cx.notify();
-      })
-      .child(svg(`mods/workspace-chrome/${m ? "server" : "monitor"}.svg`).size(13).flex_none())
-      .when(!collapsed, el => el.child(div().flex_1().truncate().child(m ?? "This computer"))
-        .when(!connected, el => el.child(div().flex_none().child((machine?.state ?? "asleep").replace(/_/g, " "))))
-        .when(connected, el => el.child(div().id(`machine-folder-${m ?? "local"}`).flex_none().px(3).rounded(4).hover(s => s.bg(t.hover).text_color(t.foreground))
-          .on_click((_e, cx) => { cx.stop_propagation(); this.newFolder(m); }).child(svg("mods/workspace-chrome/folder-plus.svg").size(12))))
-        .when(connected, el => el.child(div().id(`machine-add-${m ?? "local"}`).flex_none().px(4).rounded(4).hover(s => s.bg(t.hover).text_color(t.foreground))
-          .on_click((_e, cx) => { cx.stop_propagation(); newSpaceIn(m, null); }).child("+")))
-        .child(div().size(6).rounded(3).flex_none().bg(connected ? t.ansi2 : t.dim))
-        .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none()));
-    const empty = h_flex().id(`machine-new-${m ?? "local"}`).h(28).flex_none().pl(indent(null, nested)).pr(8).gap(7).items_center().rounded(7)
+  // What the shown machine's list holds when it has no spaces: a dim state line for a
+  // remote that isn't connected, else a "New space there" row.
+  emptyMachineRow(sel, t, collapsed) {
+    const machine = this.machines.find((k) => k.name === sel);
+    if (sel && machine?.state !== "connected") {
+      return h_flex().id(`machine-off-${sel}`).h(28).flex_none().pl(indent(null)).pr(8).gap(7).items_center().text_size(12).text_color(t.dim)
+        .child(svg("mods/workspace-chrome/server.svg").size(12).flex_none())
+        .when(!collapsed, (el) => el.child((machine?.state ?? "not connected").replace(/_/g, " ")));
+    }
+    return h_flex().id(`machine-new-${sel ?? "local"}`).h(28).flex_none().pl(indent(null)).pr(8).gap(7).items_center().rounded(7)
       .text_size(12).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
-      .on_click(() => newSpaceIn(m, null))
+      .on_click(() => newSpaceIn(sel, null))
       .child(svg("mods/workspace-chrome/plus.svg").size(12)).when(!collapsed, el => el.child("New space there"));
-    const body = mine.length || guests.length ? this.foldered(mine, m, t, collapsed, { guests, nested, hidden: hidden || folded, seen })
-      : [this.machineLoading(m) ? this.loadingRow(m, t, collapsed) : empty];
-    return hidden ? [] : [head, ...(folded ? [] : body)];
+  }
+
+  // The dropdown above the profile chips: the shown machine, a click lists them all.
+  machineRow(t, choices) {
+    const sel = selMachine();
+    const m = this.machines.find((k) => k.name === sel);
+    const state = sel && m?.state !== "connected" ? (m?.state ?? "asleep") : null;
+    const states = choices.map((n) => (n ? (this.machines.find((k) => k.name === n)?.state ?? "asleep") : "connected")).join("\n");
+    return h_flex().id("machine-pick").h(26).flex_none().px(10).pb(4).items_center()
+      .child(h_flex().id("machine-pick-btn").h(22).px(8).gap(6).items_center().rounded(6).border_1().border_color(t.border).cursor_pointer()
+        .text_size(11.5).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_click(() => openOverlay({ mod: "dg-spaces", kind: "popup", width: 230, height: Math.min(40 + 28 * choices.length, 320), props: { machineNames: choices.join("\n"), machineStates: states, machine: shared("space-folders.machine") ?? "" } }))
+        .child(svg(`mods/workspace-chrome/${sel ? "server" : "monitor"}.svg`).size(13).flex_none())
+        .child(sel ?? "This computer")
+        .when(Boolean(state), (el) => el.child(div().flex_none().text_color(t.dim).child(state.replace(/_/g, " "))))
+        .child(div().size(6).rounded(3).flex_none().bg(state ? t.dim : t.ansi2))
+        .child(svg("mods/workspace-chrome/chevron-down.svg").size(11).flex_none()));
   }
 
   // Tell the tab bar which sidebar group each tab is listed in (only when it changed).
@@ -1105,27 +1158,38 @@ export default class Spaces extends View {
     setShared("space-folders.tabGroups", groups);
   }
 
-  // The rows, under a header per machine once one isn't this computer. A
-  // machine a folder here takes in shows in that folder instead. `seen`
-  // collects the spaces in this order (see foldered).
-  grouped(t, collapsed, seen = []) {
-    const rows = this.ordered(), ps = panes();
-    this.publishTabGroups(rows);
-    const remote = [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.machines.map(m => m.name)])].sort();
-    const guests = remote.map((m) => {
-      const mine = rows.filter((r) => r.w.machine === m);
-      return { m, rows: mine, folder: machineFolder(m, mine, ps) };
-    });
-    const housed = guests.filter((g) => g.folder);
-    const loose = guests.filter((g) => !g.folder);
-    const local = rows.filter((r) => !r.w.machine);
-    if (!loose.length) {
-      return this.machineLoading(null) && !local.length && !housed.length ? [this.loadingRow(null, t, collapsed)] : this.foldered(local, null, t, collapsed, { guests: housed, seen });
+  // Which PR keys each space's branches have, for dg-prs: { spaceId: { machine, keys } } (only when it changed).
+  // A worktree listed through its tabs adds its branch under the spaces its tabs live in.
+  publishBranches(rows) {
+    const out = {};
+    for (const r of rows) {
+      if (!r.g?.repoSlug || !r.g?.branch) continue;
+      const k = `${r.g.repoSlug}::${r.g.branch}`;
+      for (const id of r.virtual ? new Set((r.items ?? []).map((x) => x.w.id)) : [r.w.id]) {
+        const e = (out[id] ??= { machine: r.w.machine ?? "", keys: [] });
+        if (!e.keys.includes(k)) e.keys.push(k);
+      }
     }
-    return [
-      ...this.machineSection(null, local, t, collapsed, { guests: housed, seen }),
-      ...loose.flatMap((g) => this.machineSection(g.m, g.rows, t, collapsed, { seen })),
-    ];
+    const json = JSON.stringify(out);
+    if (json === this.branchesJson) return;
+    this.branchesJson = json;
+    setShared("space-folders.branches", out);
+  }
+
+  // The rows: with the dropdown (`picker`) the shown machine's, else this computer's
+  // (no other machine is known). `seen` collects the spaces in this order (see foldered).
+  grouped(t, collapsed, seen = [], picker = false) {
+    const rows = this.ordered();
+    this.publishTabGroups(rows);
+    this.publishBranches(rows);
+    if (picker) {
+      const sel = selMachine();
+      const mine = rows.filter((r) => (r.w.machine ?? null) === sel);
+      if (!mine.length) return [this.machineLoading(sel) ? this.loadingRow(sel, t, collapsed) : this.emptyMachineRow(sel, t, collapsed)];
+      return this.foldered(mine, sel, t, collapsed, { seen });
+    }
+    const local = rows.filter((r) => !r.w.machine);
+    return this.machineLoading(null) && !local.length ? [this.loadingRow(null, t, collapsed)] : this.foldered(local, null, t, collapsed, { seen });
   }
 
   // Only what's unusual, after the name: "herdr \u00b7 spike \u21912 \u21931". The repo or
@@ -1198,7 +1262,7 @@ export default class Spaces extends View {
   }
 
   // One row per terminal/tab under its space's header, joined by tree lines.
-  tabRows({ w, folder, nested, tree, items }, t, force = false) {
+  tabRows({ w, folder, tree, items }, t, force = false) {
     // Each tab with the space it really lives in: a tab listed under a worktree may belong to another space.
     const tabs = items ?? (w.tabs ?? []).map((tab) => ({ w, tab }));
     if (!tabs.length || !(force || this.tabsShown(w))) return [];
@@ -1239,7 +1303,7 @@ export default class Spaces extends View {
           .id(multi ? `space-pane-${pane?.pane ?? k}` : `space-tab-${tab.id}`)
           .h(24)
           .flex_none()
-          .pl(force || (tree && folder) ? indent(null, nested) : indent(folder, nested) + (tree ? 22 : 0) + 8)
+          .pl(force || (tree && folder) ? indent(null) : indent(folder) + (tree ? 22 : 0) + 8)
           .pr(8)
           .gap(7)
           .items_center()
@@ -1282,7 +1346,7 @@ export default class Spaces extends View {
   // line. Icons only (the label is the tooltip), click one to go to it; `branch` (a worktree's) on the right.
   // `groups`: [{ r, branch }] for one folder (the checkout, then its worktrees), drawn as one tree.
   compactRows(groups, t) {
-    const nested = groups[0]?.r.nested, w = groups[0]?.r.w;
+    const w = groups[0]?.r.w;
     const ps = this.panes ?? [];
     const leadOf = (tab) => {
       // As in tabRows: terminal panes first (a chat tab's mod pane is only the UI of its agent's terminal).
@@ -1334,7 +1398,7 @@ export default class Spaces extends View {
         .id(`space-cline-${w.id}-${n}`)
         .h(24)
         .flex_none()
-        .pl(indent(null, nested))
+        .pl(indent(null))
         .pr(8)
         .gap(5)
         .items_center()
@@ -1356,7 +1420,7 @@ export default class Spaces extends View {
     });
   }
 
-  row({ w, i, g, tree, folder, nested, items, virtual }, t) {
+  row({ w, i, g, tree, folder, items, virtual }, t) {
     const on = w.active && !previewed();
     const blockedCount = this.blocked?.get(w.id) ?? (w.status === "blocked" ? 1 : 0);
     const doneCount = this.done?.get(w.id) ?? (w.status === "done" ? 1 : 0);
@@ -1366,7 +1430,7 @@ export default class Spaces extends View {
     return v_flex()
       .relative()
       .id(`space-${w.id}`)
-      .pl(tree && folder ? indent(null, nested) : indent(folder, nested))
+      .pl(tree && folder ? indent(null) : indent(folder))
       .pr(8)
       .h(rowHeight({ tree }))
       .flex_none()
@@ -1466,6 +1530,7 @@ export default class Spaces extends View {
     const t = theme();
     if (this.folderMenu) return this.folderMenuView(t);
     if (this.profileMenu) return this.profileMenuView(t);
+    if (this.machineMenu) return this.machineMenuView(t);
     if (this.editingProfile) return this.editProfileView(t);
     if (this.editing) return this.editView(t);
     const collapsed = narrow();
@@ -1473,6 +1538,15 @@ export default class Spaces extends View {
     const sp = spaces();
     const ps = panes();
     this.panes = ps;
+    // The machine dropdown: only with a machine besides this computer. The popup's pick comes
+    // back through shared state; the shown machine is published (null: no filter) before
+    // follow-focus and the lists read it.
+    const choices = machineChoices(this.machines, sp);
+    const picker = showMachinePicker(choices);
+    const pick = shared("space-folders.machinePick");
+    if (pick != null) { setShared("space-folders.machinePick", null); if (picker) this.pickMachine(pick); }
+    const published = picker ? pickMachine(this.machineWanted, choices) : null;
+    if (shared("space-folders.machine") !== published) setShared("space-folders.machine", published);
     // Follow focus: when the focused pane or the shown space changes to one under another profile
     // (work/personal), switch the selected profile to it. Only on a change, so clicking a profile
     // chip isn't undone while the old space still has focus.
@@ -1485,6 +1559,8 @@ export default class Spaces extends View {
       const pane = fp && ps.find((p) => p.pane === fp);
       const host = (pane && sp.find((x) => x.tabs?.some((tb) => tb.id === pane.tab))) ?? sp.find((x) => x.active);
       if (!first && host && shared("space-folders.follow") !== false) {
+        const shownMachine = shared("space-folders.machine");
+        if (typeof shownMachine === "string" && (host.machine ?? "") !== shownMachine) this.setMachine(host.machine ?? "");
         const prof = this.profileOf(host, ps);
         if (prof && prof !== activeProfile()) this.setProfile(prof);
       }
@@ -1492,6 +1568,7 @@ export default class Spaces extends View {
       const shown = sp.find((x) => x.active);
       const sprof = shown && this.profileOf(shown, ps);
       if (sprof) (this.lastShown ??= {})[sprof] = shown.id;
+      if (shown) this.lastShownMachine[shown.machine ?? ""] = shown.id;
     }
     const blocked = new Map();
     const done = new Map();
@@ -1539,14 +1616,14 @@ export default class Spaces extends View {
         .when(Boolean(pid), (el) =>
           el.on_mouse_down("right", (_e, cx) => {
             cx.stop_propagation();
-            openOverlay({ mod: "dg-spaces", kind: "popup", width: 230, height: 112, props: { profileMenu: pid } });
+            openOverlay({ mod: "dg-spaces", kind: "popup", width: 230, height: 112, props: { profileMenu: pid, machine: selMachine(), connected: this.connectedNames().join("\n") } });
           }),
         )
         .child(label)
         .when(Boolean(alert), (el) => el.child(div().size(5).rounded(3).bg(t[alert])));
     };
     this.activeEl = null;
-    const seen = [], rows = this.grouped(t, collapsed, seen);
+    const seen = [], rows = this.grouped(t, collapsed, seen, picker);
     this.seen = seen;
     // Where the active space's row lands among the list's direct children (folder
     // and machine headers count); -1 when folded away.
@@ -1561,8 +1638,9 @@ export default class Spaces extends View {
       .child(h_flex().h(31).pl(16).pr(10).items_center().justify_between().text_size(11.5).text_color(t.dim)
         .when(!collapsed, el => el.child("Spaces"))
         .child(h_flex().gap(2)
-          .when(!collapsed, el => el.child(button("folder-new", "folder-plus", () => this.newFolder(null))))
-          .child(button("space-new", "plus", () => newSpaceIn(undefined, null)))))
+          .when(!collapsed, el => el.child(button("folder-new", "folder-plus", () => this.newFolder(picker ? selMachine() : null))))
+          .child(button("space-new", "plus", () => newSpaceIn(picker ? selMachine() : undefined, null)))))
+      .when(!collapsed && picker, (el) => el.child(this.machineRow(t, choices)))
       .when(!collapsed, (el) =>
         el.child(
           h_flex()
@@ -1574,6 +1652,7 @@ export default class Spaces extends View {
             .when(profilesList.length === 0, (el) => el.child(profChip(null, "All")))
             .children(profilesList.map((p) => profChip(p.id, p.name)))
             .child(
+              // On a remote that is not connected its file can't be written: dim, no click.
               div()
                 .id("profile-add")
                 .h(22)
@@ -1581,11 +1660,12 @@ export default class Spaces extends View {
                 .flex()
                 .items_center()
                 .rounded(6)
-                .cursor_pointer()
                 .text_size(12)
                 .text_color(t.dim)
-                .hover((s) => s.bg(t.hover).text_color(t.foreground))
-                .on_click(() => openOverlay({ mod: "dg-spaces", kind: "dialog", width: 380, props: { editProfile: null, freshProfile: true } }))
+                .when(!this.offline(selMachine()), (el) => el
+                  .cursor_pointer()
+                  .hover((s) => s.bg(t.hover).text_color(t.foreground))
+                  .on_click(() => openOverlay({ mod: "dg-spaces", kind: "dialog", width: 380, props: { editProfile: null, freshProfile: true, machine: selMachine(), connected: this.connectedNames().join("\n") } })))
                 .child("+"),
             )
             .child(
