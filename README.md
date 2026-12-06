@@ -129,6 +129,27 @@ A remote added with `hc machine add` needs a few things for each panel to follow
 - Skills maintenance: `~/.claude/hooks/skill_usage.py` there.
 - Fallback: each panel names what is missing and on which machine. An unreachable machine shows the error.
 
+### Browser of the main PC for agents on a remote
+
+The `browser-use` skill on a remote can drive a Chrome on the main PC (the computer running the Herdr app) instead of the remote's own Chrome, which stops at "Allow remote debugging?" when nobody is there to click. `tools\main-pc-browser.ps1` (Windows) keeps a dedicated Chrome listening on the PC's `127.0.0.1:9333` and an ssh reverse tunnel, so the remote's `127.0.0.1:9333` reaches it. Neither end listens on the network.
+
+1. On the remote, point browser-use at it. Every agent and task there reads this file:
+   ```sh
+   f=~/.config/browser-harness/agent-workspace/.env; grep -qxF 'BU_CDP_URL=http://127.0.0.1:9333' "$f" 2>/dev/null || printf '\nBU_CDP_URL=http://127.0.0.1:9333\n' >> "$f"
+   ```
+2. Optional, on the remote: have sshd drop dead tunnels within 45 s. Without it the tunnel still comes back by itself, but only after the old session times out, which can take hours after the PC sleeps (sudo; it applies to every ssh session there):
+   ```sh
+   printf 'ClientAliveInterval 15\nClientAliveCountMax 3\n' | sudo tee /etc/ssh/sshd_config.d/50-herdr-tunnel.conf && sudo systemctl reload ssh
+   ```
+3. On the main PC, copy `tools\main-pc-browser.ps1` to a folder it can stay in. Check that `ssh <remote> true` works without a password, where `<remote>` is the ssh target Herdr uses for the remote. The key must have no passphrase, or be loaded in the Windows `ssh-agent` service, because the logon task has no terminal to ask. If Chrome is not in `Program Files`, add `-Chrome <path to chrome.exe>` to the command below. Then run this in PowerShell:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File main-pc-browser.ps1 -Server <remote> -Install
+   ```
+   It registers and starts the logon task "Herdr main PC browser". A Chrome window opens with an empty profile: log in there once to the sites agents need. `-Uninstall` removes the task and the tunnel.
+4. Check from the remote: `curl -s http://127.0.0.1:9333/json/version` prints the Chrome version and a `ws://127.0.0.1:9333/...` URL.
+
+While the main PC is off or asleep, browser-use on the remote fails at once with "BU_CDP_URL=http://127.0.0.1:9333 refused the connection". While the tunnel is up, any program on the remote can drive that Chrome, so log in there only to what agents need.
+
 ## Repository layout
 
 ```
@@ -138,7 +159,7 @@ dg-inbox/
   README.md        what it does
   RECIPE.md        brief an agent can rebuild it from
   preview.png
-tools/             Tasks scheduler, fork checks, preview tooling (not mods)
+tools/             Tasks scheduler, fork checks, preview tooling, main PC browser tunnel (not mods)
 install.sh
 ```
 
