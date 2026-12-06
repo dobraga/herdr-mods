@@ -2,7 +2,7 @@
 // `rel` paths are relative to that machine's home, so no mod needs a remote's $HOME.
 // Source of truth: dg-prs/mods/dg-prs/machine-io.js. The copies in other mods are byte-identical (cmp in the plan checks).
 
-export const CHUNK = 49152;
+export const CHUNK = 12288;
 export const STAGE_DIR = ".cache/herdr-mods";
 export const PY = 'cd "$HOME" || exit 1; command -v python3 >/dev/null 2>&1 || { echo "python3 is not installed there" >&2; exit 127; }; f=$1; shift; exec python3 "$f" "$@"';
 export const TASKS = 'b=$(command -v herdr-tasks 2>/dev/null) || b="$HOME/.local/bin/herdr-tasks"; [ -x "$b" ] || { echo "herdr-tasks is not installed there" >&2; exit 127; }; exec "$b" "$@"';

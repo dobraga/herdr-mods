@@ -148,8 +148,8 @@ export default class Skills extends View {
         if (location().on !== on) return;
         if (!m.exists) { m.report = null; m.doctor = null; m.log = []; m.error = null; return; }
         const [rep, doc] = await Promise.all([
-          this.py(on, ["report", "--json", "--evals"], { timeout: 20000 }),
-          this.py(on, ["doctor", "--json"], { timeout: 20000 }).catch(() => null),
+          this.pyOn(on, ["report", "--json", "--evals"], { timeout: 20000 }),
+          this.pyOn(on, ["doctor", "--json"], { timeout: 20000 }).catch(() => null),
         ]);
         if (location().on !== on) return;
         const report = parseReport(rep.stdout);
@@ -193,10 +193,10 @@ export default class Skills extends View {
   }
 
   // skill_usage.py with --json: resolves { json, error }. Failures print {"error": ...} and exit 1.
-  py(on, args, opts) { return on ? sh(exec, on, 'exec "$HOME/.claude/hooks/skill_usage.py" "$@"', args, opts) : exec(this.py, args, opts); }
+  pyOn(on, args, opts) { return on ? sh(exec, on, 'exec "$HOME/.claude/hooks/skill_usage.py" "$@"', args, opts) : exec(this.py, args, opts); }
 
   async skillCmd(args) {
-    const r = await this.py(location().on, [...args, "--json"], { timeout: 60000 });
+    const r = await this.pyOn(location().on, [...args, "--json"], { timeout: 60000 });
     const json = tryJson(r.stdout);
     const error = json?.error ?? (r.code !== 0 ? firstLine(r.stderr) || firstLine(r.stdout) || `exit ${r.code}` : null);
     return { json, error, stdout: r.stdout };

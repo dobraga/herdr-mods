@@ -32,7 +32,7 @@ import { resolveFocusedAgent } from "./agent-focus.js";
 import { readStats, readDetail, readDiskTop, pushHist, fmtRate } from "./sysstats.js";
 import { sysCard, pillPct, systemItems, ui } from "./sys-card.js";
 import { machineOn, machineEnv, agentsOn, forgeStale, forgeFailure } from "./machine-env.js";
-import { pythonRunner } from "./machine-io.js";
+import { pythonRunner, readOn } from "./machine-io.js";
 import { SEGMENTS, describe } from "./segments/index.js";
 import usageSeg from "./segments/usage.js";
 
@@ -313,9 +313,10 @@ export default class WorkspaceStatusUsage extends View {
   }
 
   async readContext(term, cx) {
-    if (!term || term.includes("/")) return;
+    if (!term) return;
     try {
-      const raw = await readTextFile(`${home()}/.cache/herdr-statusline/${term}.json`);
+      const [m, id] = term.includes("/") ? term.split("/", 2) : [null, term];
+      const raw = m ? await readOn(exec, m, `.cache/herdr-statusline/${id}.json`) : await readTextFile(`${home()}/.cache/herdr-statusline/${id}.json`);
       if (!raw) return;
       const parsed = JSON.parse(raw);
       const prev = this.ctxByTerm[term];
