@@ -38,7 +38,7 @@ A small centered dialog that opens when you want a new tab. It lists "Terminal" 
 - Herdr calls: `focused()`, `terminals()`, `spaces()` (to find the space and cwd), `knownAgents()` (installed agents with `key`, `name`, `icon`, `tint`, `installed`, `agent`, `run`), `closeOverlay(props().overlay)`, `run("tab.new", { space, folder, name, argv })`.
 - Shipped mods used: none.
 - Programs run: none directly. `tab.new` makes Herdr start the chosen agent's `argv`.
-- `shared()` keys: reads and writes `new-tab.agents` (cache of the `knownAgents()` result so the dialog shows the list instantly next time).
+- `shared()` keys: reads and writes `new-tab.agents` (per machine: cache of the `knownAgents({ on })` result so the dialog shows the list instantly next time).
 - Network: none. Files read outside its folder: none.
 - Opening it: something must call `openOverlay({ mod: "dg-new-tab", ... })` or a key such as `ctrl-t` bound to `dg-new-tab`/the overlay in the person's `keys.json` (kept in the person's own dotfiles, not in this repo). No sibling mod in this repo opens it; `dg-tabs` opens the separate `dg-new-menu` popup from its "+" button instead.
 

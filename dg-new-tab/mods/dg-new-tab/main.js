@@ -33,7 +33,12 @@ function focusedChoice() {
 
 export default class NewTab extends View {
   init(_props, cx) {
-    const cached = shared(KNOWN);
+    // The agents installed on the machine of the space this tab opens in (the server, not this PC).
+    const f = focused();
+    const space = spaces().find((s) => s.id === f?.space) ?? spaces().find((s) => s.active);
+    const machine = space?.machine ?? null;
+    const where = machine ?? "";
+    const cached = shared(KNOWN)?.[where];
     this.agents = Array.isArray(cached) ? cached : [];
     this.sel = null; // until moved: the choice matching the focused terminal
     this.pref = focusedChoice();
@@ -42,8 +47,8 @@ export default class NewTab extends View {
     this.handle.focus();
     cx.spawn(async (cx) => {
       try {
-        this.agents = await knownAgents();
-        setShared(KNOWN, this.agents);
+        this.agents = await knownAgents({ on: machine });
+        setShared(KNOWN, { ...shared(KNOWN), [where]: this.agents });
       } catch {}
       cx.notify();
     });
