@@ -39,6 +39,7 @@ The mod's `place` is `none`, so the layout has to mount it. Add a block at the b
 ## Usage
 
 - **Bar:** computer (or remote machine), branch, "N agents" (with "K needs you" when an agent is blocked), usage pill, PRs button, system pill, media pill, palette hint.
+- **Machine:** pick a machine in the Spaces dropdown and the system stats, usage pill and agent count show that machine; media stays on this computer.
 - **Usage:** hover to open the card (5h session, 7d weekly, per-model limits, Claude Code and Antigravity); click to pin, click again to close. Refresh is automatic every 3 minutes.
 - **System:** hover for sparklines and top processes (CPU, memory, Herdr memory, disk, GPU, network).
 - **Media:** prev / play-pause / next buttons, a seek bar and volume in the card.

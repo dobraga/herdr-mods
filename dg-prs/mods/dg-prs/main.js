@@ -3,6 +3,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
 import { appHome, checking, exec, focused, openOverlay, panes, setShared, shared, spaces, theme } from "herdr";
 import { formatRelTime, renderDetailView } from "./detail-view.js";
+import { profilesOf } from "./space-match.js";
 import { normalizeRemoteSlug, discoverRepoRoots, repoName } from "./repos.js";
 
 const DEFAULT_PROFILES = [
@@ -37,8 +38,7 @@ export default class PrsPanel extends View {
   }
 
   profileList() {
-    const list = shared("space-folders")?.[""]?.profiles;
-    return Array.isArray(list) && list.length ? list : DEFAULT_PROFILES;
+    return profilesOf(shared("space-folders"), shared("space-folders.machine"), DEFAULT_PROFILES);
   }
 
   activeSpaceProfile() {
@@ -236,6 +236,8 @@ export default class PrsPanel extends View {
     const activeProfName = effectiveProf ? (profiles.find((p) => p.id === effectiveProf)?.name ?? effectiveProf) : "All";
     const configured = state.configuredProfiles ?? [];
     const inScopeConfigured = effectiveProf ? configured.includes(effectiveProf) : configured.length > 0;
+    // Accounts are set on this computer: a profile that exists only on a remote has none here.
+    const remoteOnlyProf = Boolean(effectiveProf) && !profilesOf(shared("space-folders"), null, DEFAULT_PROFILES).some((p) => p.id === effectiveProf);
 
     const scopedPrs = effectiveProf ? allPrs.filter((p) => p.profileId === effectiveProf) : allPrs;
     const mineCount = scopedPrs.filter((p) => p.isMine).length;
@@ -474,7 +476,7 @@ export default class PrsPanel extends View {
                         .p(12)
                         .text_size(12)
                         .text_color(t.dim)
-                        .child(loading ? "Syncing pull requests…" : "No matching open pull requests"),
+                        .child(remoteOnlyProf ? "No account for this profile here (accounts are set on this computer)" : loading ? "Syncing pull requests…" : "No matching open pull requests"),
                     ),
                   )
                   .when(activeBranchPrs.length > 0, (e2) =>

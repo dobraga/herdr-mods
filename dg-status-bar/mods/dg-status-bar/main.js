@@ -31,6 +31,7 @@ import { readPlayers, pickActive, signature, sendCommand, pillLabel } from "./me
 import { resolveFocusedAgent } from "./agent-focus.js";
 import { readStats, readDetail, readDiskTop, pushHist, fmtRate } from "./sysstats.js";
 import { sysCard, pillPct, systemItems, ui } from "./sys-card.js";
+import { machineOn, machineEnv, agentsOn } from "./machine-env.js";
 import { SEGMENTS, describe } from "./segments/index.js";
 import usageSeg from "./segments/usage.js";
 
@@ -93,9 +94,16 @@ async function readKeychainCredentials() {
   }
 }
 
-async function fetchClaudeUsage() {
+async function readRemote(on, path) {
+  const res = await exec("sh", ["-c", `cat ${path}`], { on });
+  return res.code === 0 ? res.stdout : null;
+}
+
+async function fetchClaudeUsage(on) {
   try {
-    const raw = (await readTextFile(`${home()}/.claude/.credentials.json`)) || (await readKeychainCredentials());
+    const raw = on
+      ? await readRemote(on, "~/.claude/.credentials.json")
+      : (await readTextFile(`${home()}/.claude/.credentials.json`)) || (await readKeychainCredentials());
     if (!raw) return { error: "No Claude credentials (file or macOS Keychain)" };
     const oauth = JSON.parse(raw)?.claudeAiOauth;
     if (!oauth?.accessToken) return { error: "Not logged in to Claude" };
@@ -137,9 +145,9 @@ async function fetchClaudeUsage() {
   }
 }
 
-async function readAgyCache() {
+async function readAgyCache(on) {
   try {
-    const raw = await readTextFile(`${home()}/.cache/agy-statusline/quota.json`);
+    const raw = on ? await readRemote(on, "~/.cache/agy-statusline/quota.json") : await readTextFile(`${home()}/.cache/agy-statusline/quota.json`);
     if (!raw) return null;
     const c = JSON.parse(raw);
     const groups = [];
@@ -169,9 +177,9 @@ async function readAgyCache() {
   }
 }
 
-async function fetchAgyUsage() {
+async function fetchAgyUsage(on) {
   try {
-    const res = await exec("agy", ["-p", "/usage", "--output-format", "json"], { timeout: 25000 });
+    const res = await exec("agy", ["-p", "/usage", "--output-format", "json"], on ? { timeout: 25000, on } : { timeout: 25000 });
     if (res.code === 127 || /not found|ENOENT|no such file/i.test(res.stderr ?? "")) return null; // not installed: hide
     if (res.code !== 0) return { error: res.stderr?.trim() || "agy /usage failed" };
     const parsed = JSON.parse(res.stdout);
@@ -234,7 +242,7 @@ export default class WorkspaceStatusUsage extends View {
     });
 
     cx.spawn(async (cx) => {
-      const cachedAgy = await readAgyCache();
+      const cachedAgy = await readAgyCache(machineOn(shared("space-folders.machine")));
       if (cachedAgy && !shared("usage.data")?.agy) {
         setShared("usage.data", { ...(shared("usage.data") ?? {}), agy: cachedAgy });
       }
@@ -246,6 +254,8 @@ export default class WorkspaceStatusUsage extends View {
     cx.timer.every(2000, (cx) => this.pollMedia(cx));
     this.sysBusy = false;
     this.sysPrev = null;
+    this.sysOn = null;
+    this.unames = {};
     this.sysHist = null;
     for (const k of ["pillHovered", "cardHovered", "pinned", "open"]) setShared(`sys.${k}`, false);
     cx.timer.every(1500, (cx) => this.pollSys(cx));
@@ -326,11 +336,14 @@ export default class WorkspaceStatusUsage extends View {
     if (this.refreshing) return;
     this.refreshing = true;
     setShared("usage.loading", true);
+    const on = machineOn(shared("space-folders.machine"));
     try {
       await loadSettings();
-      const [claude, agy] = await Promise.all([fetchClaudeUsage(), fetchAgyUsage()]);
-      const prev = shared("usage.data") ?? {};
+      const [claude, agy] = await Promise.all([fetchClaudeUsage(on), fetchAgyUsage(on)]);
+      const prev0 = shared("usage.data") ?? {};
+      const prev = (prev0.machine ?? "") === (on ?? "") ? prev0 : {};
       setShared("usage.data", {
+        machine: on ?? "",
         claude: claude?.error && prev.claude && !prev.claude.error ? { ...prev.claude, staleError: claude.error } : claude,
         agy: agy?.error && prev.agy?.groups?.length ? prev.agy : agy,
         updatedAt: Date.now(),
@@ -516,10 +529,25 @@ export default class WorkspaceStatusUsage extends View {
     const open = Boolean(shared("sys.open"));
     if (open && cfg.showDisk && cfg.showProcs) this.scanDisk(cx);
     if (Date.now() - (this.sysPrev?.at ?? 0) < (open ? 1400 : cfg.sysInterval * 1000 - 100)) return;
+    const on = machineOn(shared("space-folders.machine"));
+    if (on !== this.sysOn) {
+      this.sysOn = on;
+      this.sysPrev = null;
+    }
     this.sysBusy = true;
     cx.spawn(async () => {
       try {
-        const env = { mac: window()?.platform === "macos", exec, readTextFile, herdr: cfg.showHerdr, segments: SEGMENTS.filter((seg) => cfg[seg.key]) };
+        let mac = window()?.platform === "macos";
+        if (on) {
+          if (!(on in this.unames)) {
+            let out = "";
+            try { out = (await exec("uname", ["-s"], { on })).stdout ?? ""; } catch {}
+            this.unames[on] = /^Darwin/.test(out.trim());
+            return;
+          }
+          mac = this.unames[on];
+        }
+        const env = machineEnv({ mac, exec, readTextFile, herdr: cfg.showHerdr, segments: SEGMENTS.filter((seg) => cfg[seg.key]) }, on, mac);
         const [s, detail] = await Promise.all([readStats(env, this.sysPrev), open && cfg.showProcs ? readDetail(env) : null]);
         this.sysPrev = s;
         this.sysHist = pushHist(this.sysHist, s);
@@ -773,9 +801,13 @@ export default class WorkspaceStatusUsage extends View {
     const sidePanel = findNode(rootLayout, "panel");
     const panelBody = findNode(rootLayout, "panel-body");
     const prsPanelOpen = Boolean(sidePanel && !sidePanel.hidden && panelBody?.active === "prs");
-    const list = agents();
+    const list = agentsOn(agents(), shared("space-folders.machine"));
     const needs = list.filter((a) => a.status === "blocked").length;
-    const data = shared("usage.data");
+    const usageOn = machineOn(shared("space-folders.machine"));
+    const rawData = shared("usage.data");
+    const usageStale = (rawData?.machine ?? "") !== (usageOn ?? "");
+    if (usageStale && !this.refreshing && !checking()) cx.spawn(async (cx) => this.refresh(cx));
+    const data = usageStale ? undefined : rawData;
     const live = shared("usage.settings");
     if (live) Object.assign(cfg, live);
     const isOpen = Boolean(shared("usage.open"));
@@ -834,7 +866,7 @@ export default class WorkspaceStatusUsage extends View {
           .when(needs > 0, (e2) => e2.child(div().text_color(t.blocked).child(`· ${needs} needs you`))),
       ))
       .when(cfg.showUsage, (el) => el.child(
-        Popup.new("usage-popup", usageSeg.pill({ data, agent: activeAgent, ctx: this.ctxByTerm[activeAgent?.term], loading: shared("usage.loading"), open: isOpen }, t, usageUi)
+        Popup.new("usage-popup", usageSeg.pill({ data, agent: activeAgent, ctx: this.ctxByTerm[activeAgent?.term], loading: shared("usage.loading") || usageStale, open: isOpen }, t, usageUi)
           .on_mouse_move((e) => {
             this.pillRect = e.bounds;
           })
@@ -870,7 +902,7 @@ export default class WorkspaceStatusUsage extends View {
                 t,
                 data: data ?? {},
                 pinned: Boolean(shared("usage.pinned")),
-                loading: Boolean(shared("usage.loading")),
+                loading: Boolean(shared("usage.loading")) || usageStale,
                 onHover: (hovered, cx) => {
                   setShared("usage.cardHovered", hovered);
                   if (!hovered && !shared("usage.pinned")) {
