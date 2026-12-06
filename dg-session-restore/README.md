@@ -36,7 +36,13 @@ The block is invisible until a restart leaves Claude sessions behind. Herdr does
 - After a restart, a pane that is an idle shell but was running Claude is listed on the card: `N Claude sessions were stopped by a restart`, one line per pane with its location.
 - **Resume all** sends `cd '<folder>' && command claude --resume <id>` to each listed pane that is still an idle shell. Panes that are busy are skipped and stay listed. A toast reports `Resumed N`.
 - **Dismiss** closes the card and removes those entries from the snapshot.
-- Nothing is resumed on its own, and there are no settings.
+- After a restart, panes listed on the card are resumed automatically (no click needed); the card only stays for panes that could not be resumed. Two settings live under Settings > Sessions: **Resume sessions after restart** (on by default; off means nothing is resumed on its own and the card keeps its Resume all button) and Hibernate (off by default).
+
+### Hibernate (optional)
+
+Turn on **Hibernate idle sessions** in Settings > Sessions (idle time 10, 20, 30 or 60 minutes, default 30). An idle Claude session in a tab you have not looked at for that long is stopped (`kill -TERM`; the pane keeps its shell). When you focus that tab again, the mod types `claude --resume <id>` and the old conversation comes back.
+
+A session is never stopped while it is working, has a result you have not seen, runs a Bash command or monitor, has had a subagent write in the last idle period, or is in the tab you are looking at. Hibernated panes are listed in `~/.config/herdr-app/data/dg-session-restore/hibernated.json` (`claude --resume <id>` by hand if a pane is ever closed). Turning the setting off stops new hibernation; tabs already hibernated still wake when you focus them. A half-typed prompt and a `/loop` timer in a hibernated session are lost.
 
 ## Limits
 

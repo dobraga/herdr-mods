@@ -43,6 +43,7 @@ const SECTIONS = [
   { id: "usage", title: "Status bar", icon: "frame/settings/refresh.svg" },
   { id: "tasks", title: "Tasks", icon: "mods/dg-tasks/tasks.svg" },
   { id: "inbox", title: "Inbox", icon: "mods/dg-inbox/inbox.svg" },
+  { id: "sessions", title: "Sessions", icon: "frame/settings/refresh.svg" },
   { id: "updates", title: "Updates", icon: "frame/settings/refresh.svg" },
   { id: "privacy", title: "Privacy", icon: "frame/settings/shield.svg" },
 ];
@@ -131,6 +132,7 @@ export default class SettingsCustom extends View {
         this.load(),
         this.loadChatState(),
         ...(this.section === "machines" ? [this.loadMachines()] : []),
+        ...(this.section === "sessions" ? [this.loadSessionsSettings()] : []),
       ]);
       cx.notify();
     });
@@ -469,6 +471,56 @@ export default class SettingsCustom extends View {
       .child(this.row(t, "Keep seen and dismissed", "How long the Inbox remembers what you handled.", pills([7, 14, 30, 90].map((d) => pill(`st-inbox-ret-${d}`, get("retentionDays", 14) === d, `${d} days`, (cx) => this.updateInbox((o) => set(o, "retentionDays", d), cx))))))
       .when(Boolean(this.inboxError), (el) => el.child(div().pt(12).text_size(12.5).text_color(t.ansi1).child(this.inboxError)))
       .child(div().pt(12).text_size(12).text_color(t.dim).child(`Settings file: ${this.inboxSettingsFile()}`));
+  }
+
+  // Sessions -------------------------------------------------------------
+  // data/dg-session-restore/settings.json: read by dg-session-restore. The raw object is kept so keys we do not show survive a save.
+
+  sessionsSettingsFile() {
+    return `${appHome()}/data/dg-session-restore/settings.json`;
+  }
+
+  async loadSessionsSettings() {
+    try { this.sessionsRaw = JSON.parse((await readTextFile(this.sessionsSettingsFile())) || "{}") ?? {}; } catch { this.sessionsRaw = {}; }
+  }
+
+  updateSessions(mutate, cx) {
+    const next = JSON.parse(JSON.stringify(this.sessionsRaw ?? {}));
+    mutate(next);
+    this.sessionsRaw = next;
+    this.sessionsError = null;
+    cx.notify();
+    this.sessionsTask?.cancel();
+    this.sessionsTask = cx.timer.after(400, async (cx) => {
+      try {
+        await fs.mkdir(`${appHome()}/data/dg-session-restore`, { recursive: true });
+        const file = this.sessionsSettingsFile();
+        await writeTextFile(file, JSON.stringify(this.sessionsRaw, null, 2) + "\n", await readTextFile(file));
+      } catch (e) {
+        this.sessionsError = String(e?.message ?? e);
+        notify({ title: "Failed to save Sessions settings", body: this.sessionsError, level: "error" });
+      } finally { cx.notify(); }
+    });
+  }
+
+  sessionsTab(t) {
+    const hib = this.sessionsRaw?.hibernate;
+    const on = hib?.enabled === true;
+    const idle = [10, 20, 30, 60].includes(hib?.idleMinutes) ? hib.idleMinutes : 30;
+    const set = (fn, cx) => this.updateSessions((o) => { if (!o.hibernate || typeof o.hibernate !== "object") o.hibernate = {}; fn(o.hibernate); }, cx);
+    const pill = (n) => div()
+      .id(`st-sess-idle-${n}`).px(10).py(5).rounded(7).cursor_pointer().text_size(12.5).border_1()
+      .border_color(idle === n ? t.accent : t.border).bg(idle === n ? t.selected : t.raised).text_color(idle === n ? t.foreground : t.muted)
+      .hover((x) => x.bg(t.hover)).on_click((_e, cx) => set((h) => { h.idleMinutes = n; }, cx)).child(`${n} min`);
+    const autoOn = this.sessionsRaw?.autoResume !== false;
+    return v_flex()
+      .w_full()
+      .child(this.heading(t, "Sessions"))
+      .child(this.row(t, "Resume sessions after restart", "Types claude --resume into each terminal whose Claude session a Herdr restart stopped. Off: nothing is resumed on its own and the Resume all card stays available.", this.toggle(t, "st-sess-auto", autoOn, (_e, cx) => this.updateSessions((o) => { o.autoResume = !autoOn; }, cx))))
+      .child(this.row(t, "Hibernate idle sessions", "Stops an idle Claude session whose tab you have not looked at for a while and resumes it when you return to the tab. Sessions with a running command, monitor or subagent, or a result you have not seen, are never stopped.", this.toggle(t, "st-sess-hib", on, (_e, cx) => set((h) => { h.enabled = !on; }, cx))))
+      .child(div().w_full().opacity(on ? 1 : 0.55).child(this.row(t, "Idle for", "How long the tab stays unvisited and the session idle before it is stopped.", h_flex().gap(6).flex_wrap().children([10, 20, 30, 60].map(pill)))))
+      .when(Boolean(this.sessionsError), (el) => el.child(div().pt(12).text_size(12.5).text_color(t.ansi1).child(this.sessionsError)))
+      .child(div().pt(12).text_size(12).text_color(t.dim).child(`Settings file: ${this.sessionsSettingsFile()}`));
   }
 
   // Ignored names: chips + add input. Matching is per path segment, so an entry with "/" can never match.
@@ -1809,6 +1861,7 @@ export default class SettingsCustom extends View {
               if (s.id === "machines") cx.spawn(async (cx) => { await this.loadMachines(); cx.notify(); });
               if (s.id === "git") this.profilesCtrl.ensureLoaded(cx);
               if (s.id === "inbox") { this.ensureInboxInputs(); cx.spawn(async (cx) => { await this.loadInboxSettings(); cx.notify(); }); }
+              if (s.id === "sessions") cx.spawn(async (cx) => { await this.loadSessionsSettings(); cx.notify(); });
               if (s.id === "tasks") cx.spawn(async (cx) => { await this.loadTasksSettings(); cx.notify(); });
               if (s.id === "usage") cx.spawn(async (cx) => { await this.loadUsageSettings(); cx.notify(); });
               if (s.id === "files") cx.spawn(async (cx) => { await this.loadFilesSettings(); cx.notify(); });
@@ -1913,6 +1966,8 @@ export default class SettingsCustom extends View {
                                 ? this.tasksTab(t)
                                 : this.section === "inbox"
                                 ? this.inboxTab(t)
+                                : this.section === "sessions"
+                                ? this.sessionsTab(t)
                                 : this.section === "privacy"
                                   ? this.privacy(t)
                                   : this.updates(t),

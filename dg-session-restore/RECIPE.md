@@ -48,21 +48,59 @@ toast says `Could not resume <where>` and that row stays.
   "cd '<cwd>' && command claude --resume <id>"` (POSIX single-quote escaping).
 - `Dismiss` clears the whole lost list and removes those entries from the
   snapshot.
-- No auto-resume, no palette command, no settings.
+- Auto-resume: after a tick, lost sessions not yet tried are resumed without a
+  prompt (same path as `Resume all`; failures stay on the card).
+- Hibernate (opt-in, off by default): `~/.config/herdr-app/data/dg-session-restore/settings.json`
+  `{"hibernate": {"enabled": false, "idleMinutes": 30}}`, written by dg-settings,
+  read on every tick (bad file or `idleMinutes` not in 10/20/30/60: off / 30).
+  After the snapshot is saved, if on, each live Claude pane is checked by the pure
+  `blocker(input)` in `hibernate.js`, first match wins: setting off, not Claude,
+  no `herdr.tab`/`herdr.space` label, tab is the focused tab, tab seen focused
+  less than N min ago, Herdr row status not `idle` (`working`, unseen `done`),
+  sessions file not `idle` for N min or pid mismatch, a direct child of Claude
+  whose args contain `/shell-snapshots/snapshot-` (Bash, background Bash,
+  Monitor) or `ps` failed, a `subagents/agent-*.jsonl` modified in the last N min
+  or unknown. The cheap checks run first; `ps` and `find` run only for a
+  candidate. The pass is skipped unless some live terminal's `herdr.tab` label
+  equals `focused().tab`.
+- `hibernate()` re-reads the sessions file (same `sessionId`, still idle),
+  re-checks focus, writes the entry to `hibernated.json`
+  (`{version: 1, entries: {<address>: {sessionId, cwd, where, space, tab, at}}}`),
+  sends `kill -TERM <claude pid>`, drops the address from the snapshot (so a
+  restart never auto-resumes it), waits 3 s and re-reads the terminal. If Claude
+  is still there: entry removed, session added to an in-memory refused set,
+  error toast `Claude did not exit in <where>`. Any other failure: error toast
+  `Could not hibernate <where>` and the entry is removed.
+- A 1 s timer reads `focused()` (no `hc` call), records when each tab was last
+  seen, and wakes the focused tab's entries: not live: drop; Claude running:
+  keep for 15 s after `at` (still exiting), then drop; shell busy: keep, retry
+  after 5 s; no transcript (`test -s`): toast `Nothing to resume in <where>` and
+  drop; else `hc send <address> "cd '<cwd>' && command claude --resume <id>"` and
+  drop. It runs whatever the setting says. Entries whose terminal is absent or
+  not `live` in `hc ls` are pruned each tick (only when `hc ls` returned rows).
+- `acting` is held for the whole of `hibernate()` and `wake()`; the tick and
+  the focus timer skip while it is set.
+- No palette command.
 
 ## Built from
 
 - `mod.json`: `{"place": "none", "title": "Session restore"}`. It is shown only
   through a layout floating block.
-- `restore.js`: pure, no `herdr` or `gpui-kit` imports, tested with `bun test`.
+- `restore.js`: pure, no `herdr` or `gpui-kit` imports, tested with `bun test`
+  (or `node --test`; `restore.test.mjs` and `hibernate.test.mjs` use `node:test`).
   Exports `parseSession(text)`, `isClaude(info)`,
   `next(prev, {rows, gets, sessions}, bootId, now)` returning `{snapshot, lost}`,
   `projectDir(cwd)`, `shellQuote(s)`, `resumeLine(entry)`.
+- `hibernate.js`: pure, same rules. Exports `blocker(input)` (reason or `null`),
+  `parseSettings(text)`, `parseActivity(text)`, `childBlocks(psText)`,
+  `parseHibernated(text)`, `wakeTargets(hib, tab)`.
 - `main.js`: one floating view, its tick and I/O, the card.
-- Imports: `View, div` from `gpui-kit`; `props, hc, exec, readTextFile,
-  writeTextFile, notify` from `herdr`.
-- Programs run: `hc` (`ls`, `get`, `send`), `exec` for `cat` on the boot id and
-  `test -s` on a transcript. No network access.
+- Imports: `View, div` from `gpui-kit`; `hc, exec, readTextFile, writeTextFile,
+  notify, focused, home, appHome` from `herdr`.
+- Programs run: `hc` (`ls`, `get`, `send`), `exec` for `cat` on the boot id,
+  `test -s` on a transcript, and for hibernate `ps --ppid <pid> -o args=`,
+  `find ... -mmin` under the session's `subagents` folder, `kill -TERM`, `sleep`.
+  No network access.
 - Layout hook: the layout's `floating` list holds
   `{"id": "session-restore", "edge": "bottom", "align": "end", "content": {"mod": "dg-session-restore"}}`.
   The mod does not write the layout.
@@ -71,9 +109,19 @@ toast says `Could not resume <where>` and that row stays.
 
 ## Watch out
 
-- It runs `hc` on every tick (15 s). Keep the interval; do not poll faster.
-- It writes one file, the snapshot, under `~/.config/herdr-app/data/dg-session-restore/`.
+- It runs `hc` on every tick (15 s). Keep the interval; do not poll faster. The
+  1 s focus timer must not call `hc` unless the focused tab has a hibernated
+  entry.
+- It writes two files, `snapshot.json` and `hibernated.json`, under
+  `~/.config/herdr-app/data/dg-session-restore/`; it reads `settings.json` there.
   It reads `~/.claude/sessions/` and `~/.claude/projects/` and never writes there.
+- Hibernate depends on private Claude Code formats: the sessions file fields
+  (`pid`, `status`, `statusUpdatedAt`), the `/shell-snapshots/snapshot-` path in
+  Bash/Monitor child args, and `projects/<dir>/<id>/subagents/agent-*.jsonl`. If
+  one changes, `blocker` fails safe (nothing is hibernated).
+- `kill -TERM` is the stop signal; Claude's handling of it is checked live. A
+  half-typed prompt and `/loop` or ScheduleWakeup timers are lost on hibernate.
+  `focused().tab` is assumed to equal the `herdr.tab` label; the pass checks it.
 - `boot_id` is needed: pids restart low after a reboot, so a shell pid alone can
   repeat. If the boot id is null, the mod relies on the shell pid only.
 - Never resume a pane whose Claude was quit: the rule above must drop it first.
@@ -104,3 +152,11 @@ toast says `Could not resume <where>` and that row stays.
   pane, the old conversation shows, and the toast says `Resumed N`.
 - `Dismiss` closes the card and removes those entries from the snapshot.
 - A pane with a busy program (for example `vim`) is not offered until it is idle.
+- `bun test dg-session-restore/tests` (or `node --test`) also runs
+  `hibernate.test.mjs` with 0 failures.
+- Live steps for Hibernate (see the plan spec, M1-M5): Settings > Sessions
+  toggle on and 10 min writes `settings.json`; an idle unfocused Claude tab
+  becomes a shell after 10 min and `claude --resume <id>` runs when focused; a
+  tab with a running `sleep`, a Monitor or a background subagent is left alone;
+  a tab on a permission prompt is left alone; a typed draft is noted, not
+  guaranteed.
