@@ -431,7 +431,7 @@ export default class ChangesTabs extends View {
           mod: "dg-changes",
           kind: "popup",
           width: 280,
-          height: Math.min(branches.length, 9) * 28 + 58,
+          height: Math.min(branches.length, 9) * 28 + 58 + 56, // + room for the switch error line
           props: { branchMenu: { root: r.root, repoName: r.name, on, current: r.branch, branches } },
         });
       } catch (e) {
@@ -652,12 +652,28 @@ export default class ChangesTabs extends View {
     if (this.branchMenu) {
       const { root, on, current, branches, overlay, repoName: rname } = this.branchMenu;
       const list = branches.filter((b) => !this.query || b.name.toLowerCase().includes(this.query));
-      const switchTo = (b) => {
-        closeOverlay(overlay);
+      // The popup stays open until git answers: on failure the error shows inside it (a toast
+      // fired from an already-closed popup was never seen), on success it closes.
+      const switchTo = (b, cx) => {
+        if (this.switching) return;
+        this.switching = b.name;
+        this.switchError = null;
+        cx.notify();
         const args = b.remote ? ["switch", "--track", `origin/${b.name}`] : ["switch", b.name];
-        exec("git", args, { cwd: root, on, timeout: 60000 }).then((r) => {
-          if (r.code !== 0) notify({ title: `${rname}: switch to ${b.name} failed`, body: (r.stderr || r.stdout || "").trim().slice(0, 300), level: "error", timeout: 8000 });
-          else notify({ title: `${rname}: on ${b.name}`, level: "success", timeout: 2500 });
+        cx.spawn(async (cx) => {
+          try {
+            const r = await exec("git", args, { cwd: root, on, timeout: 60000 });
+            if (r.code !== 0) this.switchError = (r.stderr || r.stdout || "git switch failed").trim().slice(0, 300);
+            else {
+              notify({ title: `${rname}: on ${b.name}`, level: "success", timeout: 2500 });
+              closeOverlay(overlay);
+            }
+          } catch (e) {
+            this.switchError = String(e).slice(0, 300);
+          } finally {
+            this.switching = null;
+            cx.notify();
+          }
         });
       };
       return v_flex()
@@ -699,14 +715,16 @@ export default class ChangesTabs extends View {
                       .rounded(6)
                       .cursor_pointer()
                       .hover((s) => s.bg(t.hover))
-                      .on_click(() => (b.name === current && !b.remote ? closeOverlay(overlay) : switchTo(b)))
+                      .on_click((_e, cx) => (b.name === current && !b.remote ? closeOverlay(overlay) : switchTo(b, cx)))
                       .child(div().w(10).text_size(11).text_color(t.accent).child(b.name === current && !b.remote ? "✓" : ""))
                       .child(div().flex_1().min_w(0).truncate().child(b.name))
                       .when(b.remote, (e) => e.child(div().text_size(10).text_color(t.dim).child("origin"))),
                   )
                 : [div().p(8).text_color(t.dim).child("No matching branches")],
             ),
-        );
+        )
+        .when(this.switching, (e) => e.child(div().flex_none().px(10).py(4).text_size(11).text_color(t.dim).child(`Switching to ${this.switching}…`)))
+        .when(this.switchError, (e) => e.child(div().flex_none().px(10).py(4).text_size(11).text_color(t.ansi1).child(this.switchError)));
     }
     if (this.contextMenu) {
       const { path, fullPath, overlay, spaceId, root, on, name, isDir } = this.contextMenu;
