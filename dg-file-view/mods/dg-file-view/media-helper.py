@@ -830,8 +830,8 @@ def find_tool(name):
     if found:
         return found
     for d in ("/opt/homebrew/bin", "/usr/local/bin", os.path.expanduser("~/.cargo/bin"), os.path.expanduser("~/.npm-global/bin"), os.path.expanduser("~/.local/bin")):
-        cand = os.path.join(d, name)
-        if os.access(cand, os.X_OK):
+        cand = shutil.which(name, path=d)  # honours PATHEXT, so mmdr.exe is found on Windows
+        if cand:
             return cand
     return None
 

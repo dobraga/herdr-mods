@@ -7,15 +7,16 @@ const TILE_PALETTE = ["ansi4", "ansi5", "ansi2", "ansi3", "ansi6", "ansi1"];
 
 export async function runPythonHelper(scriptName, args = [], { timeout = 30000 } = {}) {
   const scriptPath = `${appHome()}/mods/dg-file-view/${scriptName}`;
+  // The first interpreter that starts wins: /usr/bin/python3 on Linux/macOS, then python3, python and py (Windows).
+  // Only a "cannot start" error moves on to the next; a timeout or a helper failure is reported as is.
+  const MISSING = /not found|No such file|cannot start|cannot run|cannot find|os error [23]\b/i;
   let res;
-  try {
-    res = await exec("/usr/bin/python3", [scriptPath, ...args], { timeout });
-  } catch (e) {
-    const msg = String(e || "");
-    if (msg.includes("not found") || msg.includes("No such file") || msg.includes("cannot start")) {
-      res = await exec("python3", [scriptPath, ...args], { timeout });
-    } else {
-      throw e;
+  for (const py of ["/usr/bin/python3", "python3", "python", "py"]) {
+    try {
+      res = await exec(py, [scriptPath, ...args], { timeout });
+      break;
+    } catch (e) {
+      if (py === "py" || !MISSING.test(String(e || ""))) throw e;
     }
   }
 
