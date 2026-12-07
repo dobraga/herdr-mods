@@ -1185,7 +1185,12 @@ export default class Spaces extends View {
     if (picker) {
       const sel = selMachine();
       const mine = rows.filter((r) => (r.w.machine ?? null) === sel);
-      if (!mine.length) return [this.machineLoading(sel) ? this.loadingRow(sel, t, collapsed) : this.emptyMachineRow(sel, t, collapsed)];
+      if (!mine.length) {
+        if (this.machineLoading(sel)) return [this.loadingRow(sel, t, collapsed)];
+        // A connected machine with no spaces still shows its folders (they live in its file), then "New space there".
+        const connected = !sel || this.connectedNames().includes(sel);
+        return [...(connected ? this.foldered([], sel, t, collapsed, { seen }) : []), this.emptyMachineRow(sel, t, collapsed)];
+      }
       return this.foldered(mine, sel, t, collapsed, { seen });
     }
     const local = rows.filter((r) => !r.w.machine);
