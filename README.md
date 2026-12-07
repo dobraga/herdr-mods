@@ -146,6 +146,7 @@ The `browser-use` skill on a remote can drive a Chrome on the main PC (the compu
    powershell -ExecutionPolicy Bypass -File main-pc-browser.ps1 -Server <remote> -Install
    ```
    It registers and starts the logon task "Herdr main PC browser". A Chrome window opens with an empty profile: log in there once to the sites agents need. `-Uninstall` removes the task and the tunnel.
+   To use your everyday Brave (with its logins) instead, install with `-Brave`: it opens Brave with `--remote-debugging-port=9333` on its normal profile. If Brave is already open without that port, close it fully; the task starts it with the port and notes `brave-without-port` in `%LOCALAPPDATA%\HerdrBrowser\main-pc-browser.log` until then. Anything on the remote can then drive all your Brave tabs and logins.
 4. Check from the remote: `curl -s http://127.0.0.1:9333/json/version` prints the Chrome version and a `ws://127.0.0.1:9333/...` URL.
 
 While the main PC is off or asleep, browser-use on the remote fails at once with "BU_CDP_URL=http://127.0.0.1:9333 refused the connection". While the tunnel is up, any program on the remote can drive that Chrome, so log in there only to what agents need.
