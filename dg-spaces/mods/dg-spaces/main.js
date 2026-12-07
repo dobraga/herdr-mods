@@ -102,6 +102,8 @@ async function readFolders(machine) {
 const homes = {};
 async function expand(machine, path) {
   if (!path?.startsWith("~")) return path;
+  // This computer: Herdr's home(), not Git sh's $HOME ("/c/Users/..." is no Windows folder).
+  if (!machine) return home() + path.slice(1);
   homes[key(machine)] ??= (await exec("sh", ["-c", 'printf %s "$HOME"'], { on: machine })).stdout.trim();
   return homes[key(machine)] + path.slice(1);
 }
