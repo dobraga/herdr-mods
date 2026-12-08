@@ -1,9 +1,9 @@
-// Usage gauges: Claude / Antigravity subscription windows (and the focused agent's context) as a top-level bar item.
+// Usage gauges: Claude / Antigravity / OpenCode subscription windows (and the focused agent's context) as a top-level bar item.
 // Pure: no gpui-kit and no usage-settings.js import (usage-settings.js imports this registry). The host passes `ui`
 // ({ div, svg, h_flex, cfg, usageColor }). The host keeps the hover/click handlers and the popup (usage-card.js).
 
 const H = 3600000;
-export const WINDOW_MS = { "5h": 5 * H, "7d": 168 * H, weekly: 168 * H };
+export const WINDOW_MS = { "5h": 5 * H, "7d": 168 * H, weekly: 168 * H, monthly: 30 * 24 * H };
 
 export function formatReset(iso) {
   if (!iso) return "";
@@ -49,7 +49,7 @@ export function matchAgyGroup(groups, modelName) {
 
 const ctxColor = (pct, t, cfg) => (pct >= cfg.ctxCritical ? t.ansi1 : pct >= cfg.ctxWarn ? t.blocked : t.muted);
 
-/** Pill content: the focused Claude/AGY agent's Ctx + windows, or the worst windows of both when none is focused.
+/** Pill content: the focused Claude/AGY/OpenCode agent's Ctx + windows, or the worst/active windows of all when none is focused.
  *  `s` = { data (shared "usage.data"), agent ({ kind, term } | null), ctx (that terminal's statusline json) }. */
 export function pillItems({ data, agent, ctx }, t, { cfg, usageColor }) {
   if (agent?.kind === "claude") {
@@ -88,6 +88,26 @@ export function pillItems({ data, agent, ctx }, t, { cfg, usageColor }) {
     return { icon: "agy", items };
   }
 
+  if (agent?.kind === "opencode") {
+    const items = [];
+    if (ctx?.agent === "opencode" && typeof ctx.ctx_pct === "number") {
+      const p = Math.round(ctx.ctx_pct);
+      items.push({ label: `Ctx ${p}%`, pct: p, color: ctxColor(p, t, cfg) });
+    }
+    const go = data?.opencode?.go;
+    for (const [m, prefix, ms] of [
+      [go?.rolling, "5h", WINDOW_MS["5h"]],
+      [go?.weekly, "W", WINDOW_MS.weekly],
+      [go?.monthly, "M", WINDOW_MS.monthly],
+    ]) {
+      if (!m) continue;
+      const p = Math.round(m.percent ?? 0);
+      const pace = paceOf(m.resetsAt, ms);
+      items.push({ label: `${prefix} ${p}%`, pct: p, reset: m.resetsAt, pace, color: usageColor(p, pace, t, t.muted) });
+    }
+    return { icon: "opencode", items };
+  }
+
   const items = [];
   const add = (icon, wins) => {
     wins.filter(Boolean).forEach((w, i) => {
@@ -108,6 +128,11 @@ export function pillItems({ data, agent, ctx }, t, { cfg, usageColor }) {
     return { label, p: bucketUsed(b), reset: b.resetTime, ms };
   };
   add("agy", [worst("5h", "5h", WINDOW_MS["5h"]), worst("weekly", "W", WINDOW_MS.weekly)]);
+  const ocGo = data?.opencode?.go;
+  add("opencode", [
+    ocGo?.rolling && { label: "5h", p: Math.round(ocGo.rolling.percent ?? 0), reset: ocGo.rolling.resetsAt, ms: WINDOW_MS["5h"] },
+    ocGo?.weekly && { label: "W", p: Math.round(ocGo.weekly.percent ?? 0), reset: ocGo.weekly.resetsAt, ms: WINDOW_MS.weekly },
+  ]);
   return { items };
 }
 
@@ -128,7 +153,7 @@ function gauge(pct, color, t, pace, { div, svg, cfg }) {
 }
 
 const brandIcon = (name, t, loading, svg) =>
-  svg(`mods/dg-status-bar/icons/${name}.svg`).size(name === "agy" ? 10 : 13).flex_none().text_color(loading ? t.working : t.muted);
+  svg(`mods/dg-status-bar/icons/${name}.svg`).size(name === "agy" ? 10 : name === "opencode" ? 11 : 13).flex_none().text_color(loading ? t.working : t.muted);
 
 const pct = { kind: "stepper", step: 5, min: 0, max: 100, unit: "%" };
 
@@ -138,7 +163,7 @@ export default {
   group: "item",
   order: 5,
   title: "Usage gauges",
-  about: "Claude / Antigravity subscription gauges and their popup.",
+  about: "Claude / Antigravity / OpenCode subscription gauges and their popup.",
   defaultOn: true,
 
   // Sub-settings (rendered by dg-settings from describe()). Defaults equal the cfg defaults in usage-settings.js;

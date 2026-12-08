@@ -48,13 +48,14 @@ function meterRow(id, label, pct, resetIso, t, windowMs) {
 export function usageCard({ t, data, pinned, loading, onHover, onMove, onRefresh, onDismiss }) {
   const claude = data?.claude;
   const agy = data?.agy;
+  const opencode = data?.opencode;
   const stop = (_e, cx) => cx.stop_propagation();
 
   // Transparent wrapper: its bottom padding lifts the card off the status bar and still counts as "hovered".
-  return v_flex().id("usage-card-hit").pb(12).on_hover(onHover).on_mouse_move(onMove).child(card({ t, data, claude, agy, pinned, loading, onRefresh, onDismiss, stop }));
+  return v_flex().id("usage-card-hit").pb(12).on_hover(onHover).on_mouse_move(onMove).child(card({ t, data, claude, agy, opencode, pinned, loading, onRefresh, onDismiss, stop }));
 }
 
-function card({ t, data, claude, agy, pinned, loading, onRefresh, onDismiss, stop }) {
+function card({ t, data, claude, agy, opencode, pinned, loading, onRefresh, onDismiss, stop }) {
   return v_flex()
     .id("usage-card")
     .w(356)
@@ -190,6 +191,47 @@ function card({ t, data, claude, agy, pinned, loading, onRefresh, onDismiss, sto
                           );
                         }),
                     ),
+                ),
+              ),
+            ),
+        ))
+        .when(Boolean(opencode), (root) => root.child(
+          v_flex()
+            .p(10)
+            .gap(8)
+            .rounded(8)
+            .bg(t.background)
+            .border_1()
+            .border_color(t.border)
+            .child(
+              h_flex()
+                .items_center()
+                .gap(7)
+                .child(svg("mods/dg-status-bar/icons/opencode.svg").size(13).flex_none().text_color(t.foreground))
+                .child(div().flex_1().font_semibold().text_size(12).child("OpenCode"))
+                .when(Boolean(opencode?.go), (el) =>
+                  el.child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child("Go")),
+                ),
+            )
+            .when(Boolean(opencode?.error) && !opencode?.go && !opencode?.budgets?.length, (el) =>
+              el.child(div().text_size(11).text_color(t.dim).child(opencode.error)),
+            )
+            .when(Boolean(opencode?.go), (el) =>
+              el
+                .when(Boolean(opencode.go.rolling), (e2) =>
+                  e2.child(meterRow("oc-5h", "5h rolling", opencode.go.rolling.percent, opencode.go.rolling.resetsAt, t, WINDOW_MS["5h"])),
+                )
+                .when(Boolean(opencode.go.weekly), (e2) =>
+                  e2.child(meterRow("oc-7d", "Weekly", opencode.go.weekly.percent, opencode.go.weekly.resetsAt, t, WINDOW_MS.weekly)),
+                )
+                .when(Boolean(opencode.go.monthly), (e2) =>
+                  e2.child(meterRow("oc-30d", "Monthly", opencode.go.monthly.percent, opencode.go.monthly.resetsAt, t, WINDOW_MS.monthly)),
+                ),
+            )
+            .when(Boolean(opencode?.budgets?.length), (el) =>
+              el.children(
+                opencode.budgets.map((b, bi) =>
+                  meterRow(`oc-bud-${bi}`, `${b.label} ($${b.spent.toFixed(2)} / $${b.limit.toFixed(2)})`, b.percent, b.resetsAt, t),
                 ),
               ),
             ),

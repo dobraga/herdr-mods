@@ -1,8 +1,9 @@
-// Resolves the focused Claude/AGY agent, including hidden herdr-chat host terminals.
+// Resolves the focused Claude/AGY/OpenCode agent, including hidden herdr-chat host terminals.
 
 export function classifyAgent(key, app) {
   if (key === "claude" || app === "claude-code" || app === "claude") return "claude";
   if (key === "antigravity" || app === "antigravity" || app === "agy") return "agy";
+  if (key === "opencode" || app === "opencode") return "opencode";
   return null;
 }
 

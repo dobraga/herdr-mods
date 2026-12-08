@@ -2,7 +2,7 @@
 
 ![Workspace Status Usage in Herdr](preview.png)
 
-A status bar for the bottom of the Herdr window. It shows the computer name, git branch (with a PR chip and CI state when the branch has an open PR), the agent count, Claude Code and Antigravity subscription usage as small rings, a pull-requests button and a live CPU / memory / disk / GPU / network strip. On the right sit a now-playing media pill and the command-palette key hint. Hover the usage, system or media items for a detail card; click to pin it.
+A status bar for the bottom of the Herdr window. It shows the computer name, git branch (with a PR chip and CI state when the branch has an open PR), the agent count, Claude Code, Antigravity and OpenCode subscription usage as small rings, a pull-requests button and a live CPU / memory / disk / GPU / network strip. On the right sit a now-playing media pill and the command-palette key hint. Hover the usage, system or media items for a detail card; click to pin it.
 
 Derived from Herdr's workspace-status mod (Apache-2.0), see [NOTICE](../NOTICE).
 
@@ -40,7 +40,7 @@ The mod's `place` is `none`, so the layout has to mount it. Add a block at the b
 
 - **Bar:** computer (or remote machine), branch, "N agents" (with "K needs you" when an agent is blocked), usage pill, PRs button, system pill, media pill, palette hint.
 - **Machine:** pick a machine in the Spaces dropdown and the system stats, usage pill and agent count show that machine; media stays on this computer.
-- **Usage:** hover to open the card (5h session, 7d weekly, per-model limits, Claude Code and Antigravity); click to pin, click again to close. Refresh is automatic every 3 minutes.
+- **Usage:** hover to open the card (5h session, 7d weekly, per-model limits, Claude Code, Antigravity and OpenCode); click to pin, click again to close. Refresh is automatic every 3 minutes.
 - **System:** hover for sparklines and top processes (CPU, memory, Herdr memory, disk, GPU, network).
 - **Media:** prev / play-pause / next buttons, a seek bar and volume in the card.
 - **PRs:** click the PR chip or the PRs button to open the `prs` child of the `panel-body` stack and show the `panel` node in your layout; new PR events arrive as toasts.
@@ -53,7 +53,7 @@ The mod's `place` is `none`, so the layout has to mount it. Add a block at the b
 - **Network:** sends your Claude Code OAuth token to `api.anthropic.com` to read usage. The PR helper talks to GitHub / Bitbucket.
 - **Reads outside its folder:** `~/.claude/.credentials.json` (or the macOS Keychain entry), `~/.cache/agy-statusline/quota.json`, `~/.cache/herdr-statusline/`, `/proc`, and home-folder sizes via `du`. It creates `~/.cache/herdr-statusline/`.
 - **Remote machines:** the PR chip and counts follow the machine chosen in the Spaces dropdown; the PR sync runs there (needs `python3`, and `gh` for GitHub logins).
-- **Programs it runs:** `git`, `python3` (runs `dg-prs`'s `forge-helper.py`), `agy`, `ps`, `df`, `du`, `uptime`, `top`, `nvidia-smi`, `busctl` and `wpctl` (Linux), `nowplaying-cli` (macOS). Optional ones simply hide their part.
+- **Programs it runs:** `git`, `python3` (runs `dg-prs`'s `forge-helper.py`), `agy`, `opencode`, `ps`, `df`, `du`, `uptime`, `top`, `nvidia-smi`, `busctl` and `wpctl` (Linux), `nowplaying-cli` (macOS). Optional ones simply hide their part.
 - **Sibling mods:** `dg-prs` for the PR chip, counts and toasts; `dg-settings` to edit settings; `dg-spaces` for the PR profile. The layout needs `panel` and `panel-body` nodes with a `prs` child, and the `media-card` icons for media button icons.
 
 See [RECIPE.md](RECIPE.md) for how it is built.

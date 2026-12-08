@@ -25,6 +25,7 @@ import {
 } from "herdr";
 
 import { usageCard } from "./usage-card.js";
+import { fetchOpencodeUsage } from "./opencode-usage.js";
 import { cfg, applySettings, usageColor } from "./usage-settings.js";
 import { mediaCard } from "./media-card.js";
 import { readPlayers, pickActive, signature, sendCommand, pillLabel } from "./media.js";
@@ -343,13 +344,14 @@ export default class WorkspaceStatusUsage extends View {
     const on = machineOn(shared("space-folders.machine"));
     try {
       await loadSettings();
-      const [claude, agy] = await Promise.all([fetchClaudeUsage(on), fetchAgyUsage(on)]);
+      const [claude, agy, opencode] = await Promise.all([fetchClaudeUsage(on), fetchAgyUsage(on), fetchOpencodeUsage(exec, on)]);
       const prev0 = shared("usage.data") ?? {};
       const prev = (prev0.machine ?? "") === (on ?? "") ? prev0 : {};
       setShared("usage.data", {
         machine: on ?? "",
         claude: claude?.error && prev.claude && !prev.claude.error ? { ...prev.claude, staleError: claude.error } : claude,
         agy: agy?.error && prev.agy?.groups?.length ? prev.agy : agy,
+        opencode: opencode?.error && (prev.opencode?.go || prev.opencode?.budgets?.length) ? { ...prev.opencode, staleError: opencode.error } : opencode,
         updatedAt: Date.now(),
       });
     } finally {

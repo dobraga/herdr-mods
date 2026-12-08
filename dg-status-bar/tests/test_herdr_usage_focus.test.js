@@ -1,13 +1,15 @@
 import { test, expect } from "bun:test";
 import { classifyAgent, resolveFocusedAgent } from "../mods/dg-status-bar/agent-focus.js";
 
-test("classifyAgent recognizes Claude and AGY variants", () => {
+test("classifyAgent recognizes Claude, AGY, and OpenCode variants", () => {
   expect(classifyAgent("claude", "")).toBe("claude");
   expect(classifyAgent("program", "claude-code")).toBe("claude");
   expect(classifyAgent("program", "claude")).toBe("claude");
   expect(classifyAgent("antigravity", "")).toBe("agy");
   expect(classifyAgent("program", "antigravity")).toBe("agy");
   expect(classifyAgent("program", "agy")).toBe("agy");
+  expect(classifyAgent("opencode", "")).toBe("opencode");
+  expect(classifyAgent("program", "opencode")).toBe("opencode");
   expect(classifyAgent("codex", "codex")).toBeNull();
   expect(classifyAgent("pi", "pi")).toBeNull();
   expect(classifyAgent("shell", "zsh")).toBeNull();
@@ -29,6 +31,14 @@ test("resolves TUI Claude and AGY terminals directly", () => {
     terminals: [],
   });
   expect(agy).toEqual({ kind: "agy", term: "t2" });
+
+  const oc = resolveFocusedAgent({
+    focused: { space: "s1", tab: "tb3", pane: "p3", terminal: "t3" },
+    panes: [{ pane: "p3", tab: "tb3", terminal: "t3", app: "opencode", program: { key: "opencode" } }],
+    agents: [{ address: "t3", tab: "tb3", app: "opencode", program: { key: "opencode" } }],
+    terminals: [],
+  });
+  expect(oc).toEqual({ kind: "opencode", term: "t3" });
 });
 
 test("returns null for plain shell alone or split next to herdr-chat", () => {
@@ -88,6 +98,17 @@ test("resolves herdr-chat Claude (app: claude) and AGY (app: antigravity)", () =
     terminals: [{ address: "t73", labels: { "herdr-chat.role": "host" } }],
   });
   expect(agyChat).toEqual({ kind: "agy", term: "t73" });
+
+  const ocChat = resolveFocusedAgent({
+    focused: { space: "s1", tab: "tb3", pane: "p-chat3", terminal: null },
+    panes: [
+      { pane: "p-chat3", tab: "tb3", terminal: null, mod: "chat" },
+      { pane: "p-host3", tab: "tb3", terminal: "t74", app: "opencode", program: { key: "opencode" } },
+    ],
+    agents: [{ address: "t74", tab: "tb3", app: "opencode", program: { key: "opencode" } }],
+    terminals: [{ address: "t74", labels: { "herdr-chat.role": "host" } }],
+  });
+  expect(ocChat).toEqual({ kind: "opencode", term: "t74" });
 });
 
 test("split TUI + herdr-chat prioritizes host terminal and never leaks TUI when host is unsupported", () => {

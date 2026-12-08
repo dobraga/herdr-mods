@@ -138,3 +138,33 @@ test("usage pillItems: focused Claude shows Ctx + 5h + 7d; no agent shows both b
   expect(all.icon).toBeUndefined();
   expect(all.items.map((i) => [i.icon, i.label])).toEqual([["claude", "5h 42%"], [null, "7d 91%"], ["agy", "5h 70%"], [null, "W 10%"]]);
 });
+
+test("usage pillItems: focused OpenCode shows Ctx (when present) + 5h + W + M; unfocused appends OpenCode 5h + W when present", () => {
+  applySettings("{}");
+  const t = { muted: "m", blocked: "b", ansi1: "r" };
+  const usageColor = (pct, _pace, th, ok) => (pct >= cfg.critical ? th.ansi1 : pct >= cfg.warn ? th.blocked : ok);
+  const data = {
+    claude: { fiveHour: { utilization: 10, resets_at: null }, sevenDay: { utilization: 20, resets_at: null } },
+    agy: { groups: [{ name: "Gemini Models", buckets: [{ window: "5h", remainingPct: 80 }, { window: "weekly", remainingPct: 90 }] }] },
+    opencode: { go: { rolling: { percent: 15, resetsAt: null }, weekly: { percent: 62, resetsAt: null }, monthly: { percent: 95, resetsAt: null } } },
+  };
+  const ocNoCtx = pillItems({ data, agent: { kind: "opencode", term: "t3" }, ctx: null }, t, { cfg, usageColor });
+  expect(ocNoCtx.icon).toBe("opencode");
+  expect(ocNoCtx.items.map((i) => [i.label, i.color])).toEqual([["5h 15%", "m"], ["W 62%", "b"], ["M 95%", "r"]]);
+
+  const ocWithCtx = pillItems({ data, agent: { kind: "opencode", term: "t3" }, ctx: { agent: "opencode", ctx_pct: 40 } }, t, { cfg, usageColor });
+  expect(ocWithCtx.items.map((i) => [i.label, i.color])).toEqual([["Ctx 40%", "m"], ["5h 15%", "m"], ["W 62%", "b"], ["M 95%", "r"]]);
+
+  const all = pillItems({ data, agent: null }, t, { cfg, usageColor });
+  expect(all.items.map((i) => [i.icon, i.label])).toEqual([
+    ["claude", "5h 10%"], [null, "7d 20%"],
+    ["agy", "5h 20%"], [null, "W 10%"],
+    ["opencode", "5h 15%"], [null, "W 62%"],
+  ]);
+
+  const withoutOc = pillItems({ data: { ...data, opencode: null }, agent: null }, t, { cfg, usageColor });
+  expect(withoutOc.items.map((i) => [i.icon, i.label])).toEqual([
+    ["claude", "5h 10%"], [null, "7d 20%"],
+    ["agy", "5h 20%"], [null, "W 10%"],
+  ]);
+});
