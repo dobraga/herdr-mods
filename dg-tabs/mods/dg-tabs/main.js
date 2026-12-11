@@ -1,7 +1,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
 import { iconFor, iconPath } from "./icon-for.js";
-import { spaces, agents, panes, run, openOverlay, theme, window, shared, setShared, layout, settings, nextCommand, checking, exec, hc, notify } from "herdr";
+import { spaces, agents, panes, run, openOverlay, theme, window, shared, setShared, layout, settings, props as blockProps, nextCommand, checking, exec, hc, notify } from "herdr";
 import { randomBytes } from "crypto";
 import { dropPlace, mergeTab, terminalsOf, findTab } from "./move.js";
 import { pageTabs, pageShown, pageClickAction, closeAction, tabDrawnActive } from "./pages.js";
@@ -46,8 +46,8 @@ function label(tab, lead) {
 }
 
 export default class TabsFolders extends View {
-  init(props, cx) {
-    this.winControls = props?.window !== false; // the right-panel layout draws them in its own block (dg-nav part "window")
+  init(_props, cx) {
+    this.winControls = (blockProps() ?? _props ?? {}).window !== false; // the right-panel layout draws them in its own block (dg-nav part "window")
     this.pressed = null;
     this.scroll = ScrollHandle.new();
     this.swipe = { acc: 0, at: 0 };

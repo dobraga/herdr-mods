@@ -18,7 +18,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { theme, run, window, layout, shared, setShared, nextCommand, checking, focused, updates, appHome, readTextFile, spaces } from "herdr";
+import { theme, run, window, props as blockProps, layout, shared, setShared, nextCommand, checking, focused, updates, appHome, readTextFile, spaces } from "herdr";
 import { style, panel } from "./look.js";
 import { ITEMS, CAPS, shapeOf, itemsOf, initialState, parseCommand, reduce, layoutOps, focusChanged, findNode, stateFromLayout, navView, sameView, tooltipOf, groupOf, inboxBadge, prsBadge, spacesBadge, usageCritical } from "./nav.js";
 
@@ -37,12 +37,13 @@ const readRail = () => {
 const activeTab = () => spaces().find((sp) => sp.active)?.tabs?.find((tb) => tb.active)?.id ?? null;
 
 export default class Rail extends View {
-  init(props, cx) {
+  init(_props, cx) {
+    const props = blockProps() ?? _props ?? {};
     this.shape = "rail";
     this.state = initialState();
     // The right-panel layout's left-column footer (content.props.part "foot"): only the config buttons, no state or timers.
-    this.foot = props?.part === "foot";
-    this.winPart = props?.part === "window"; // the right-panel layout's window buttons, at the far right of the tab bar
+    this.foot = props.part === "foot";
+    this.winPart = props.part === "window"; // the right-panel layout's window buttons, at the far right of the tab bar
     if (this.foot || this.winPart || checking()) return;
     // rail.state breaks the Files/Changes tie after a restart and brings back the last Git side.
     const saved = readRail();
