@@ -1,7 +1,8 @@
 // Fast file editor, media previewer (image/SVG/audio/video), git diff viewer, and inline Open With screen.
 import { View, div, svg, list, image } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, TextView, Scrollbar, v_virtual_list, Input, InputState, SliderState, ScrollHandle, VirtualListScrollHandle } from "gpui-base";
-import { props, shared, setShared, spaces, panes, focused, run, exec, readTextFile, writeTextFile, watchFolder, theme, settings, home, checking, notify } from "herdr";
+import { props, shared, setShared, spaces, panes, focused, run, exec, readTextFile, writeTextFile, watchFolder, theme, settings, home, checking, notify, appHome } from "herdr";
+import * as fs from "fs/promises";
 import { colorRows, languageByTag, languageOf, tokenize } from "./syntax.js";
 import { parse, added, unified, split, widest, hunkPatch } from "./diff-model.js";
 import { guard, applyArgs } from "./git-guard.js";
@@ -462,6 +463,13 @@ export default class FileView extends View {
         for (const keystroke of ["ctrl-f", "cmd-f"])
           try { cx.bind_keys([{ keystroke, action: "fv-find", context }]); } catch {}
     }
+    this.initAt = Date.now();
+    this.firstLoad = true;
+    this.tops = new Map();
+    this.curTrace = null;
+    this.traceOpen = null;
+    // Open timing is off unless ~/.config/herdr-app/data/dg-file-view/trace-on exists (see traceWrite).
+    this.tracing = checking() ? Promise.resolve(false) : readTextFile(`${appHome()}/data/dg-file-view/trace-on`).then((t) => t !== null, () => false);
     const p = props() ?? {};
     this.slotId = p.slotId ?? null;
     this.beforeTabs = Array.isArray(p.beforeTabs) ? new Set(p.beforeTabs) : null;
@@ -884,9 +892,36 @@ export default class FileView extends View {
     return this.mode ?? slot?.kind ?? "file";
   }
 
+  traceStep(tr, name, t0) {
+    if (tr) tr.steps.push([name, Date.now() - t0]);
+  }
+
+  // Appends one line to data/dg-file-view/open-trace.jsonl (last 200 lines kept); errors are ignored.
+  async traceWrite(entry) {
+    try {
+      const file = `${appHome()}/data/dg-file-view/open-trace.jsonl`;
+      await fs.mkdir(`${appHome()}/data/dg-file-view`, { recursive: true });
+      const line = JSON.stringify(entry);
+      const build = (prev) => [...(prev ? prev.split("\n").filter(Boolean) : []).slice(-199), line].join("\n") + "\n";
+      let previous = await readTextFile(file).catch(() => null);
+      try {
+        await writeTextFile(file, build(previous), previous);
+      } catch {
+        previous = await readTextFile(file).catch(() => null);
+        await writeTextFile(file, build(previous), previous);
+      }
+    } catch {}
+  }
+
   // Called by load() once the content (or error) of `mode` is ready, right before it is stored: frees the other
   // mode's data and shows `mode`. Until then the old body stays on screen (no empty "Loading…" in between).
   commitMode(mode) {
+    const tr = this.curTrace;
+    if (tr) {
+      tr.toCommit = Date.now() - tr.at;
+      this.curTrace = null;
+      this.traceOpen = tr;
+    }
     if (mode === "diff") {
       this.code?.release();
       this.code = null;
@@ -1130,6 +1165,11 @@ export default class FileView extends View {
     this.watch(slot.root, on, cx);
 
     cx.spawn(async (cx) => {
+      const tracing = await this.tracing;
+      if (seq !== this.loadSeq) return;
+      const tr = tracing ? { at: Date.now(), path: slot.path, mode, on, sinceInit: this.firstLoad ? Date.now() - this.initAt : null, queueMs: 0, steps: [] } : null;
+      this.curTrace = tr;
+      this.firstLoad = false;
       try {
         if (force || this.loadedFilePath !== fullPath || mode !== "file") {
           this.stopAudio();
@@ -1156,21 +1196,40 @@ export default class FileView extends View {
 
         if (mode === "diff") {
           // The shown body (file or diff) stays until commitMode below.
-          const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: slot.root, on }).catch(() => null);
-          if (seq !== this.loadSeq) return;
-          if (!top || top.code !== 0) {
-            this.commitMode(mode);
-            this.clearDiff();
-            this.error = "Not a git repository";
-            return;
+          let t0 = Date.now();
+          const topKey = `${on ?? ""}\0${slot.root}`;
+          let gitRoot = this.tops.get(topKey);
+          if (!gitRoot) {
+            const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: slot.root, on }).catch(() => null);
+            this.traceStep(tr, "toplevel", t0);
+            if (seq !== this.loadSeq) return;
+            if (!top || top.code !== 0) {
+              this.commitMode(mode);
+              this.clearDiff();
+              this.error = "Not a git repository";
+              return;
+            }
+            gitRoot = top.stdout.trim();
+            if (gitRoot) this.tops.set(topKey, gitRoot);
           }
-          const gitRoot = top.stdout.trim();
           const git = (args) => exec("git", [...READ, ...args], { cwd: gitRoot, on });
           const relFromGit = fullPath.startsWith(gitRoot + "/") ? fullPath.slice(gitRoot.length + 1) : slot.path;
           const isCommit = slot.stage === "commit" && !!slot.commit;
           // A commit is immutable: no status/HEAD probe, never a fresh (untracked) file.
-          const status = isCommit ? null : await git(["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--", relFromGit]);
-          const head = isCommit ? { code: 1, stdout: "" } : await git(["rev-parse", "--verify", "HEAD"]);
+          // Stage hunks are offered only in the Changes/Staged views (not whole-file, not a commit): then the
+          // branch is read here too, in the same round as status and HEAD.
+          const wantRef = !isCommit && !this.diffWhole && (slot.stage === "changes" || slot.stage === "staged");
+          const timed = async (name, p) => {
+            const t = Date.now();
+            try { return await p; } finally { this.traceStep(tr, name, t); }
+          };
+          const [status, head, refRead] = isCommit
+            ? [null, { code: 1, stdout: "" }, null]
+            : await Promise.all([
+                timed("status", git(["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--", relFromGit])),
+                timed("head", git(["rev-parse", "--verify", "HEAD"])),
+                wantRef ? timed("branch", git(["symbolic-ref", "-q", "HEAD"])) : null,
+              ]);
           if (seq !== this.loadSeq) return;
           const entry = status ? status.stdout.split("\0").filter(Boolean)[0] ?? "" : "";
           const xy = entry.slice(0, 2);
@@ -1179,7 +1238,9 @@ export default class FileView extends View {
           const key = `${fullPath}\0${slot.stage ?? ""}\0${isCommit ? "" : fresh}\0${this.diffWhole}${isCommit ? `\0${slot.commit.sha}` : ""}`;
           let raw, doc = null, message = null, diffArgs = null;
           if (fresh) {
+            t0 = Date.now();
             const text = await readTextFile(fullPath, { on }).catch(() => null);
+            this.traceStep(tr, "read", t0);
             if (seq !== this.loadSeq) return;
             raw = text ?? "";
             if (text === null) message = "Cannot preview this file (binary, too large, or unreadable)";
@@ -1188,9 +1249,14 @@ export default class FileView extends View {
             else doc = added(text.slice(0, MAX_CHARS));
           } else {
             diffArgs = buildDiffArgs(slot, relFromGit, { whole: this.diffWhole, hasHead: head.code === 0 });
+            t0 = Date.now();
             const r = await git(diffArgs);
+            this.traceStep(tr, "diff", t0);
             if (seq !== this.loadSeq) return;
-            if (r.code !== 0) throw new Error(r.stderr || "git diff failed");
+            if (r.code !== 0) {
+              this.tops.delete(topKey);
+              throw new Error(r.stderr || "git diff failed");
+            }
             raw = r.stdout;
             doc = parse(raw);
             if (!doc.hunks.length) {
@@ -1203,8 +1269,7 @@ export default class FileView extends View {
           // fresh (untracked) file. guard() refuses later if the checkout, branch or HEAD moved since now.
           let stageInfo = null;
           if (doc && diffArgs && !this.diffWhole && !fresh && (slot.stage === "changes" || slot.stage === "staged")) {
-            const ref = await git(["symbolic-ref", "-q", "HEAD"]);
-            if (seq !== this.loadSeq) return;
+            const ref = refRead;
             stageInfo = {
               stage: slot.stage,
               args: diffArgs,
@@ -1226,12 +1291,14 @@ export default class FileView extends View {
           // cut diff, or a file with no old blob to read the lines from). Skipped when it cannot be read.
           if (doc && !this.diffWhole && !fresh && doc.oldBlob && !doc.cut && !doc.newFile && !doc.deletedFile) {
             const spec = countSpec(slot, relFromGit);
+            t0 = Date.now();
             const n = await (isCommit
               ? exec("sh", ["-c", COUNT_BLOB, "dg-file-view", spec], { cwd: gitRoot, on })
               : slot.stage === "staged"
               ? exec("sh", ["-c", COUNT_INDEX, "dg-file-view", relFromGit], { cwd: gitRoot, on })
               : exec("awk", ["END {print NR}", fullPath], { cwd: gitRoot, on })
             ).catch(() => null);
+            this.traceStep(tr, "count", t0);
             if (seq !== this.loadSeq) return;
             const total = n && n.code === 0 ? Number(n.stdout.trim()) : NaN;
             if (Number.isInteger(total) && total > 0) doc.total = total;
@@ -1270,9 +1337,12 @@ export default class FileView extends View {
         }
 
         let text;
+        const tRead = Date.now();
         try {
           text = await readTextFile(fullPath, { on });
+          this.traceStep(tr, "read", tRead);
         } catch (readErr) {
+          this.traceStep(tr, "read", tRead);
           if (seq !== this.loadSeq) return;
           const msg = String(readErr || "");
           if (UNSUPPORTED_ERR_RE.test(msg)) {
@@ -2830,6 +2900,18 @@ export default class FileView extends View {
   }
 
   render(cx) {
+    const tr = this.traceOpen;
+    if (!tr) return this.renderBody(cx);
+    this.traceOpen = null;
+    const t0 = Date.now();
+    const el = this.renderBody(cx);
+    tr.renderMs = Date.now() - t0;
+    tr.total = Date.now() - tr.at;
+    this.traceWrite(tr);
+    return el;
+  }
+
+  renderBody(cx) {
     syncDiffMode();
     const t = theme();
     const slot = this.slot();

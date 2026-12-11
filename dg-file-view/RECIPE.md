@@ -93,6 +93,7 @@ Sibling mods: `dg-file-view` provides the tab; `dg-changes`, `dg-file-picker`, `
 - Open at line: [UNVERIFIED] the find list may not be laid out on the frame the jump is applied, and `set_selected_range` may run before the Editor's first paint; the 80 ms second `showFileMatch` is a timing workaround for that, not a guarantee. The query must be literal text (the find is a case-insensitive substring search, not a regex). Removing the applied `jump` rewrites `file-view.slots` like `claimTab` does, so a write by another mod in the same tick can be lost.
 - Sliders emit events when set from code; a guard flag (`updatingSliders`) is needed to avoid feedback loops.
 - Commit slot: `diff-args.js` args for `stage: "commit"` run against a temp repo show that commit's hunk for the file; a root commit shows all lines added; a file not in that commit says "No changes to this file in this commit".
+- Open timing: create `~/.config/herdr-app/data/dg-file-view/trace-on` and each load appends one line to `data/dg-file-view/open-trace.jsonl` (sinceInit, steps in ms, toCommit, renderMs = JS time only, queueMs 0: no limiter here). A diff open reads status, HEAD and branch together and remembers the repo root; each program Herdr starts costs about 73 ms.
 
 ## Done when
 
