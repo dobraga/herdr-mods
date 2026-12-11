@@ -1,15 +1,29 @@
-// Task definitions the scheduler does not own: shell commands and saved scripts, per folder.
-// Prompt tasks live in herdr-automations' automations.yaml and are merged in by the panel.
+// Workflow definitions per folder (tasks.json). Every task is a workflow (`kind: "workflow"`, `steps`, `schedule`):
+// parseStore converts the legacy kinds on read (migrateTask), and the panel writes the converted file on its next save.
 // Pure helpers; the panel reads and writes the JSON file with readTextFile / writeTextFile.
+
+import { migrateTask } from "./workflows.js";
 
 export const emptyStore = () => ({ version: 1, folders: {}, pins: {} });
 
 export function parseStore(text) {
   try {
     const j = JSON.parse(text);
-    if (j && typeof j === "object" && j.folders && typeof j.folders === "object") return { version: 1, folders: j.folders, pins: j.pins && typeof j.pins === "object" ? j.pins : {} };
+    if (j && typeof j === "object" && j.folders && typeof j.folders === "object") {
+      const folders = Object.fromEntries(Object.entries(j.folders).map(([k, list]) => [k, Array.isArray(list) ? list.map(migrateTask) : list]));
+      return { version: 1, folders, pins: j.pins && typeof j.pins === "object" ? j.pins : {} };
+    }
   } catch {}
   return emptyStore();
+}
+
+// True when the raw file still holds a task of a legacy kind: the panel then keeps a copy (tasks.json.pre-workflows)
+// before its first write. A file already converted, empty or unreadable needs none.
+export function needsBackup(text) {
+  try {
+    const j = JSON.parse(text);
+    return Object.values(j?.folders ?? {}).some((list) => Array.isArray(list) && list.some((t) => t && t.kind !== "workflow"));
+  } catch { return false; }
 }
 
 export const serializeStore = (store) => JSON.stringify(store, null, 2) + "\n";
@@ -35,11 +49,11 @@ export function remove(store, folder, id) {
   return { ...store, folders };
 }
 
-// Every scheduled, not paused task across folders: the crontab is one file for all of them.
+// Every scheduled (cron or once at a time), not paused task across folders.
 export function scheduled(store) {
   const out = [];
   for (const [folder, list] of Object.entries(store.folders)) {
-    for (const task of list) if (task.schedule?.cron && !task.paused) out.push({ folder, task });
+    for (const task of list) if ((task.schedule?.cron || task.schedule?.at) && !task.paused) out.push({ folder, task });
   }
   return out;
 }
