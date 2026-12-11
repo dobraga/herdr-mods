@@ -365,7 +365,13 @@ export class QuickOpen {
   field(t) {
     return h_flex().flex_none().px(8).pt(8).pb(4).child(
       fieldBox(t, WC + "search.svg", { focus: this.focused || this.open }).flex_1().min_w(0)
-        .child(Input.new(this.input).flex_1().h_full().text_size(12).text_color(t.foreground)),
+        .child(Input.new(this.input).flex_1().h_full().text_size(12).text_color(t.foreground))
+        .when(Boolean(this.filter), (el) => el.child(
+          div().id("qo-clear").flex_none().size(16).rounded(4).flex().items_center().justify_center().cursor_pointer()
+            .hover((s) => s.bg(t.hover))
+            .on_click((_e, cx) => this.enterDir("", cx))
+            .child(svg(WC + "x.svg").size(12).text_color(t.muted)),
+        )),
     );
   }
 
