@@ -5,7 +5,7 @@ import { appHome, checking, exec as hostExec, focused, openOverlay, panes, readT
 import { formatRelTime, renderDetailView } from "./detail-view.js";
 import { profilesOf, forgeFor } from "./space-match.js";
 import { pythonRunner, onOf } from "./machine-io.js";
-import { WC, header, iconButton, segmented, pill, meta, tag, caption, emptyState, button, cardRow, field } from "./look.js";
+import { WC, panel, header, iconButton, segmented, pill, meta, tag, caption, emptyState, button, cardRow, field } from "./look.js";
 import { normalizeRemoteSlug, discoverRepoRoots, repoName } from "./repos.js";
 import { limited, isBusy } from "./exec-limit.js";
 import { gitChipOptions } from "./git-chips.js";
@@ -276,15 +276,7 @@ export default class PrsPanel extends View {
 
     const scopedErrors = Object.entries(state.errors ?? {}).filter(([k]) => !effectiveProf || k.startsWith(`${effectiveProf}:`));
 
-    return v_flex()
-      .id("prs-panel")
-      .size_full()
-      .min_h(0)
-      .rounded(10)
-      .overflow_hidden()
-      .bg(t.background)
-      .border_1()
-      .border_color(t.border)
+    return panel(t, { id: "prs-panel" })
       .text_color(t.foreground)
       .text_size(13)
       .when(Boolean(shared("nav.view")), (el) => el.child(

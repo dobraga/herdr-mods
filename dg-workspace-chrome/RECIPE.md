@@ -6,7 +6,7 @@ The thin strip at the top of the Herdr sidebar and the Settings / Add machine fo
 
 ## What you see
 
-Both regions use the theme's `chrome` background and `text_size` 13 to 13.5. The mod is one View that draws two different things depending on `props().footer`.
+The header draws the top part of the Spaces card and the footer the Surface colour of the Style page; `text_size` is 13 to 13.5. The mod is one View that draws two different things depending on `props().footer`.
 
 **Header (no `footer` prop), a single row, full size:**
 - look.js `header` without a bottom border: the layers tile (`mods/workspace-chrome/layers.svg`), title "Spaces", subtitle "N spaces" (the tile and subtitle drop with the Style page's plain header). Its height is the Style page's header height (46px by default). On macOS, not fullscreen, left padding is 76px so the traffic lights fit.
@@ -14,7 +14,7 @@ Both regions use the theme's `chrome` background and `text_size` 13 to 13.5. The
 - On every render, when the `brand` block's pixel size differs from that height, the mod runs `layout.resize` on `brand` to match.
 
 **Footer (`footer` prop truthy):**
-- Column, full size, `chrome` background, 1px top border in `theme().border`, padding 8px sides, 4px top, 8px bottom, text 13px.
+- Column, full size, Surface background, 1px top border in `theme().border`, padding 8px sides, 4px top, 8px bottom, text 13px.
 - Two rows, each 28px high, 8px side padding, 9px gap, 8px radius, with a 14px icon then a label.
   - "Settings" (`settings.svg`), text `muted`.
   - "Add machine" (`plus.svg`), text `dim`.

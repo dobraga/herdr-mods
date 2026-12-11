@@ -1026,6 +1026,8 @@ export default class SettingsCustom extends View {
         this.row(t, "Corners", "How round the buttons, fields and cards of every panel are.", segmented(t, "st-style-corners", [{ value: "square", label: "Square" }, { value: "soft", label: "Soft" }, { value: "round", label: "Round" }], cur.corners, pick("corners"))),
         this.row(t, "Density", "The height of panel headers, fields and buttons.", segmented(t, "st-style-density", [{ value: "compact", label: "Compact" }, { value: "default", label: "Default" }, { value: "comfortable", label: "Comfortable" }], cur.density, pick("density"))),
         this.row(t, "Header", "Tile and subtitle, or the title alone.", segmented(t, "st-style-header", [{ value: "tile", label: "Tile and subtitle" }, { value: "plain", label: "Title only" }], cur.header, pick("header"))),
+        this.row(t, "Frame", "Card draws a line and rounded corners around every panel; Flat fills it edge to edge.", segmented(t, "st-style-frame", [{ value: "card", label: "Card" }, { value: "flat", label: "Flat" }], cur.frame, pick("frame"))),
+        this.row(t, "Surface", "The theme colour every panel is filled with; it changes with the theme.", segmented(t, "st-style-surface", [{ value: "background", label: "Background", dot: t.background }, { value: "chrome", label: "Chrome", dot: t.chrome }, { value: "surface", label: "Surface", dot: t.surface }, { value: "raised", label: "Raised", dot: t.raised }], cur.surface, pick("surface"))),
       ]),
       this.group(t, "st-style-accent-group", "Accent", [
         this.row(

@@ -4,7 +4,7 @@ A 44 px icon column at the window's left edge (mod `dg-nav`, title `Rail`). Its 
 
 ## What you see
 
-A column on the `chrome` background, items centered, 8px bottom padding. Every icon cell is 44x40 with an 18px icon, muted, foreground on hover, and a tooltip.
+A column drawn by look.js `panel(t, { id: "rail" })` (Frame and Surface from the Style page), items centered, 8px bottom padding. Every icon cell is full rail width x 40 with an 18px icon, muted, foreground on hover, and a tooltip.
 
 - **Logo** (header-height row, 46px by default, follows the Style page's density): `image("frame/welcome/herdr.png")`, 22px, radius 5.
 - **Side icons**, in order (tooltip `<Label> (Ctrl+Space <n>)`, so Git shows `Git (Ctrl+Space 3)`): Spaces `mods/workspace-chrome/layers.svg`, Files `mods/workspace-chrome/files.svg`, Git `mods/dg-prs/pull-request.svg` (it groups the side ids `changes` and `prs`), Tasks `mods/dg-tasks/tasks.svg`, Inbox `mods/dg-inbox/inbox.svg`.

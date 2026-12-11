@@ -8,7 +8,7 @@ import { spaces, panes, focused, exec, theme, run, shared, setShared, home, appH
 import { TOOLS, SCAN_SCRIPT, buildSpecs, flattenSpecs, parseRecords, pluginSpecs, buildInventory, parseMcpList, sortRows, SCOPE_CHIPS, scopeMatches } from "./scan.js";
 import { annotate, toggleClick, toggleExpired, pluginToggleArgs, toggleSuccessText, parseToggleResult, TOGGLE_DISARM_MS, MCP_HINT, MCP_COPY, PROJECT_SCOPE_HINT, SCOPE_LABEL } from "./toggles.js";
 import { sh, tasksOn } from "./machine-io.js";
-import { WC, tile, header, iconButton, segmented, pill, tag, caption, emptyState, button, cardRow, field } from "./look.js";
+import { WC, panel, tile, header, iconButton, segmented, pill, tag, caption, emptyState, button, cardRow, field } from "./look.js";
 import { parseReport, parseDoctor, parsePrune, parseLog, matchSkill, skillCost, costLine, badge, actions, archiveClick, passesFilter, maintenanceView, consolidateOutcome } from "./usage.js";
 
 function location() {
@@ -721,8 +721,7 @@ export default class Skills extends View {
       body.push(v_flex().w_full().gap(2).children(plugins.map((p, i) => this.pluginRow(t, p, i)))
         .when(!plugins.length, (e) => e.child(emptyState(t, { icon: WC + "layers.svg", title: "No plugins found", hint: "Try another scope or tool, or clear the filter." }))));
     }
-    return v_flex().id("loadout").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background)
-      .border_1().border_color(t.border).text_color(t.foreground).text_size(13)
+    return panel(t, { id: "loadout" }).text_color(t.foreground).text_size(13)
       .child(header(t, { icon: "mods/dg-skills/loadout.svg", title: "Skills", subtitle: `${this.context?.on ?? "This computer"} · ${folder}`,
         right: [iconButton(t, "lo-refresh", this.loading || this.conn.loading ? "…" : "↻", "Refresh", (cx) => this.refresh(cx, true, true))] }))
       .child(

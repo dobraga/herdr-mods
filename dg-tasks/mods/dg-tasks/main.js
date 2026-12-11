@@ -10,6 +10,7 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import * as fs from "fs/promises";
 import { exec, home, theme, spaces, panes, focused, run, notify, shared, setShared, watchFolder, knownAgents, appHome, readTextFile, writeTextFile, settings } from "herdr";
+import { panel } from "./look.js";
 import { taskVisible, profileNameFor, TASKS_REL, tasksNote } from "./scope.js";
 import { tasksOn, readOn, writeOn } from "./machine-io.js";
 import { highlight } from "./highlight.js";
@@ -601,8 +602,7 @@ export default class Tasks extends View {
     if (this.syncContext()) this.refresh(cx);
     const body = this.view.kind === "form" && this.form ? this.renderForm(t, cx)
       : this.view.kind === "detail" ? this.renderDetail(t, cx) : this.renderList(t, cx);
-    return v_flex().id("tasks").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background)
-      .border_1().border_color(t.border).text_color(t.foreground).text_size(13).track_focus(this.handle)
+    return panel(t, { id: "tasks" }).text_color(t.foreground).text_size(13).track_focus(this.handle)
       .child(this.header(t, cx))
       .when(Boolean(this.list && !this.list.scheduler), (el) => el.child(this.banner(t, cx)))
       .when(Boolean(this.error || this.note), (el) => el.child(div().px(14).py(6).text_size(12).text_color(t.ansi1).child(this.error || this.note)))

@@ -3,14 +3,18 @@
 const CORNERS = ["square", "soft", "round"];
 const DENSITIES = ["compact", "default", "comfortable"];
 const HEADERS = ["tile", "plain"];
+const FRAMES = ["card", "flat"];
+const SURFACES = ["background", "chrome", "surface", "raised"];
 
-// Keeps only the valid corners, density and header of a raw style object.
+// Keeps only the valid corners, density, header, frame and surface of a raw style object.
 export function cleanStyle(raw) {
   const out = {};
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
   if (CORNERS.includes(raw.corners)) out.corners = raw.corners;
   if (DENSITIES.includes(raw.density)) out.density = raw.density;
   if (HEADERS.includes(raw.header)) out.header = raw.header;
+  if (FRAMES.includes(raw.frame)) out.frame = raw.frame;
+  if (SURFACES.includes(raw.surface)) out.surface = raw.surface;
   return out;
 }
 

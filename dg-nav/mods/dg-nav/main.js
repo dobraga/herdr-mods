@@ -14,7 +14,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { theme, run, layout, shared, setShared, nextCommand, checking, focused, updates, appHome, readTextFile, spaces } from "herdr";
-import { style } from "./look.js";
+import { style, panel } from "./look.js";
 import { ITEMS, CAPS, initialState, parseCommand, reduce, layoutOps, focusChanged, findNode, stateFromLayout, navView, sameView, tooltipOf, groupOf, inboxBadge, prsBadge, spacesBadge, usageCritical } from "./nav.js";
 
 const WC = "mods/workspace-chrome/";
@@ -125,7 +125,7 @@ export default class Rail extends View {
   icon(t, item, cur, badge) {
     const on = item.kind === "side" ? groupOf(cur.side) === item.id : cur.page === item.id;
     const bar = on && (item.kind === "page" || (cur.page === null && !cur.collapsed));
-    return div().id(`rail-${item.id}`).relative().w(44).h(40).flex_none().flex().items_center().justify_center()
+    return div().id(`rail-${item.id}`).relative().w_full().h(40).flex_none().flex().items_center().justify_center()
       .cursor_pointer().text_color(on ? t.foreground : t.muted).hover((s) => s.text_color(t.foreground))
       .tooltip(tooltipOf(item))
       .on_mouse_down("left", stop)
@@ -136,7 +136,7 @@ export default class Rail extends View {
   }
 
   button(t, id, icon, tip, action, extra) {
-    return div().id(`rail-${id}`).relative().w(44).h(40).flex_none().flex().items_center().justify_center()
+    return div().id(`rail-${id}`).relative().w_full().h(40).flex_none().flex().items_center().justify_center()
       .cursor_pointer().text_color(t.muted).hover((s) => s.text_color(t.foreground))
       .tooltip(tip)
       .on_mouse_down("left", stop)
@@ -160,7 +160,7 @@ export default class Rail extends View {
     const badgeOf = (id) => counts[id] > 0 ? pill(counts[id]) : id === "usage" && usageHot ? dot(t.ansi1) : null;
     const items = (kind) => ITEMS.filter((i) => i.kind === kind).map((i) => this.icon(t, i, cur, badgeOf(i.id)));
 
-    return v_flex().id("rail").size_full().pb(8).items_center().bg(t.chrome).text_size(13)
+    return panel(t, { id: "rail" }).pb(8).items_center().text_size(13)
       .child(div().h(style().headerH).flex_none().flex().items_center().justify_center()
         .child(image("frame/welcome/herdr.png").size(22).rounded(5)))
       .children(items("side"))

@@ -1,11 +1,12 @@
 // look.js: the panel look the Tasks list got in commit 8799112 (header tile, segmented control, quiet icon buttons,
 // tinted chips, card rows, empty states), shared by Explorer (dg-changes), Skills (dg-skills), Inbox (dg-inbox),
-// PRs (dg-prs), Settings (dg-settings), Spaces (dg-spaces), the rail (dg-nav) and the Spaces header (dg-workspace-chrome).
+// PRs (dg-prs), Settings (dg-settings), Spaces (dg-spaces), the rail (dg-nav), the Spaces header (dg-workspace-chrome),
+// Tasks (dg-tasks) and Agents (dg-agents).
 // A mod loads files only from its own folder, so this file is copied byte for byte into each of them;
 // dg-changes/tests/look-copies.test.js and the look-copy tests of dg-settings and dg-spaces check the copies.
 // Edit the dg-changes copy, then copy it over.
 // Every helper takes the theme `t` first and returns an element the caller may keep chaining. No state; the only herdr call
-// is shared("style.settings"), whose corners, density and header style every helper reads through style().
+// is shared("style.settings"), whose corners, density, header style, frame and surface every helper reads through style().
 
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -18,18 +19,40 @@ const DENSITY = {
   comfortable: { headerH: 52, field: 32, control: 28 },
 };
 const HEADERS = ["tile", "plain"];
+const FRAMES = ["card", "flat"];
+const SURFACES = ["background", "chrome", "surface", "raised"];
 
-/** Turn a raw `style.settings` ({corners, density, header}, anything else ignored) into numbers; `r(n)` scales a radius. */
+/** Turn a raw `style.settings` ({corners, density, header, frame, surface}, anything else ignored) into numbers; `r(n)` scales a radius. */
 export function styleOf(raw) {
   const o = raw && typeof raw === "object" ? raw : {};
   const corners = typeof o.corners === "string" && Object.hasOwn(CORNERS, o.corners) ? o.corners : "soft";
   const density = typeof o.density === "string" && Object.hasOwn(DENSITY, o.density) ? o.density : "default";
   const header = HEADERS.includes(o.header) ? o.header : "tile";
-  return { corners, density, header, ...DENSITY[density], r: (n) => Math.round(n * CORNERS[corners]) };
+  const frame = FRAMES.includes(o.frame) ? o.frame : "card";
+  const surface = SURFACES.includes(o.surface) ? o.surface : "background";
+  return { corners, density, header, frame, surface, ...DENSITY[density], r: (n) => Math.round(n * CORNERS[corners]) };
 }
 
 /** The current style, read from the shared `style.settings` (the defaults while it is unset). */
 export const style = () => styleOf(shared("style.settings"));
+
+/** The theme colour every panel is filled with: the Style page's Surface (background by default). */
+export const surface = (t) => t[style().surface] ?? t.background;
+
+/** The root of every panel: a full-size column filled with surface(t). Frame "card" adds a 1 px t.border line,
+ *  the Corners radius (10 by default) and clips its children. `id` sets the element id. `part` draws one piece of a
+ *  card shared by stacked layout blocks: "top" (no bottom line, top corners), "middle" (side lines only),
+ *  "bottom" (no top line, bottom corners); "whole" by default. */
+export function panel(t, { id, part = "whole" } = {}) {
+  const s = style(), r = s.r(10);
+  return (id ? v_flex().id(id) : v_flex()).size_full().min_h(0).bg(t[s.surface] ?? t.background)
+    .when(s.frame === "card", (el) => el.overflow_hidden().border_color(t.border).border_l(1).border_r(1)
+      .when(part === "whole" || part === "top", (e) => e.border_t(1))
+      .when(part === "whole" || part === "bottom", (e) => e.border_b(1))
+      .when(part === "whole", (e) => e.rounded(r))
+      .when(part === "top", (e) => e.rounded_t(r))
+      .when(part === "bottom", (e) => e.rounded_b(r)));
+}
 
 /** Icons of Herdr's built-in workspace-chrome mod (lucide), e.g. WC + "x.svg". */
 export const WC = "mods/workspace-chrome/";

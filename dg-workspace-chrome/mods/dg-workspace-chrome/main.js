@@ -1,7 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, run, props, window, shared, setShared, updates, layout, spaces, checking } from "herdr";
-import { WC, header, iconButton, style } from "./look.js";
+import { WC, header, iconButton, style, panel, surface } from "./look.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -42,7 +42,7 @@ export default class WorkspaceChromeCustom extends View {
         .on_click(action).child(svg(`mods/workspace-chrome/${icon}.svg`).size(14))
         .when(!collapsed, el => el.child(label));
       const ready = div().size(6).rounded_full().bg(t.accent);
-      return v_flex().size_full().bg(t.chrome).border_t(1).border_color(t.border).px(8).pt(4).pb(8).text_size(13)
+      return v_flex().size_full().bg(surface(t)).border_t(1).border_color(t.border).px(8).pt(4).pb(8).text_size(13)
         .when(collapsed, el => el.px(0).items_center())
         .child(row("settings", "settings", "Settings", false, () => run("mod.open", { name: "dg-settings" }))
           .when(Boolean(updates().app.ready), el => el.child(collapsed ? ready.absolute().top(5).right(6) : ready)))
@@ -53,10 +53,10 @@ export default class WorkspaceChromeCustom extends View {
     if (!checking() && typeof have === "number" && have !== want) run("layout.resize", { id: "brand", px: want });
     if (collapsed) {
       // On the macOS rail the traffic lights fill the row; the agents list's » unfolds it.
-      return h_flex().size_full().bg(t.chrome).pl(6).pr(10).gap(4).items_center().text_size(13.5)
+      return h_flex().size_full().bg(surface(t)).pl(6).pr(10).gap(4).items_center().text_size(13.5)
         .when(!(window()?.platform === "macos"), el => el.child(this.button("sidebar-toggle", svg("mods/workspace-chrome/sidebar.svg").size(15), toggleSidebar)));
     }
-    return v_flex().size_full().bg(t.chrome)
+    return panel(t, { part: "top" })
       .child(header(t, {
         icon: WC + "layers.svg", title: "Spaces", subtitle: `${spaces().length} spaces`, border: false,
         right: [

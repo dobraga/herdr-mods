@@ -31,3 +31,10 @@ test("parseSettingsText", () => {
   assert.deepEqual(parseSettingsText('{"a":1}'), { ok: true, value: { a: 1 } });
   for (const s of ["{bad", "[1]", "3", "null"]) assert.deepEqual(parseSettingsText(s), { ok: false });
 });
+
+test("cleanStyle keeps valid frame and surface, drops the rest", () => {
+  assert.deepEqual(cleanStyle({ frame: "flat", surface: "raised" }), { frame: "flat", surface: "raised" });
+  assert.deepEqual(cleanStyle({ frame: "box", surface: "#ff0000" }), {});
+  assert.deepEqual(cleanStyle({ surface: "canvas" }), {});
+  assert.deepEqual(cleanStyle({ frame: "toString", surface: "toString" }), {});
+});

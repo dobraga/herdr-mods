@@ -3,6 +3,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, readTextFile, home, hc, exec, openOverlay, closeOverlay, props, window, layout, nextCommand, checking } from "herdr";
+import { panel, surface } from "./look.js";
 import { onMachine, nativeOn } from "./machine.js";
 import { readOn } from "./machine-io.js";
 import { liveAlerts, attentionOf } from "./alerts.js";
@@ -334,7 +335,7 @@ export default class Agents extends View {
       .children(s.lines.map((l) => treeGuide(t, l)))
       .when(Boolean(pic), el => el.child(div().relative().flex_none().mr(8).child(pic)
         .when(st === "working", el => el.child(div().absolute().right(-4).bottom(-4).child(svg("mods/workspace-chrome/spinner.svg").size(10).flex_none().text_color(t.working).spin(900))))
-        .when(st === "done", el => el.child(div().absolute().right(-2).bottom(-2).size(7).rounded(4).bg(t.done).border(1).border_color(on ? t.raised : t.chrome)))))
+        .when(st === "done", el => el.child(div().absolute().right(-2).bottom(-2).size(7).rounded(4).bg(t.done).border(1).border_color(on ? t.raised : surface(t))))))
       .child(div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address))
       .when(st === "blocked" || st === "idle" || !pic, el => el.child(this.status(t, { status: st }, compact)));
   }
@@ -372,7 +373,7 @@ export default class Agents extends View {
           .on_click(() => this.openSub(k))
           .child(pic)
           .when(st === "working", (el) => el.child(div().absolute().right(-2).bottom(-2).child(svg("mods/workspace-chrome/spinner.svg").size(9).flex_none().text_color(t.working).spin(900))))
-          .when(st === "done", (el) => el.child(div().absolute().right(-1).bottom(-1).size(7).rounded(4).bg(t.done).border(1).border_color(on ? t.selected : t.chrome)))
+          .when(st === "done", (el) => el.child(div().absolute().right(-1).bottom(-1).size(7).rounded(4).bg(t.done).border(1).border_color(on ? t.selected : surface(t))))
           .when(st === "blocked", (el) => el.child(div().absolute().right(-2).bottom(-2).size(11).rounded(4).bg(t.blocked).text_size(8.5).font_bold().text_color(t.background).flex().items_center().justify_center().child("!")));
       })));
   }
@@ -548,7 +549,7 @@ export default class Agents extends View {
             cx.notify();
           })).child(pic)
           .when(a.status === "working", el => el.child(div().absolute().right(-4).bottom(-4).child(svg("mods/workspace-chrome/spinner.svg").size(10).flex_none().text_color(t.working).spin(900))))
-          .when(a.status === "done", el => el.child(div().absolute().right(-2).bottom(-2).size(7).rounded(4).bg(t.done).border(1).border_color(a.focused ? t.selected : t.chrome)))))
+          .when(a.status === "done", el => el.child(div().absolute().right(-2).bottom(-2).size(7).rounded(4).bg(t.done).border(1).border_color(a.focused ? t.selected : surface(t))))))
         .child(h_flex().flex_1().min_w(0).gap(5).items_center()
           .child(div().min_w(0).max_w(full && more ? 120 : 200).truncate().text_color(idle ? t.muted : t.foreground).child(name))
           .when(full && Boolean(more), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`\u00b7 ${more}`))))
@@ -598,10 +599,7 @@ export default class Agents extends View {
       ? list.flatMap(withKids)
       : groups.flatMap((g) => [header(g), ...(this.folded.has(g.id) ? [] : g.members.flatMap(withKids))]);
 
-    return v_flex()
-      .size_full()
-      .min_h(0)
-      .bg(t.chrome)
+    return panel(t, { part: "bottom" })
       .border_t(1)
       .border_color(t.border)
       .text_size(13)

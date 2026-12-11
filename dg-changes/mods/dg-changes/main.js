@@ -13,7 +13,7 @@ import { FileTree } from "./files-tree.js";
 import { QuickOpen } from "./quick-open-panel.js";
 import { rgArgs, gitGrepArgs, parseOutput, groupByFile, highlightRanges } from "./search.js";
 import { searchBody } from "./search-view.js";
-import { WC, header, iconButton, segmented, pill, meta, statusLetter, caption, emptyState, button } from "./look.js";
+import { WC, panel, header, iconButton, segmented, pill, meta, statusLetter, caption, emptyState, button } from "./look.js";
 import { limited, isBusy } from "./exec-limit.js";
 
 const exec = limited(hostExec, { max: 4 });
@@ -1384,15 +1384,7 @@ export default class ChangesTabs extends View {
     // Git (rail side "changes"): the Changes · History · PRs chip row is the first row and replaces the changes-mode row.
     const gitChips = this.navSide === "changes";
 
-    return v_flex()
-      .id("changes-tabs")
-      .size_full()
-      .min_h(0)
-      .rounded(10)
-      .overflow_hidden()
-      .bg(t.background)
-      .border_1()
-      .border_color(t.border)
+    return panel(t, { id: "changes-tabs" })
       .text_color(t.foreground)
       .text_size(13)
       .track_focus(this.handle)

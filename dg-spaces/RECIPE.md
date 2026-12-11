@@ -6,7 +6,7 @@ The sidebar's list of spaces, rebuilt around folders and profiles. Spaces live i
 
 ## What you see
 
-Top to bottom, on the chrome background (`t.chrome`), 13px text:
+Top to bottom, inside look.js `panel(t, { part: "middle" })` (the middle of the Spaces card), 13px text:
 
 - **Header (34px, hidden in the rail):** on the left the machine switch (with a second machine: chips or the dropdown below) or the label "Spaces" (11.5px, medium, dim); on the right two 24px quiet icon buttons: folder-plus (new folder) and settings (profiles and GitHub/Bitbucket). New spaces come from a folder's "+" icon button, Ctrl+Shift+N (`space.new`), the New menu, or the New space button of an empty list. In a rail narrower than 160px there is no header row.
 - **Machine dropdown** (left of the header row; hidden in the rail; used with Auto and three or more machines, or with Machine switcher set to Dropdown), only when a machine besides this computer is known (`hc machine ls` or a space on it): a 26px borderless button with a 20px tinted tile (monitor for "This computer", server for a machine), the name (12.5px), the state text when a remote is not connected, a 6px dot (`t.ansi2` connected, `t.dim` otherwise) and a chevron. With nothing added there is no dropdown and the header shows "Spaces".

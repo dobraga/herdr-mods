@@ -38,7 +38,7 @@ The mod is an overlay dialog (`place: none`), so it needs no layout slot. Bind a
 - Sections: Files & Explorer, Status bar, Tasks, Inbox, Sessions, Spaces, Style, Herdr Chat, GitHub & Bitbucket. "Native settings" at the bottom of the nav opens Herdr's own settings; its dot shows when an update is ready.
 - Files & Explorer: accordion, follow active, material icons, close previews, tab width, diff tint, the Diff layout default (Auto, Unified, Split), and "Ignored names".
 - Spaces: the sidebar style (Tree or Compact) the machine switcher (Auto, Chips, Dropdown) and Folders (Manual, Accordion).
-- Style: Corners, Density, Header for every panel's shared look (`data/style/settings.json`, shared `style.settings`); Accent: Theme or a custom `#rrggbb`, written to Herdr's `settings.json` as `colors.accent`.
+- Style: Corners, Density, Header, Frame (Card, Flat) and Surface (Background, Chrome, Surface, Raised: a colour of the current theme) for every panel's shared look (`data/style/settings.json`, shared `style.settings`); Accent: Theme or a custom `#rrggbb`, written to Herdr's `settings.json` as `colors.accent`.
 - Sessions: resume sessions after a restart, and hibernate idle Claude sessions after 10, 20, 30 or 60 minutes.
 - GitHub & Bitbucket: edit profiles, log in to GitHub from the browser with a one-time code, filter orgs and repos, Test, then "Save & Sync".
 - Machine dropdown (dg-spaces): GitHub & Bitbucket (profiles and accounts), Tasks settings and the Inbox profile list follow the chosen machine; the rest is this computer's.

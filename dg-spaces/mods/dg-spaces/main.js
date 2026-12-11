@@ -13,7 +13,7 @@
 import { groupTabs, tabKey, worktreesFirst } from "./groups.js";
 import { iconFor, iconPath } from "./icon-for.js"; // copy of files-tabs' (as tabs-folders keeps one)
 import { foldedView, machineChoices, showMachinePicker, pickMachine, profilesFor, machineSwitch, chipLabel } from "./machines.js";
-import { WC, tint, tile, iconButton, segmented, cardRow, emptyState, button, tag } from "./look.js";
+import { WC, panel, tint, tile, iconButton, segmented, cardRow, emptyState, button, tag } from "./look.js";
 import { readExtras, isPinned, pin, unpin, addSection, renameSection, toggleSection, moveSection, deleteSection, setFolderSection, sidebarOrder } from "./pins.js";
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
@@ -1861,7 +1861,7 @@ export default class Spaces extends View {
         action: button(t, "spaces-empty-new", "New space", () => newSpaceIn(picker ? selMachine() : null, null), { icon: WC + "plus.svg" }),
       }));
     }
-    return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
+    return panel(t, { part: "middle" }).text_size(13)
       .when(!collapsed, (el) => el.child(h_flex().id("spaces-header").h(34).flex_none().pl(12).pr(8).gap(4).items_center()
         .child(picker ? (chips ? this.machineChips(t, choices) : this.machineRow(t, choices)) : div().text_size(11.5).font_medium().text_color(t.dim).child("Spaces"))
         .child(div().flex_1())

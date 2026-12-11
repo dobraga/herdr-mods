@@ -12,7 +12,7 @@ import * as fs from "fs/promises";
 import { agents, spaces, appHome, checking, exec, hc, home, notify, readTextFile, run, setShared, shared, theme, writeTextFile } from "herdr";
 import { onOf, sh, tasksOn } from "./machine-io.js";
 import { inboxCounts } from "./counts.js";
-import { WC, tile, header, iconButton, segmented, tag, caption, emptyState, button, cardRow, field } from "./look.js";
+import { WC, panel, tile, header, iconButton, segmented, tag, caption, emptyState, button, cardRow, field } from "./look.js";
 import { skillItems, parseMarker, parseMaintenanceLog, newSkillItems, buildItems, rank, autoSeenItems, profilesOfFolder, hiddenElsewhere, inProfile, normalizeSettings, parseState, serializeState, pruneState, profileOf, forMachine, classifierFor, SECTIONS } from "./items.js";
 import { parseDialog, lastMessage, parseStopped, classifyPrompt, parseClassifier, answerPlan, composeAnswers, decisionLine, dialogId, hash, SUPPORTED_APPS } from "./asks.js";
 
@@ -600,7 +600,7 @@ export default class Inbox extends View {
       return rows.length ? [caption(t, name, rows.length), ...rows.map(row)] : [];
     });
 
-    return v_flex().size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
+    return panel(t).text_color(t.foreground).text_size(13)
       .child(header(t, {
         icon: "mods/dg-inbox/inbox.svg", title: "Inbox", subtitle: needs > 0 ? `${needs} need you` : "Nothing needs you",
         right: [
