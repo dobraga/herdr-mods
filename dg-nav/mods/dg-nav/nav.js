@@ -1,6 +1,11 @@
 // The rail model, pure (tested in Node): which items the rail lists, the state they drive and the
 // layout commands that reach it. main.js draws the rail and runs the commands.
 //
+// Two layout shapes (shapeOf): `rail` (the icon rail at the left, the side bar `sidebar` with its
+// stack `sidebar-body`) and `panel` (Spaces fixed at the left, an icon strip `nav` in the tab bar,
+// the tools in the right panel `panel` with its stack `panel-body`). The model is the same; SHAPES
+// names the stack, the node that folds and the side ids of each. Every function defaults to `rail`.
+//
 // State: { side, git, page, pages, collapsed, focus }.
 // - side: the side panel shown in the side bar (spaces, files, changes, prs, tasks, inbox). Files
 //   and Changes share one panel (`changes`, the one dg-changes); the layout can't tell them apart,
@@ -40,10 +45,33 @@ export const groupOf = (side) => (GIT_IDS.includes(side) ? "git" : side);
 export const CAPS = { show: "select", collapse: "hide" };
 export const DEFAULT_WIDTH = 280;
 
+// Per shape: the stack that shows a side id, the node that folds and the side ids it can show. In
+// `panel` Spaces is not a side (it never leaves the left column), so `panel-body` has no `spaces`.
+export const SHAPES = {
+  rail: { stack: "sidebar-body", fold: "sidebar", sides: SIDE_IDS },
+  panel: { stack: "panel-body", fold: "panel", sides: ["files", "changes", "prs", "tasks", "inbox"] },
+};
+const shapeKey = (shape) => (shape === "panel" ? "panel" : "rail");
+
+// `panel` when the tree has the panel stack and the strip node, else `rail` (any other tree).
+export function shapeOf(tree) {
+  return findNode(tree, "panel-body") && findNode(tree, "nav") ? "panel" : "rail";
+}
+
+// The items a shape draws: all of them on the rail, all but Spaces on the strip.
+export function itemsOf(shape = "rail") {
+  return shapeKey(shape) === "panel" ? ITEMS.filter((i) => i.id !== "spaces") : ITEMS;
+}
+// The strip's width in the tab bar: 7 items of 36 px plus 6 px padding each side.
+export const STRIP_WIDTH = 264;
+
 // The `sidebar-body` child that shows a side id.
 export const panelOf = (id) => (id === "files" ? "changes" : id);
 
-export const initialState = () => ({ side: "spaces", git: "changes", page: null, pages: [], collapsed: false, focus: null });
+// `panel` starts on Changes with the panel folded (the layout file hides it).
+export const initialState = (shape = "rail") => (shapeKey(shape) === "panel"
+  ? { side: "changes", git: "changes", page: null, pages: [], collapsed: true, focus: null }
+  : { side: "spaces", git: "changes", page: null, pages: [], collapsed: false, focus: null });
 
 // A command from nextCommand() or run("dg-nav.<cmd>") as an action; null when it is none.
 // `close` is resolved by main.js (the shown page's close-page, else the active terminal tab).
@@ -68,16 +96,22 @@ export function settle(s) {
   return { ...unpreview(s), pages: (s.pages ?? []).filter((p) => p !== s.preview) };
 }
 
-export const reduce = (state, action) => settle(reduceBase(state, action));
+// In `panel`, `collapsed` is the right panel hidden; `view:spaces` and a Spaces click are Terminals
+// (Spaces is always on screen there).
+export const reduce = (state, action, shape = "rail") => settle(reduceBase(state, action, shape));
 
-function reduceBase(state, action) {
-  const s = state ?? initialState();
+function reduceBase(state, action, shape) {
+  const s = state ?? initialState(shape);
   const id = action?.id;
   const pages = s.pages ?? [];
+  const sides = SHAPES[shapeKey(shape)].sides;
+  if (shapeKey(shape) === "panel" && id === "spaces" && (action?.type === "view" || action?.type === "click")) {
+    return reduceBase(s, { ...action, type: "view", id: "terminals" }, shape);
+  }
   switch (action?.type) {
     case "view":
-      if (id === "git") return reduce(s, { ...action, id: GIT_IDS.includes(s.git) ? s.git : "changes" });
-      if (SIDE_IDS.includes(id)) {
+      if (id === "git") return reduce(s, { ...action, id: GIT_IDS.includes(s.git) ? s.git : "changes" }, shape);
+      if (sides.includes(id)) {
         return { ...s, side: id, git: GIT_IDS.includes(id) ? id : s.git, page: null, collapsed: false, focus: null };
       }
       if (PAGE_IDS.includes(id)) {
@@ -89,9 +123,9 @@ function reduceBase(state, action) {
       return s;
     case "click": {
       // The current side icon, with Terminals shown, folds the side bar or opens it again.
-      const current = id === "git" ? groupOf(s.side) === "git" : SIDE_IDS.includes(id) && s.side === id;
+      const current = id === "git" ? groupOf(s.side) === "git" : sides.includes(id) && s.side === id;
       if (current && s.page === null) return { ...s, collapsed: !s.collapsed };
-      if (id === "git" || SIDE_IDS.includes(id) || PAGE_IDS.includes(id)) return reduce(s, { ...action, type: "view" });
+      if (id === "git" || sides.includes(id) || PAGE_IDS.includes(id)) return reduce(s, { ...action, type: "view" }, shape);
       return s;
     }
     case "close-page": {
@@ -116,12 +150,16 @@ function reduceBase(state, action) {
 }
 
 // The layout commands that take the window from `prev` to `next`, as [command, args] pairs.
-// Only CAPS' branch exists: select in `sidebar-body`, hide and show `sidebar`, select in `views`.
-export function layoutOps(prev, next, caps = CAPS) {
+// Only CAPS' branch exists: select in the shape's stack (`sidebar-body` or `panel-body`), hide and
+// show its fold node (`sidebar` or `panel`), select in `views`. In `panel` the panel starts hidden
+// on a side the model may not have picked yet, so opening it also selects the side's child.
+export function layoutOps(prev, next, caps = CAPS, shape = "rail") {
   const ops = [];
   if (caps.show !== "select" || caps.collapse !== "hide") return ops;
-  if (panelOf(next.side) !== panelOf(prev.side)) ops.push(["layout.select", { stack: "sidebar-body", child: panelOf(next.side) }]);
-  if (next.collapsed !== prev.collapsed) ops.push([next.collapsed ? "layout.hide" : "layout.show", { id: "sidebar" }]);
+  const { stack, fold } = SHAPES[shapeKey(shape)];
+  const opens = shapeKey(shape) === "panel" && prev.collapsed && !next.collapsed;
+  if (panelOf(next.side) !== panelOf(prev.side) || opens) ops.push(["layout.select", { stack, child: panelOf(next.side) }]);
+  if (next.collapsed !== prev.collapsed) ops.push([next.collapsed ? "layout.hide" : "layout.show", { id: fold }]);
   if (next.page !== prev.page) ops.push(["layout.select", { stack: "views", child: next.page ?? "terminals" }]);
   return ops;
 }
@@ -148,19 +186,21 @@ export function findNode(node, id) {
 // keeps `git` and `pages`, which the layout doesn't hold. A `views` pick that is not a page
 // (Terminals, or an old view id such as `changes`) is Terminals; a page picked outside the rail
 // is appended to `pages`. The width is not state: Herdr keeps it (absent in `.state` when it
-// equals the file's value, DEFAULT_WIDTH).
-export function stateFromLayout(tree, prev = null) {
-  const active = findNode(tree, "sidebar-body")?.active;
-  const prevSide = SIDE_IDS.includes(prev?.side) ? prev.side : null;
+// equals the file's value, DEFAULT_WIDTH). The shape picks the stack and fold node read; a
+// `prev.side` the shape can't show (Spaces in `panel`) is ignored.
+export function stateFromLayout(tree, prev = null, shape = shapeOf(tree)) {
+  const { stack, fold, sides } = SHAPES[shapeKey(shape)];
+  const active = findNode(tree, stack)?.active;
+  const prevSide = sides.includes(prev?.side) ? prev.side : null;
   const side = prevSide && panelOf(prevSide) === active ? prevSide
-    : SIDE_IDS.includes(active) ? active
-      : prevSide ?? "spaces";
+    : sides.includes(active) ? active
+      : prevSide ?? initialState(shape).side;
   const git = GIT_IDS.includes(side) ? side : GIT_IDS.includes(prev?.git) ? prev.git : "changes";
   const pick = findNode(tree, "views")?.active;
   const page = PAGE_IDS.includes(pick) ? pick : null;
   const known = Array.isArray(prev?.pages) ? prev.pages.filter((p) => PAGE_IDS.includes(p)) : [];
   const pages = page !== null && !known.includes(page) ? [...known, page] : known;
-  const collapsed = Boolean(findNode(tree, "sidebar")?.hidden);
+  const collapsed = Boolean(findNode(tree, fold)?.hidden);
   const focus = page !== null && prev?.page === page ? prev.focus ?? null : null;
   const state = { side, git, page, pages, collapsed, focus };
   return settle(pages.includes(prev?.preview) ? { ...state, preview: prev.preview } : state);

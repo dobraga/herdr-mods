@@ -111,7 +111,7 @@ Mods (`<name>/mods/<name>/`) are symlinked into `~/.config/herdr-app/mods/`, so 
 
 ### The layout
 
-The mods are built for [dg-workbench-layout](dg-workbench-layout/README.md). After `./install.sh --setup`, pick `dg-workbench-layout` in Herdr's own Settings, on its Look page (Ctrl+, then Native settings). If you already have a `keys.json`, merge `dg-workbench-layout/keys.json` into it by hand. `setup/` and `tools/sync-layout.sh` keep that folder in step with the dotfiles repo, which owns the layout.
+The mods are built for [dg-workbench-layout](dg-workbench-layout/README.md). After `./install.sh --setup`, pick `dg-workbench-layout` in Herdr's own Settings, on its Look page (Ctrl+, then Native settings). `./install.sh --setup` also links `dg-workbench-layout-panel` (Spaces on the left, the tools in a right panel); `dg-workbench-layout` is the default and Settings > Style > Layout switches between them. If you already have a `keys.json`, merge `dg-workbench-layout/keys.json` into it by hand. `setup/` and `tools/sync-layout.sh` keep that folder in step with the dotfiles repo, which owns the layout.
 
 ### The Tasks scheduler
 

@@ -59,16 +59,19 @@ link_mod() {
 # Our shared layout and keys (setup/). The layout is linked (a real file of yours is backed up);
 # keys are linked only when you have none, otherwise merge setup/keys.json by hand.
 install_setup() {
-  local layout="$home/layouts/dg-workbench-layout.json"
   mkdir -p "$home/layouts"
-  if [ -e "$layout" ] && [ ! -L "$layout" ]; then
-    local backup="$home/.backups/layouts/dg-workbench-layout.json.$(date +%Y%m%d%H%M%S)"
-    mkdir -p "$(dirname "$backup")"
-    mv "$layout" "$backup"
-    echo "  backed up existing $layout -> $backup"
-  fi
-  ln -sfn "$root/dg-workbench-layout/layouts/dg-workbench-layout.json" "$layout"
-  echo "  linked layout dg-workbench-layout (pick it in Herdr's Settings: Ctrl+, then Native settings, Look page)"
+  local lname layout
+  for lname in dg-workbench-layout dg-workbench-layout-panel; do
+    layout="$home/layouts/$lname.json"
+    if [ -e "$layout" ] && [ ! -L "$layout" ]; then
+      local backup="$home/.backups/layouts/$lname.json.$(date +%Y%m%d%H%M%S)"
+      mkdir -p "$(dirname "$backup")"
+      mv "$layout" "$backup"
+      echo "  backed up existing $layout -> $backup"
+    fi
+    ln -sfn "$root/dg-workbench-layout/layouts/$lname.json" "$layout"
+  done
+  echo "  linked layouts dg-workbench-layout.json (default) and dg-workbench-layout-panel.json (pick one in Herdr's Settings: Ctrl+, then Native settings, Look page, or in dg-settings: Style > Layout)"
   if [ ! -e "$home/keys.json" ]; then
     ln -s "$root/dg-workbench-layout/keys.json" "$home/keys.json"
     echo "  linked keys.json"
@@ -108,9 +111,11 @@ uninstall_all() {
       own_tasks "$name" remove
     fi
   done
-  if [ -L "$home/layouts/dg-workbench-layout.json" ]; then
-    rm "$home/layouts/dg-workbench-layout.json" && echo "  unlinked layout dg-workbench-layout"
-  fi
+  for lname in dg-workbench-layout dg-workbench-layout-panel; do
+    if [ -L "$home/layouts/$lname.json" ]; then
+      rm "$home/layouts/$lname.json" && echo "  unlinked layout $lname"
+    fi
+  done
   # The scheduler goes only when the tasks mod does
   if printf '%s\n' "$@" | grep -qx dg-tasks && [ -x "$tasks_dir/bin/herdr-tasks" ] && command -v bun > /dev/null 2>&1; then
     "$tasks_dir/bin/herdr-tasks" service uninstall || true

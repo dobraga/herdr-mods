@@ -15,6 +15,7 @@ import {
   props,
   closeOverlay,
   notify,
+  layout,
   checking,
   exec,
 } from "herdr";
@@ -23,6 +24,7 @@ import { ProfilesDialogController } from "./profiles-dialog.js";
 import { onOf, readOn, writeOn } from "./machine-io.js";
 import { profilesOn, machineLabel } from "./machine.js";
 import { WC, tint, tile, header, segmented, pill, caption, cardRow, button, styleOf } from "./look.js";
+import { layoutShape, layoutTarget } from "./layout-pick.js";
 import { cleanStyle, isHex, parseSettingsText, withAccent } from "./style.js";
 import { STATIC_MODELS, listsModels, shape, baseOf, pickModel as pickModelFor, pickEffort as pickEffortFor, effortOf, levelsOf } from "./agent-models.js";
 
@@ -1021,7 +1023,24 @@ export default class SettingsCustom extends View {
     const cur = styleOf(shared("style.settings"));
     const pick = (key) => (v, cx) => this.updateStyleSettings({ [key]: v }, cx);
     const custom = this.accentCustom;
+    const shape = layoutShape(layout());
+    const pickLayout = (v) => {
+      if (v === shape) return;
+      try {
+        run("layout.switch", { name: layoutTarget(shared("layout"), v) });
+      } catch {
+        notify({ title: "Switch failed: use Herdr's layout picker", level: "error" });
+      }
+    };
     return this.page(t, "style", [
+      this.group(t, "st-style-layout", "Window", [
+        this.row(
+          t,
+          "Layout",
+          shape ? "Left rail: every tool on the left. Right panel: Spaces on the left, tools in a panel on the right." : "Only in the dg-workbench layouts",
+          shape ? segmented(t, "st-style-layout", [{ value: "rail", label: "Left rail" }, { value: "panel", label: "Right panel" }], shape, pickLayout) : div(),
+        ),
+      ]),
       this.group(t, "st-style-panels", "Panels", [
         this.row(t, "Corners", "How round the buttons, fields and cards of every panel are.", segmented(t, "st-style-corners", [{ value: "square", label: "Square" }, { value: "soft", label: "Soft" }, { value: "round", label: "Round" }], cur.corners, pick("corners"))),
         this.row(t, "Density", "The height of panel headers, fields and buttons.", segmented(t, "st-style-density", [{ value: "compact", label: "Compact" }, { value: "default", label: "Default" }, { value: "comfortable", label: "Comfortable" }], cur.density, pick("density"))),

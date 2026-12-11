@@ -9,7 +9,7 @@ It is built from the `dg-*` mods of this repo, each installed from its own folde
 ## Quick start
 
 1. Install the layout and its mods (see below).
-2. Pick `dg-workbench-layout` in Herdr's own Settings (Ctrl+, then Native settings, Look page).
+2. Pick `dg-workbench-layout` in Herdr's own Settings (Ctrl+, then Native settings, Look page). A second layout, `dg-workbench-layout-panel`, keeps Spaces on the left and puts the tools in a right panel; `dg-workbench-layout` is the default, and Settings > Style > Layout (dg-settings) switches between them.
 3. Open a project in a space, and click Files, Git, Tasks or Inbox on the rail to show that panel in the side bar beside the terminals; click the picked icon again to fold the side bar. Click Dashboard, Usage or Skills to open that page as a page tab under the tab bar; a terminal tab or any side icon brings the terminals back, and × or `ctrl-w` closes the page tab.
 
 ## Install

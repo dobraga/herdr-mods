@@ -10,12 +10,17 @@
 // change, so a key, a CLI command or Herdr's restore never leaves the rail on a stale pick. The
 // model logic lives in nav.js (tested in Node). `side` and `git` survive a restart in
 // localStorage "rail.state"; open pages do not.
+//
+// Right-panel layout (shapeOf = "panel", nodes `nav` and `panel-body`): the same model drives the
+// stack `panel-body` and folds the column `panel`; dg-nav draws a 36 px icon strip in the tab bar
+// instead of the rail (no Spaces item: Spaces stays in the left column). The shape is re-read from
+// layout() every 500 ms, so a layout switch that keeps this instance redraws the right one.
 
 import { View, div, image, svg } from "gpui-kit";
-import { v_flex } from "gpui-base";
+import { v_flex, h_flex } from "gpui-base";
 import { theme, run, layout, shared, setShared, nextCommand, checking, focused, updates, appHome, readTextFile, spaces } from "herdr";
 import { style, panel } from "./look.js";
-import { ITEMS, CAPS, initialState, parseCommand, reduce, layoutOps, focusChanged, findNode, stateFromLayout, navView, sameView, tooltipOf, groupOf, inboxBadge, prsBadge, spacesBadge, usageCritical } from "./nav.js";
+import { ITEMS, CAPS, shapeOf, itemsOf, initialState, parseCommand, reduce, layoutOps, focusChanged, findNode, stateFromLayout, navView, sameView, tooltipOf, groupOf, inboxBadge, prsBadge, spacesBadge, usageCritical } from "./nav.js";
 
 const WC = "mods/workspace-chrome/";
 const stop = (_e, cx) => cx.stop_propagation();
@@ -33,16 +38,13 @@ const activeTab = () => spaces().find((sp) => sp.active)?.tabs?.find((tb) => tb.
 
 export default class Rail extends View {
   init(_props, cx) {
+    this.shape = "rail";
     this.state = initialState();
     if (checking()) return;
-    // A page is never restored: after a start or a layout switch the main area is Terminals.
-    const pick = findNode(layout(), "views")?.active;
-    if (pick && pick !== "terminals") run("layout.select", { stack: "views", child: "terminals" });
     // rail.state breaks the Files/Changes tie after a restart and brings back the last Git side.
     const saved = readRail();
     this.railJson = saved ? JSON.stringify({ side: saved.side, git: saved.git }) : null;
-    this.setState({ ...stateFromLayout(layout(), saved), page: null, pages: [], focus: null });
-    this.publish(this.state);
+    this.reset(saved);
     // The Style page (dg-settings) is not running at start: seed style.settings from its file (the dg-changes pattern).
     if (shared("style.settings") === undefined) {
       cx.spawn(async () => {
@@ -63,6 +65,12 @@ export default class Rail extends View {
     // Picks made outside the rail (ctrl-shift-b, the CLI) reach nav.view; while a page is shown,
     // a change of space or tab returns to Terminals.
     cx.timer.every(500, (cx) => {
+      // A layout switch to the other shape that keeps this instance: start over, as init does.
+      if (shapeOf(layout()) !== this.shape) {
+        this.reset(this.state);
+        cx.notify();
+        return;
+      }
       let cur = this.current();
       if (cur.page !== null) {
         const now = focusNow();
@@ -79,12 +87,25 @@ export default class Rail extends View {
     });
   }
 
+  // The shape of layout(), the state read from it with no page open, published. A page is never
+  // restored: after a start or a layout switch the main area is Terminals.
+  reset(prev) {
+    this.shape = shapeOf(layout());
+    const pick = findNode(layout(), "views")?.active;
+    const moved = Boolean(pick && pick !== "terminals");
+    if (moved) run("layout.select", { stack: "views", child: "terminals" });
+    const { preview: _p, ...base } = stateFromLayout(layout(), prev, this.shape);
+    this.settleUntil = moved ? Date.now() + 1000 : 0;
+    this.setState({ ...base, page: null, pages: [], focus: null });
+    this.publish(this.state);
+  }
+
   // What the window shows now; this.state breaks the Files/Changes tie and keeps git, pages and focus.
   current() {
     // Right after our own layout ops, layout() may still show the old pick; trust the state we just set,
     // or a closed page tab would be added back by the next tick.
     if (Date.now() < (this.settleUntil ?? 0)) return this.state;
-    return stateFromLayout(layout(), this.state);
+    return stateFromLayout(layout(), this.state, this.shape);
   }
 
   // Keeps the state; writes rail.state when side or git changed.
@@ -106,8 +127,8 @@ export default class Rail extends View {
 
   apply(action) {
     const prev = this.current();
-    const next = reduce(prev, { ...action, focus: focusNow() });
-    const ops = layoutOps(prev, next, CAPS);
+    const next = reduce(prev, { ...action, focus: focusNow() }, this.shape);
+    const ops = layoutOps(prev, next, CAPS, this.shape);
     for (const [command, args] of ops) run(command, args);
     if (ops.length) this.settleUntil = Date.now() + 1000;
     this.setState(next);
@@ -135,6 +156,20 @@ export default class Rail extends View {
       .when(Boolean(badge), (el) => el.child(badge));
   }
 
+  // A strip item: the rail icon turned sideways (36 px wide, accent bar at the bottom).
+  stripIcon(t, item, cur, badge) {
+    const on = item.kind === "side" ? groupOf(cur.side) === item.id : cur.page === item.id;
+    const bar = on && (item.kind === "page" || (cur.page === null && !cur.collapsed));
+    return div().id(`strip-${item.id}`).relative().w(36).h_full().flex_none().flex().items_center().justify_center()
+      .cursor_pointer().text_color(on ? t.foreground : t.muted).hover((s) => s.text_color(t.foreground))
+      .tooltip(tooltipOf(item))
+      .on_mouse_down("left", stop)
+      .on_click(() => this.apply({ type: "click", id: item.id }))
+      .child(svg(item.icon).size(18))
+      .when(bar, (el) => el.child(div().absolute().bottom(0).left(8).w(20).h(2).rounded(1).bg(t.accent)))
+      .when(Boolean(badge), (el) => el.child(badge));
+  }
+
   button(t, id, icon, tip, action, extra) {
     return div().id(`rail-${id}`).relative().w_full().h(40).flex_none().flex().items_center().justify_center()
       .cursor_pointer().text_color(t.muted).hover((s) => s.text_color(t.foreground))
@@ -159,6 +194,11 @@ export default class Rail extends View {
       .flex().items_center().justify_center().text_size(9.5).font_semibold().text_color(t.background).child(String(count));
     const badgeOf = (id) => counts[id] > 0 ? pill(counts[id]) : id === "usage" && usageHot ? dot(t.ansi1) : null;
     const items = (kind) => ITEMS.filter((i) => i.kind === kind).map((i) => this.icon(t, i, cur, badgeOf(i.id)));
+
+    if (this.shape === "panel") {
+      return h_flex().id("strip").size_full().px(6).items_center().text_size(13).bg(t.chrome).border_b(1).border_color(t.border)
+        .children(itemsOf("panel").map((i) => this.stripIcon(t, i, cur, badgeOf(i.id))));
+    }
 
     return panel(t, { id: "rail" }).pb(8).items_center().text_size(13)
       .child(div().h(style().headerH).flex_none().flex().items_center().justify_center()

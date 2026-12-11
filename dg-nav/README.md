@@ -82,6 +82,15 @@ Ids for `dg-nav.view:<id>` and the keys:
 - `dg-nav.toggle-side` (`ctrl-space 0`) folds or opens the side bar and leaves the main area alone.
 - Other mods read `shared("nav.view")` = `{id, side, collapsed, pages, at}`: `id` is the shown page or `terminals`, `side` the picked side id (`spaces`, `files`, `changes`, `prs`, `tasks`, `inbox`), `collapsed` true while the side bar is folded, `pages` the open page tabs `[{id, label, icon}]` in open order.
 
+## Right-panel layout
+
+In the right-panel layout (`dg-workbench-layout-panel`, picked in Settings > Style > Layout), Spaces and agents stay in the left column and dg-nav is a 264 px icon **strip** at the right end of the tab bar instead of the rail. The strip has the same items without Spaces (Files, Git, Tasks, Inbox, then Dashboard, Usage, Skills), the same tooltips, clicks, Git and Inbox pins and Usage dot, and the accent bar at the bottom of the current item. Side items open the **right panel** on their tool; a click on the current one with the terminals shown folds the panel. Pages open as page tabs left of the panel, which stays.
+
+- `ctrl-space 1` (`dg-nav.view:spaces`) returns to the terminals (Spaces is always on screen).
+- `ctrl-space 0` (`dg-nav.toggle-side`) folds or opens the right panel; `collapsed` in `nav.view` means the panel is hidden.
+- No Spaces pin: the agents list is always visible.
+- The other keys and commands work as in the rail layout. dg-nav finds which layout is shown from its nodes and redraws after a layout switch.
+
 ## Requirements
 
 - A layout with the nodes above (the tab bar is `dg-tabs`; the panels and pages name `dg-spaces`, `dg-agents`, `dg-workspace-chrome`, `dg-changes`, `dg-prs`, `dg-tasks`, `dg-inbox`, `dg-dashboard`, `dg-usage` and `dg-skills`).

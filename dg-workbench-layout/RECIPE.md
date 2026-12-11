@@ -31,6 +31,7 @@ A Herdr layout built on the shipped `main` layout: an icon rail at the left edge
 
 ## Built from
 
+- Second layout: `layouts/dg-workbench-layout-panel.json` (Spaces and agents on the left, the tools in a right panel, `dg-nav` as a strip at the right of the tab bar). Copy it to `layouts/` too; its keys are under `layout:dg-workbench-layout-panel`. `dg-workbench-layout` stays the default; Settings > Style > Layout switches them.
 - Layout file: `layouts/dg-workbench-layout.json` (`cloned_from` shipped `main` 0.1.10). Its keys are in `keys.json`, under `layout:dg-workbench-layout`.
 - Shipped mods: `pane`; the rail and the brand row use icons of the shipped `workspace-chrome` by path. `new-chat` and `chat-menu` come from [herdr-chat](https://github.com/dobraga/herdr-chat) (the floating new-chat block and the terminal menu).
 - Mods from this repo (each is a folder of this repo, with its own `RECIPE.md`: `https://github.com/dobraga/herdr-mods/tree/main/<name>`; install them first): `dg-nav`, `dg-spaces`, `dg-agents`, `dg-workspace-chrome`, `dg-tabs`, `dg-files` (for icons and the tab menu), `dg-changes`, `dg-prs`, `dg-skills`, `dg-tasks`, `dg-inbox`, `dg-dashboard`, `dg-usage`, `dg-status-bar`, `dg-desktop-toast`, `dg-session-restore`. Opening files needs `dg-file-view` (Quick Open is the Files tab of `dg-changes`), the + buttons `dg-new-tab` and `dg-new-menu`, and the rail's Settings icon `dg-settings`.

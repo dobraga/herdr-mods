@@ -92,5 +92,16 @@
     "ctrl-tab": "dg-tabs.next",
     "ctrl-shift-tab": "dg-tabs.prev",
     "ctrl-p": "dg-tabs.quickopen"
+  },
+  "layout:dg-workbench-layout-panel": {
+    "alt-down": "dg-spaces.next",
+    "alt-up": "dg-spaces.prev",
+    "ctrl-shift-pagedown": "dg-spaces.next",
+    "ctrl-shift-pageup": "dg-spaces.prev",
+    "ctrl-space shift-n": "dg-spaces.next",
+    "ctrl-space shift-p": "dg-spaces.prev",
+    "ctrl-tab": "dg-tabs.next",
+    "ctrl-shift-tab": "dg-tabs.prev",
+    "ctrl-p": "dg-tabs.quickopen"
   }
 }

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   ITEMS, SIDE_IDS, PAGE_IDS, CAPS, panelOf, groupOf, initialState, parseCommand, reduce, layoutOps,
   focusChanged, stateFromLayout, navView, sameView, tooltipOf, itemOf, inboxBadge, prsBadge, spacesBadge, usageCritical,
+  SHAPES, shapeOf, itemsOf, STRIP_WIDTH,
 } from "../mods/dg-nav/nav.js";
 
 const S = (over = {}) => ({ ...initialState(), ...over });
@@ -389,4 +390,105 @@ test("a page opened from the rail is a preview: the next page replaces it, leavi
   const c = reduce(pinned, { type: "view", id: "skills" });
   assert.deepEqual(c.pages, ["usage", "skills"]);
   assert.deepEqual(parseCommand("dg-nav.pin-page:usage"), { type: "pin-page", id: "usage" });
+});
+
+// Layout B (right panel): the strip `nav` in the tab bar, the tools in `panel` > `panel-body`.
+const P = (over = {}) => ({ ...initialState("panel"), ...over });
+const panelTree = ({ body = "changes", views = "terminals", hidden = true } = {}) => ({
+  id: "root", children: [
+    { id: "sidebar", children: [{ id: "brand" }, { id: "sidebar-lists", children: [{ id: "spaces" }, { id: "agents" }] }] },
+    { id: "work", children: [
+      { id: "topbar", children: [{ id: "tabs" }, { id: "nav" }] },
+      { id: "body", children: [
+        { id: "views", active: views, children: [] },
+        { id: "panel", hidden, children: [{ id: "panel-body", active: body, children: [] }] },
+      ] },
+      { id: "status" },
+    ] },
+  ],
+});
+
+test("shapeOf: panel with panel-body and nav; rail otherwise", () => {
+  assert.equal(shapeOf(panelTree()), "panel");
+  assert.equal(shapeOf(tree()), "rail");
+  assert.equal(shapeOf({ id: "root", children: [] }), "rail");
+  assert.equal(shapeOf(null), "rail");
+  // edge: panel-body without the strip node is not the panel layout.
+  assert.equal(shapeOf({ id: "root", children: [{ id: "panel", children: [{ id: "panel-body" }] }] }), "rail");
+});
+
+test("SHAPES, itemsOf and STRIP_WIDTH: the strip has 7 items without Spaces", () => {
+  assert.deepEqual(SHAPES.rail, { stack: "sidebar-body", fold: "sidebar", sides: SIDE_IDS });
+  assert.deepEqual(SHAPES.panel, { stack: "panel-body", fold: "panel", sides: ["files", "changes", "prs", "tasks", "inbox"] });
+  assert.equal(itemsOf("rail"), ITEMS);
+  assert.equal(itemsOf(), ITEMS);
+  assert.deepEqual(itemsOf("panel").map((i) => i.id), ["files", "git", "tasks", "inbox", "dashboard", "usage", "skills"]);
+  assert.equal(STRIP_WIDTH, 264);
+  assert.equal(STRIP_WIDTH, itemsOf("panel").length * 36 + 2 * 6);
+});
+
+test("initialState: rail as before; panel on Changes, folded", () => {
+  assert.deepEqual(initialState(), { side: "spaces", git: "changes", page: null, pages: [], collapsed: false, focus: null });
+  assert.deepEqual(initialState("rail"), initialState());
+  assert.deepEqual(initialState("panel"), { side: "changes", git: "changes", page: null, pages: [], collapsed: true, focus: null });
+});
+
+test("panel: Files opens the panel on changes; a second Files click folds it", () => {
+  const a = reduce(P(), { type: "view", id: "files" }, "panel");
+  assert.equal(a.side, "files");
+  assert.equal(a.collapsed, false);
+  assert.deepEqual(layoutOps(P(), a, CAPS, "panel"), [
+    ["layout.select", { stack: "panel-body", child: "changes" }],
+    ["layout.show", { id: "panel" }],
+  ]);
+  const b = reduce(a, { type: "click", id: "files" }, "panel");
+  assert.equal(b.collapsed, true);
+  assert.deepEqual(layoutOps(a, b, CAPS, "panel"), [["layout.hide", { id: "panel" }]]);
+});
+
+test("panel: view:prs selects prs in panel-body; view:dashboard selects in views and leaves the panel", () => {
+  const open = P({ side: "changes", collapsed: false });
+  const a = reduce(open, { type: "view", id: "prs" }, "panel");
+  assert.deepEqual(layoutOps(open, a, CAPS, "panel"), [["layout.select", { stack: "panel-body", child: "prs" }]]);
+  const b = reduce(open, { type: "view", id: "dashboard" }, "panel");
+  assert.deepEqual(layoutOps(open, b, CAPS, "panel"), [["layout.select", { stack: "views", child: "dashboard" }]]);
+  const folded = reduce(P(), { type: "view", id: "dashboard" }, "panel");
+  assert.equal(folded.collapsed, true);
+  assert.deepEqual(layoutOps(P(), folded, CAPS, "panel"), [["layout.select", { stack: "views", child: "dashboard" }]]);
+});
+
+test("edge: panel view:spaces (and a Spaces click) is Terminals: from a page it returns, else no change", () => {
+  const onPage = reduce(P({ side: "tasks", collapsed: false }), { type: "view", id: "usage" }, "panel");
+  for (const type of ["view", "click"]) {
+    const back = reduce(onPage, { type, id: "spaces" }, "panel");
+    assert.equal(back.page, null);
+    assert.equal(back.side, "tasks");
+    assert.deepEqual(layoutOps(onPage, back, CAPS, "panel"), [["layout.select", { stack: "views", child: "terminals" }]]);
+  }
+  const s = P({ side: "tasks", collapsed: false });
+  assert.equal(reduce(s, { type: "view", id: "spaces" }, "panel"), s);
+  assert.equal(reduce(s, { type: "click", id: "spaces" }, "panel"), s);
+});
+
+test("edge: panel stateFromLayout ignores a Spaces prev side and reads panel hidden", () => {
+  const a = stateFromLayout(panelTree({ body: "inbox", hidden: false }), { side: "spaces", git: "prs" });
+  assert.equal(a.side, "inbox");
+  assert.equal(a.git, "prs");
+  assert.equal(a.collapsed, false);
+  assert.equal(stateFromLayout(panelTree({ hidden: true })).collapsed, true);
+  assert.equal(stateFromLayout(panelTree({ body: "changes" }), { side: "files" }).side, "files");
+  assert.equal(stateFromLayout(panelTree({ body: "nosuch" })).side, "changes");
+  // The shape is read from the tree unless given.
+  assert.equal(stateFromLayout(panelTree({ body: "prs" }), null, "panel").side, "prs");
+  assert.equal(stateFromLayout(panelTree({ views: "skills" })).page, "skills");
+});
+
+test("rail defaults: reduce, layoutOps and stateFromLayout give what they did before", () => {
+  const s = S({ side: "tasks" });
+  assert.deepEqual(reduce(s, { type: "view", id: "spaces" }, "rail"), reduce(s, { type: "view", id: "spaces" }));
+  assert.equal(reduce(s, { type: "view", id: "spaces" }).side, "spaces");
+  // The rail does not re-select on unfold.
+  assert.deepEqual(layoutOps(S({ collapsed: true }), S(), CAPS, "rail"), [["layout.show", { id: "sidebar" }]]);
+  assert.deepEqual(stateFromLayout(tree({ body: "prs" }), null, "rail"), stateFromLayout(tree({ body: "prs" })));
+  assert.equal(stateFromLayout(tree({ body: "nosuch" })).side, "spaces");
 });

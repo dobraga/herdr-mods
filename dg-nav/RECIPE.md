@@ -50,17 +50,25 @@ State (`nav.js`) = `{side, git, page, pages, collapsed, focus}`. `side` is a sid
 - **Clicks:** every icon stops the left mouse-down (`.on_mouse_down("left", stop_propagation)`), because the `rail` block is a window drag area (`window_drag: true`), then acts in `on_click`.
 - **Commands** (`nextCommand()`, with or without the `dg-nav.` prefix): `view:<id>`, `close-page:<page>`, `close` and `toggle-side`; anything else is ignored.
 
+## Two shapes
+
+`shapeOf(layout())` (`nav.js`) is `"panel"` when the tree has the nodes `panel-body` and `nav` (layout `dg-workbench-layout-panel`), else `"rail"`. `SHAPES[shape]` = `{stack, fold, sides}`: `rail` = `sidebar-body`, `sidebar`, `SIDE_IDS`; `panel` = `panel-body`, `panel`, `files`, `changes`, `prs`, `tasks`, `inbox` (no `spaces`; `panelOf` still maps `files` to `changes`, so `panel-body` has no `files` child). `initialState`, `reduce`, `layoutOps` (fourth argument) and `stateFromLayout` (third, default `shapeOf(tree)`) take the shape, default `"rail"`, so every rail call means what it did.
+
+- `panel` starts `{side: "changes", collapsed: true}`. `view:spaces` and a Spaces click act as `view:terminals`. Opening the panel (`collapsed` true → false) always selects the side's child in `panel-body`, since the panel may have been folded on another child. A `prev.side` the shape can't show (Spaces) is ignored when reading the layout; `rail.state` is shared by both shapes.
+- `main.js` keeps `this.shape`; `init` and the 500 ms timer compute it, and on a change (a switch that keeps the instance) `reset` re-reads the state with no page open, as `init` does.
+- Drawing: `rail` draws the rail above; `panel` draws the strip: an `h_flex` row (`id` `strip`, `px(6)`, `chrome` background, bottom border like the tab bar) of `itemsOf("panel")` (7 items, `STRIP_WIDTH` = 264 = 7 x 36 + 2 x 6), each `w(36).h_full()` with id `strip-<id>`, the same icon, tooltip, click and badges, and a 20x2 `accent` bar at the bottom of the current item (open panel and Terminals, or the shown page). No Spaces pin.
+
 ## Built from
 
 Files in `mods/dg-nav/`:
 - `mod.json`: `{ "place": "none", "title": "Rail" }`.
 - `main.js`: the `Rail` view (default export): the icons and pins, the command loop (`close` resolved here), the 500 ms timer, `rail.state`.
-- `nav.js`: pure: `ITEMS` (`{id, label, kind: "side"|"page", key, icon}` in rail order: spaces, files, git, tasks, inbox, dashboard, usage, skills), `SIDE_IDS` (the side ids, not the rail items: `spaces`, `files`, `changes`, `prs`, `tasks`, `inbox`), `GIT_IDS`, `PAGE_IDS`, `itemOf`, `groupOf`, `CAPS`, `DEFAULT_WIDTH`, `panelOf`, `initialState`, `parseCommand`, `reduce`, `layoutOps`, `focusChanged`, `findNode`, `stateFromLayout`, `navView`, `sameView`, `tooltipOf`, `inboxBadge`, `prsBadge`, `spacesBadge`, `usageCritical`.
+- `nav.js`: pure: `ITEMS` (`{id, label, kind: "side"|"page", key, icon}` in rail order: spaces, files, git, tasks, inbox, dashboard, usage, skills), `SIDE_IDS` (the side ids, not the rail items: `spaces`, `files`, `changes`, `prs`, `tasks`, `inbox`), `GIT_IDS`, `PAGE_IDS`, `itemOf`, `groupOf`, `CAPS`, `DEFAULT_WIDTH`, `SHAPES`, `shapeOf`, `itemsOf`, `STRIP_WIDTH`, `panelOf`, `initialState`, `parseCommand`, `reduce`, `layoutOps`, `focusChanged`, `findNode`, `stateFromLayout`, `navView`, `sameView`, `tooltipOf`, `inboxBadge`, `prsBadge`, `spacesBadge`, `usageCritical`.
 - `icons/dashboard.svg`, `icons/usage.svg`, `icons/skills.svg`.
 
 Tests (`bun test dg-nav/tests`): `nav.test.mjs` (the model: actions, Git and `view:git`, open and close of page tabs, layout commands, the Files/Changes tie, `rail.state` as `prev`, focus, badges and pins, tooltips) and `layout.test.mjs` (reads `setup/main-folders.json` and `setup/keys.json`: root `rail`, `sidebar`, `work`; the rail 44 px pinned, `dg-nav`, `window_drag`; `sidebar` 280 px, min 220, max 480, resizable; `sidebar-body` children and mods; `brand` on `dg-workspace-chrome`; `work` children `tabs`, `views`, `status`, `tabs` 42 px on `dg-tabs` with `window_drag`; `views` children `terminals`, `dashboard`, `usage`, `skills`; `terminals` = `work-body` only; one `dg-changes`; no `nav`, `side`, `panel`, `sidebar-footer`; the `ctrl-space`, `ctrl-w` and `ctrl-shift-w` keys; the gallery copies). They read the layout as JSON, so they pass without the named mods installed.
 
-Imports: `gpui-kit` (`View`, `div`, `image`, `svg`), `gpui-base` (`v_flex`), `herdr` (`theme`, `run`, `layout`, `shared`, `setShared`, `nextCommand`, `checking`, `focused`, `updates`, `appHome`, `readTextFile`, `spaces`); `./look.js` (`style`). `init` skips the layout reads, the command loop and the timer when `checking()`.
+Imports: `gpui-kit` (`View`, `div`, `image`, `svg`), `gpui-base` (`v_flex`, `h_flex`), `herdr` (`theme`, `run`, `layout`, `shared`, `setShared`, `nextCommand`, `checking`, `focused`, `updates`, `appHome`, `readTextFile`, `spaces`); `./look.js` (`style`). `init` skips the layout reads, the command loop and the timer when `checking()`.
 
 Herdr commands via `run`: `layout.select {stack: "sidebar-body" | "views", child}`, `layout.hide {id: "sidebar"}`, `layout.show {id: "sidebar"}`, `tab.close {id, confirmed: true}` (`dg-nav.close` with Terminals shown), `mod.open {name: "dg-settings" | "machine-add"}`.
 
