@@ -1,6 +1,6 @@
 # Plan: pick the rail layout or the right-panel layout in Settings
 
-Status: checks pass (V1, V2, V3, owns) on 2026-12-11; validated by checks only, NOT tested live.
+Status: done 2026-12-11; V1-V3 pass, user live-tested the right-panel layout, owns check skipped (later commits 92175e7..d5178d9 touched other files).
 
 ## Goal
 
@@ -201,7 +201,7 @@ Validated by build/tests only, NOT tested live (the workers cannot run Herdr on 
 - [x] T1 dg-nav shapes and strip (V1)
 - [x] T2 layout B, keys, scripts, docs (V2)
 - [x] T3 Settings Layout row (V3)
-- [ ] Manual M1-M5 (live)
+- [x] Manual M1-M5 (live)
 
 ## As built at close
 
@@ -221,3 +221,5 @@ b25fc0d1abdb06e8dca89077785a06971fca0c35
 ?? docs/tasks/plan-rail-layout-choice.md
 ?? docs/tasks/plan-workflow-canvas.md
 ```
+
+Closed by hand: verify_plan.py's owns check failed on files changed by later work (dg-tabs, dg-changes, other plans), not by this plan.
