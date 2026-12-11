@@ -9,6 +9,7 @@ import { newHistory, sync, loadMore, detail, resolve, FILES } from "./history.js
 import { historyBody } from "./history-view.js";
 import { parseMode, revealTarget, repoFor, folderName, takeAsk } from "./files-model.js";
 import { FileTree } from "./files-tree.js";
+import { QuickOpen } from "./quick-open-panel.js";
 import { rgArgs, gitGrepArgs, parseOutput, groupByFile, highlightRanges } from "./search.js";
 import { searchBody } from "./search-view.js";
 import { WC, header, iconButton, segmented, pill, meta, statusLetter, caption, emptyState, button } from "./look.js";
@@ -210,11 +211,31 @@ export default class ChangesTabs extends View {
       const pin = Boolean(e?.shift || e?.secondary || e?.modifiers?.shift || e?.modifiers?.control || e?.modifiers?.platform);
       this.chooseSearch(this.search.cursor, pin);
     });
+    // Enter in the query field runs through submit alone; the key handler's Enter branch only runs while the field is not focused.
+    this.searchFocused = false;
+    this.searchInput.on("focus", () => { this.searchFocused = true; });
+    this.searchInput.on("blur", () => { this.searchFocused = false; });
     this.askAt = 0; // the dg-changes.ask already applied (takeAsk)
     this.askPane = null; // the pane that had the keyboard when Search was asked for; Esc gives it back
     this.handle = cx.focus_handle();
     // The Files tab's tree (files-tree.js): one per panel copy, never in popups.
     this.tree = new FileTree({ location, key, repoStatus, openFileTab, openMenu: (entry) => this.openMenu(entry) });
+    // Quick Open in the Files tab (quick-open-panel.js): the "Go to file" field and its list, shown instead of the tree.
+    this.quick = new QuickOpen({
+      exec,
+      location,
+      openFileTab,
+      reveal: (dir, root) => {
+        const loc = location(), spaceId = loc.space ?? spaces().find((s) => s.active)?.id;
+        const r = revealTarget({ spaceId, root, dir, seq: Date.now() }, { spaceId, root: loc.cwd });
+        if (r) this.tree.applyReveal(r, loc.cwd);
+      },
+      giveBack: () => {
+        if (!this.askPane) return false;
+        run("pane.focus", { pane: this.askPane });
+        return true;
+      },
+    });
     // files-tabs.reveal records written before this copy started are stale (kept in shared.json).
     this.revealSince = Date.now();
     this.revealApplied = 0;
@@ -510,6 +531,7 @@ export default class ChangesTabs extends View {
     if (this.mode === mode) return;
     this.mode = mode;
     this.askPane = null; // a chip click ends any ask: a later Esc must not return to a stale pane
+    if (mode !== "files") this.quick.close();
     if (mode !== "search") { try { localStorage.setItem(MODE_KEY, mode); } catch {} }
     this.syncHistory(cx);
     if (mode === "search") this.enterSearch(cx);
@@ -660,8 +682,13 @@ export default class ChangesTabs extends View {
     else if (which === "r") s.regex = !s.regex;
     else s.word = !s.word;
     this.scheduleSearch(cx);
-    this.searchInput.focus();
+    this.focusSearch();
     cx.notify();
+  }
+
+  focusSearch() {
+    this.searchFocused = true;
+    this.searchInput.focus();
   }
 
   foldSearch(path, version) {
@@ -707,6 +734,7 @@ export default class ChangesTabs extends View {
     }
     if (this.askPane) {
       run("pane.focus", { pane: this.askPane });
+      this.searchFocused = false;
       this.searchInput.blur();
     }
   }
@@ -1024,7 +1052,7 @@ export default class ChangesTabs extends View {
     if (key() !== this.context) this.refresh(cx);
     else this.refreshIfDue(cx);
     const loc = location();
-    // A files-tabs.reveal for this space and folder (dg-file-picker Shift+Enter) switches to Files, in this same render
+    // A files-tabs.reveal for this space and folder (a Shift+Enter reveal) switches to Files, in this same render
     // (no notify from render); the tree applies it in body() below, after any re-root.
     const reveal = revealTarget(shared("files-tabs.reveal"), {
       spaceId: loc.space ?? spaces().find((s) => s.active)?.id,
@@ -1040,17 +1068,24 @@ export default class ChangesTabs extends View {
       }
       this.tree.applyReveal(reveal, loc.cwd);
     }
-    // A dg-changes.ask {mode: "search", at} (Ctrl+Shift+F through dg-tabs) shows Search and puts the keyboard in the query field, in this same
-    // render. The mode is set in memory only: the stored mode stays the last of files/changes/history. The panel may not be drawn yet, so the focus is retried.
+    // A dg-changes.ask {mode, at, find?} (Ctrl+Shift+F and Ctrl+P through dg-tabs) shows Search, or Files (find: Quick Open), and puts the keyboard
+    // in that field, in this same render. The mode is set in memory only: the stored mode stays the last of files/changes/history. The panel may
+    // not be drawn yet, so the focus is retried.
     const ask = takeAsk(shared("dg-changes.ask"), { lastAt: this.askAt });
     if (ask) {
       this.askAt = ask.at;
       this.askPane = focused()?.pane ?? null;
       this.mode = ask.mode;
+      if (ask.mode !== "files") this.quick.close();
       if (ask.mode === "search") {
         this.enterSearch(cx);
-        cx.timer.after(150, () => this.searchInput.focus());
-        cx.timer.after(450, () => this.searchInput.focus());
+        cx.timer.after(150, () => this.focusSearch());
+        cx.timer.after(450, () => this.focusSearch());
+      }
+      if (ask.find) {
+        this.quick.start(loc, cx);
+        cx.timer.after(150, () => this.quick.focusField());
+        cx.timer.after(450, () => this.quick.focusField());
       }
     }
     const repos = this.repos, multi = repos.length > 1;
@@ -1333,13 +1368,17 @@ export default class ChangesTabs extends View {
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         if (e.key === "escape" && this.typing) { this.typing = null; this.handle.focus(); cx.stop_propagation(); cx.notify(); return; }
+        if (filesMode && this.quick.open) {
+          if (this.quick.key(e, cx)) { cx.stop_propagation(); cx.notify(); }
+          return;
+        }
         if (!searchMode) return;
         const k = e.key;
         if (k === "escape") this.escapeSearch(cx);
         else if (e.modifiers?.alt && (k === "c" || k === "r" || k === "w")) this.toggleSearch(k, cx);
         else if (k === "down" || (k === "n" && e.modifiers?.control)) { this.moveSearch(1); cx.notify(); }
         else if (k === "up" || (k === "p" && e.modifiers?.control)) { this.moveSearch(-1); cx.notify(); }
-        else if (k === "enter") { this.chooseSearch(this.search.cursor, Boolean(e.modifiers?.shift || e.modifiers?.control || e.modifiers?.platform)); return; }
+        else if (k === "enter" && !this.searchFocused) { this.chooseSearch(this.search.cursor, Boolean(e.modifiers?.shift || e.modifiers?.control || e.modifiers?.platform)); return; }
         else return;
         cx.stop_propagation();
       })
@@ -1378,7 +1417,7 @@ export default class ChangesTabs extends View {
       )
       .when(changesMode && Boolean(single) && !single.error, (el) => el.child(branchBar(single)))
       .when(filesMode && Boolean(fileRepo) && !fileRepo?.error, (el) => el.child(branchBar(fileRepo)))
-      .when(filesMode, (el) => el.child(this.tree.body(t, cx)))
+      .when(filesMode, (el) => el.child(this.quick.field(t)).child(this.quick.open ? this.quick.body(t, cx) : this.tree.body(t, cx)))
       .when(historyMode, (el) => el.child(historyPane()))
       .when(searchMode, (el) => el.child(searchBody({
         s: this.search,

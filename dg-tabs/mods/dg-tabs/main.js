@@ -28,6 +28,16 @@ function find(node, id) {
   return null;
 }
 
+// Opens the Explorer's Files/Changes/Search panel with an ask; with no
+// `changes` child in the layout (no Explorer), does nothing.
+function askChanges(ask) {
+  const body = find(layout(), "panel-body");
+  if (!body?.children?.some((c) => c.id === "changes")) return;
+  run("layout.select", { stack: "panel-body", child: "changes" });
+  run("layout.show", { id: "panel" });
+  setShared("dg-changes.ask", { ...ask, at: Date.now() });
+}
+
 // Same as the agents mod: drops a status glyph, keeps a leading bracket or quote.
 const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").replace(/^\[ [!.] \] /, "").trim();
 
@@ -57,7 +67,8 @@ export default class TabsFolders extends View {
         for (;;) {
           const cmd = String(await nextCommand()).split(".").pop();
           if (cmd === "next" || cmd === "prev") this.step(cmd === "next" ? 1 : -1);
-          if (cmd === "search") { const body = find(layout(), "panel-body"); if (body?.children?.some((c) => c.id === "changes")) { run("layout.select", { stack: "panel-body", child: "changes" }); run("layout.show", { id: "panel" }); setShared("dg-changes.ask", { mode: "search", at: Date.now() }); } }
+          if (cmd === "search") askChanges({ mode: "search" });
+          if (cmd === "quickopen") askChanges({ mode: "files", find: true });
           cx.notify();
         }
       });
