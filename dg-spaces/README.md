@@ -52,7 +52,7 @@ Optional keys to step through spaces (not shipped, add them to `keys.json`):
 - **Profiles:** click an option of the switch under the header to filter the list, right-click it to rename or delete; the gear opens Settings > Git to add one. The switch follows focus unless the shared `space-folders.follow` is `false`.
 - **Rows:** a space shows its git tail (repo, branch, PR chip, ahead/behind); tabs and worktrees are listed under it. Click a tab to select its space, tab and pane. Each folder and each loose space is one card.
 - **Status:** "!" blocked, a checkmark finished, a spinner working.
-- **Style:** `tree` (default) or `compact`, and the machine switch `machineSwitch` (`auto` default, `chips`, `dropdown`), and the folder fold `folderFold` (`manual` default: each folder keeps its stored folded state; `accordion`: only the folder with the shown space is open, a click on another folder header peeks it open, one at a time, until the shown space changes; stored states are never overwritten), set from the dg-settings mod or in `~/.config/herdr-app/data/space-folders/settings.json`.
+- **Style:** `tree` (default) or `compact`, and the machine switch `machineSwitch` (`auto` default, `chips`, `dropdown`), and the folder fold `folderFold` (`manual` default: each folder keeps its stored folded state; `accordion`: in Accordion only the active space's folder is open, and clicking another folder selects its first space; stored states are never overwritten), set from the dg-settings mod or in `~/.config/herdr-app/data/space-folders/settings.json`.
 - **Where data lives:** folders and profiles in `~/.config/herdr-space-folders.json`, one per machine: each machine has its own profiles (without a list of its own it shows this computer's).
 
 ## Requirements

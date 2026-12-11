@@ -52,7 +52,7 @@ Clicks, keys, hovers:
 
 Files (all in `mods/dg-spaces/`):
 - `mod.json`: `{ "place": "none", "title": "Space folders", "cloned_from": { "name": "spaces", "version": "0.1.10" } }`. No `props` roles; the mod is placed by a layout (sidebar slot) and opens itself as overlays via its own props: `folderMenu`, `edit`, `profileMenu`, `editProfile` (with `freshProfile`, `fresh`), `machineNames` / `machineStates` / `machine` for the dropdown's popup, and `machine` (plus `connected`, the connected machines as one string) on `profileMenu` and `editProfile`.
-- `machines.js`: pure helpers `machineChoices`, `showMachinePicker`, `pickMachine`, `profilesFor`, `machineSwitch`, `chipLabel`, `foldedView`, `peekNext` (tests in `tests/machines.test.mjs`).
+- `machines.js`: pure helpers `machineChoices`, `showMachinePicker`, `pickMachine`, `profilesFor`, `machineSwitch`, `chipLabel`, `foldedView` (tests in `tests/machines.test.mjs`).
 - `look.js`: byte copy of dg-changes' shared look (`tile`, `iconButton`, `segmented`, `cardRow`, `emptyState`, `button`, `tag`), checked by `tests/look-copy.test.mjs`; never edit it here.
 - `main.js` (~1800 lines): the `Spaces` view, folder and profile state, git cache, drag and drop, dialogs. Exports `rule`, `glyph`, `tone`.
 - `groups.js`: pure helpers `groupTabs`, `worktreesFirst`, `tabKey`, `leadCwd`; places a tab under the place of its own cwd (a git top, else the folder).
@@ -117,7 +117,7 @@ Derived from Herdr's spaces mod (Apache-2.0), see ../NOTICE.
 - With no machine added there is no machine switch. With one added, the switch lists both (two machines under Auto: one chip each, a click shows that machine; three or more: a dropdown) and picking one shows only its spaces and profiles.
 - Clicking a profile option hides spaces of other profiles; moving focus into another profile's space switches the option.
 - Setting `space-folders.settings` to `{ "style": "compact" }` switches to icon lines.
-- Setting `folderFold` to `accordion`: every folder but the one with the shown space is folded (stored states untouched); a click on another folder header peeks it open (one at a time, no space is selected), and it closes when the shown space changes; `manual` restores each stored state.
+- Setting `folderFold` to `accordion`: in Accordion only the active space's folder is open (stored states untouched), and clicking another folder selects its first space; `manual` restores each stored state.
 - Setting `machineSwitch` to `dropdown` brings back the dropdown; to `chips`, chips for any number of machines.
 - Narrowing the sidebar under 160px shows numbers and glyphs only, and no header row.
 - A list left empty shows an empty state with a New space button.

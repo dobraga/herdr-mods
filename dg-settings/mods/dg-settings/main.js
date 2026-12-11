@@ -930,7 +930,7 @@ export default class SettingsCustom extends View {
       this.group(t, "st-sidebar", "Sidebar", [
         this.row(t, "Spaces list style", "Tree: a header per worktree, a split tab one pane per line. Compact: one line per tab, a split tab's panes as icons, a worktree's branch on the right.", this.sidebarStylePicker(t)),
         this.row(t, "Machine switcher", "With a machine besides this computer. Auto: one chip per machine with 2 machines, a dropdown with 3 or more. Chips: always chips, one click each; many scroll sideways. Dropdown: a button and a list.", this.machineSwitchPicker(t)),
-        this.row(t, "Folders", "Manual: each folder keeps its own open or folded state. Accordion: only the folder with the shown space is open; click another folder's header to peek it open (one at a time, closes when the shown space changes). Your folded states are kept.", this.folderFoldPicker(t)),
+        this.row(t, "Folders", "Manual: each folder keeps its own open or folded state. Accordion: only the folder with the shown space is open; clicking another folder selects its first space. Your folded states are kept.", this.folderFoldPicker(t)),
       ]),
     ]);
   }

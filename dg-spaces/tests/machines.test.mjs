@@ -69,25 +69,18 @@ test("chipLabel: Local, short names whole, long ones cut", () => {
   expect(chipLabel("0123456789")).toBe("0123456789");
 });
 
-import { foldedView, peekNext } from "../mods/dg-spaces/machines.js";
+import { foldedView } from "../mods/dg-spaces/machines.js";
 
 test("foldedView manual: the stored state, whatever else", () => {
   for (const st of ["manual", undefined, "x"]) {
-    expect(foldedView(st, true, false, false)).toBe(true);
-    expect(foldedView(st, false, false, false)).toBe(false);
-    expect(foldedView(st, undefined, false, false)).toBe(false);
+    expect(foldedView(st, true, false)).toBe(true);
+    expect(foldedView(st, false, false)).toBe(false);
+    expect(foldedView(st, undefined, false)).toBe(false);
   }
 });
 
-test("foldedView accordion: folded unless it holds the active space or is peeked", () => {
-  expect(foldedView("accordion", false, false, false)).toBe(true);
-  expect(foldedView("accordion", true, false, false)).toBe(true);
-  expect(foldedView("accordion", true, true, false)).toBe(false);
-  expect(foldedView("accordion", true, false, true)).toBe(false);
-});
-
-test("peekNext: one peeked at a time; the same again closes it", () => {
-  expect(peekNext(null, ":a")).toBe(":a");
-  expect(peekNext(":a", ":b")).toBe(":b");
-  expect(peekNext(":b", ":b")).toBeNull();
+test("foldedView accordion: folded unless it holds the active space", () => {
+  expect(foldedView("accordion", false, false)).toBe(true);
+  expect(foldedView("accordion", true, false)).toBe(true);
+  expect(foldedView("accordion", true, true)).toBe(false);
 });

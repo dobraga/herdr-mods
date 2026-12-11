@@ -12,7 +12,7 @@
 
 import { groupTabs, tabKey, worktreesFirst } from "./groups.js";
 import { iconFor, iconPath } from "./icon-for.js"; // copy of files-tabs' (as tabs-folders keeps one)
-import { foldedView, peekNext, machineChoices, showMachinePicker, pickMachine, profilesFor, machineSwitch, chipLabel } from "./machines.js";
+import { foldedView, machineChoices, showMachinePicker, pickMachine, profilesFor, machineSwitch, chipLabel } from "./machines.js";
 import { WC, tint, tile, iconButton, segmented, cardRow, emptyState, button, tag } from "./look.js";
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
@@ -878,9 +878,6 @@ export default class Spaces extends View {
       return [el, ...this.tabRows(r, t, false, bar)];
     };
     const compact = sidebarStyle() === "compact";
-    // A peeked folder (accordion) closes again when the active space changes.
-    const activeId = spaces().find((x) => x.active)?.id ?? null;
-    if (this.peek && this.peek.at !== activeId) this.peek = null;
     const f = folders(machine), { list, spaceProfiles } = f, ps = panes(), prof = activeProfile();
     let parent = null, looseProf = null;
     const placed = rows.map((r) => {
@@ -935,9 +932,8 @@ export default class Spaces extends View {
   }
 
   // Folded or not now: the stored state (manual), or by the accordion rules; the holder of the shown space is never folded.
-  // The peeked folder is session-only (this.peek), the stored state is not touched.
   foldedNow(f, machine, holdsActive) {
-    return !holdsActive && foldedView(folderFoldSetting(), f.folded, holdsActive, this.peek?.key === `${machine ?? ""}:${f.id}`);
+    return !holdsActive && foldedView(folderFoldSetting(), f.folded, holdsActive);
   }
 
   folderHead(f, n, machine, inside, t, collapsed) {
@@ -969,19 +965,11 @@ export default class Spaces extends View {
         cx.notify();
       })
       .on_click((_e, cx) => {
-        // Accordion: a click peeks the folder open (one at a time, in memory only; no stored state is written, no space is
-        // selected, or it would become the active folder). Manual: toggle the stored state.
-        const peeking = folderFoldSetting() === "accordion";
-        if (peeking) {
-          if (!pinned) {
-            const key = peekNext(this.peek?.key ?? null, `${machine ?? ""}:${f.id}`);
-            this.peek = key ? { key, at: spaces().find((x) => x.active)?.id ?? null } : null;
-            cx.notify();
-          }
-        } else if (!pinned) this.toggleFolder(machine, f.id);
+        // Manual: toggle the stored state. Accordion never writes it: selecting the folder's first space makes it the active (open) one.
+        if (folderFoldSetting() !== "accordion" && !pinned) this.toggleFolder(machine, f.id);
         // Also go to the folder's space (when none of its spaces is shown), so Changes, Files... follow it, with or without tabs.
         const mine = inside.filter((r) => !r.virtual);
-        if (!peeking && mine.length && !mine.some((r) => r.w.active)) run("space.select", { id: mine[0].w.id });
+        if (mine.length && !mine.some((r) => r.w.active)) run("space.select", { id: mine[0].w.id });
         // A folder with no space: Changes and Files show its start path until the shown space or pane changes.
         const start = f.path;
         if (mine.length || !start) setShared("space-folders.preview", null);
