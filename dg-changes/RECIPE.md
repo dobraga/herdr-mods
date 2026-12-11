@@ -113,6 +113,7 @@ Derived from Herdr's changes mod (Apache-2.0), see ../NOTICE.
 - History pages 500 commits at a time and stops at 5000 (`Load more`); older commits are not listed.
 - History is refreshed by Changes' refresh only: it is not driven by the folder watch on its own, and it is stale in an inactive window until it is active again.
 - **exec limit:** every `exec` goes through `exec-limit.js` (byte copy; source here): at most 4 at once per machine, FIFO, and Herdr's 'execs are running already' refusal retried 4 times (200 ms doubling). A busy refresh keeps the last list and re-reads in 2 s; background fetches run one repo at a time.
+- Click calls (branch list, search, sync, stage/unstage/discard, commit, branch switch) go through `exec.user`, so they start before refresh, fetch and history calls waiting in `exec-limit.js`.
 
 ## Done when
 

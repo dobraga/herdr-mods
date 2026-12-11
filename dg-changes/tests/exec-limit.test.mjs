@@ -157,3 +157,78 @@ test("isBusy and isLimitError", () => {
   expect(isBusy(new Error("nope"))).toBe(false);
   expect(isBusy(undefined)).toBe(false);
 });
+
+test("click calls start before queued background calls", async () => {
+  const { exec, calls } = fake();
+  const run = limited(exec, { max: 1, random: () => 0 });
+  run("c", ["a"]); run("c", ["b"]); run("c", ["c"]);
+  await flush();
+  run.user("c", ["u"]);
+  await flush();
+  expect(calls.map((c) => c.args[0])).toEqual(["a"]);
+  calls[0].resolve("x");
+  await flush();
+  expect(calls.map((c) => c.args[0])).toEqual(["a", "u"]);
+  calls[1].resolve("x");
+  await flush();
+  calls[2].resolve("x");
+  await flush();
+  expect(calls.map((c) => c.args[0])).toEqual(["a", "u", "b", "c"]);
+});
+
+test("click calls keep their own order", async () => {
+  const { exec, calls } = fake();
+  const run = limited(exec, { max: 1, random: () => 0 });
+  run("c", ["a"]);
+  run.user("c", ["u1"]); run.user("c", ["u2"]);
+  await flush();
+  calls[0].resolve("x");
+  await flush();
+  calls[1].resolve("x");
+  await flush();
+  expect(calls.map((c) => c.args[0])).toEqual(["a", "u1", "u2"]);
+});
+
+test("a click call is retried on the busy error like any other", async () => {
+  const { exec, calls } = fake();
+  const run = limited(exec, { max: 1, random: () => 0, backoff: 5 });
+  run.useSleep(() => Promise.resolve());
+  const p = run.user("c", ["u"]);
+  await flush();
+  calls[0].reject(new Error(LIMIT_MSG));
+  await flush();
+  expect(calls.length).toBe(2);
+  calls[1].resolve("ok");
+  expect(await p).toBe("ok");
+});
+
+test("a retried background call goes behind queued click calls", async () => {
+  const { exec, calls } = fake();
+  const run = limited(exec, { max: 1, random: () => 0, backoff: 5 });
+  let release;
+  run.useSleep(() => new Promise((r) => { release = r; }));
+  run("c", ["a"]);
+  await flush();
+  calls[0].reject(new Error(LIMIT_MSG));
+  await flush();
+  run.user("c", ["u"]);
+  await flush();
+  expect(calls.map((c) => c.args[0])).toEqual(["a", "u"]);
+  calls[1].resolve("x");
+  await flush();
+  release();
+  await flush();
+  expect(calls.map((c) => c.args[0])).toEqual(["a", "u", "a"]);
+});
+
+test("run.user shares the slots of run", async () => {
+  const { exec, calls } = fake();
+  const run = limited(exec, { max: 1, random: () => 0 });
+  run("c", ["a"]);
+  run.user("c", ["u"]);
+  await flush();
+  expect(calls.map((c) => c.args[0])).toEqual(["a"]);
+  calls[0].resolve("x");
+  await flush();
+  expect(calls.map((c) => c.args[0])).toEqual(["a", "u"]);
+});

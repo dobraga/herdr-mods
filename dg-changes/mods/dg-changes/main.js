@@ -464,7 +464,7 @@ export default class ChangesTabs extends View {
     const on = this.on;
     cx.spawn(async (cx) => {
       try {
-        const res = await exec("git", [...READ, "for-each-ref", "--sort=-committerdate", "--format=%(refname)", "refs/heads", "refs/remotes/origin"], { cwd: r.root, on });
+        const res = await exec.user("git", [...READ, "for-each-ref", "--sort=-committerdate", "--format=%(refname)", "refs/heads", "refs/remotes/origin"], { cwd: r.root, on });
         if (res.code !== 0) throw new Error((res.stderr || "").trim() || "git for-each-ref failed");
         const locals = [], remotes = [];
         for (const ref of res.stdout.split("\n").map((l) => l.trim()).filter(Boolean)) {
@@ -603,7 +603,7 @@ export default class ChangesTabs extends View {
     if (s.rootKey !== ck) {
       let root = loc.cwd;
       try {
-        const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: loc.cwd, on });
+        const top = await exec.user("git", ["rev-parse", "--show-toplevel"], { cwd: loc.cwd, on });
         if (top?.code === 0 && top.stdout.trim()) root = top.stdout.trim();
       } catch {}
       s.rootKey = ck;
@@ -616,7 +616,7 @@ export default class ChangesTabs extends View {
       let r = null;
       try {
         // The explicit "." keeps rg from reading stdin when stdin is a pipe.
-        r = await exec("rg", [...rgArgs(base), "."], opts);
+        r = await exec.user("rg", [...rgArgs(base), "."], opts);
       } catch (e) {
         if (!isMissing(e)) throw e;
       }
@@ -630,7 +630,7 @@ export default class ChangesTabs extends View {
     }
     let g = null;
     try {
-      g = await exec("git", gitGrepArgs(base), opts);
+      g = await exec.user("git", gitGrepArgs(base), opts);
     } catch (e) {
       if (!isMissing(e)) throw e;
     }
@@ -818,7 +818,7 @@ export default class ChangesTabs extends View {
             : ["push"];
     cx.spawn(async (cx) => {
       try {
-        const res = await exec("git", args, { cwd: root, on, timeout: 120000 });
+        const res = await exec.user("git", args, { cwd: root, on, timeout: 120000 });
         if (res.code !== 0) throw new Error((res.stderr || res.stdout || "").trim() || `git ${action} failed`);
         if (action !== "fetch") {
           notify({
@@ -849,7 +849,7 @@ export default class ChangesTabs extends View {
     cx.spawn(async (cx) => {
       try {
         for (const cmd of Array.isArray(args[0]) ? args : [args]) {
-          const res = await exec("git", cmd, { cwd: root, on });
+          const res = await exec.user("git", cmd, { cwd: root, on });
           if (res.code !== 0) throw new Error((res.stderr || res.stdout).trim());
         }
       } catch (e) { if (key() === context) this.note = `${r.name}: ${failLabel} failed: ${e}`; }
@@ -886,7 +886,7 @@ export default class ChangesTabs extends View {
     this.note = null;
     cx.spawn(async (cx) => {
       try {
-        const res = await exec("git", ["commit", "-m", message], { cwd: root, on });
+        const res = await exec.user("git", ["commit", "-m", message], { cwd: root, on });
         if (res.code !== 0) throw new Error((res.stderr || res.stdout).trim());
         if (key() === context) this.inputFor(root).set_value("");
       } catch (e) { if (key() === context) this.note = `${r.name}: Commit failed: ${e}`; }
@@ -910,7 +910,7 @@ export default class ChangesTabs extends View {
         const args = b.remote ? ["switch", "--track", `origin/${b.name}`] : ["switch", b.name];
         cx.spawn(async (cx) => {
           try {
-            const r = await exec("git", args, { cwd: root, on, timeout: 60000 });
+            const r = await exec.user("git", args, { cwd: root, on, timeout: 60000 });
             if (r.code !== 0) this.switchError = (r.stderr || r.stdout || "git switch failed").trim().slice(0, 300);
             else {
               notify({ title: `${rname}: on ${b.name}`, level: "success", timeout: 2500 });
