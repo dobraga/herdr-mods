@@ -5,6 +5,7 @@ import { appHome, checking, exec, focused, openOverlay, panes, readTextFile, set
 import { formatRelTime, renderDetailView } from "./detail-view.js";
 import { profilesOf, forgeFor } from "./space-match.js";
 import { pythonRunner, onOf } from "./machine-io.js";
+import { WC, header, iconButton, segmented, pill, meta, tag, caption, emptyState, button, cardRow, field } from "./look.js";
 import { normalizeRemoteSlug, discoverRepoRoots, repoName } from "./repos.js";
 
 const DEFAULT_PROFILES = [
@@ -148,17 +149,10 @@ export default class PrsPanel extends View {
           : "Pending";
     const profName = this.profileList().find((x) => x.id === pr.profileId)?.name ?? pr.profileId;
 
-    return v_flex()
-      .id(`pr-row-${pr.key}`)
-      .flex_none()
-      .p(9)
+    return cardRow(t, `pr-row-${pr.key}`, { col: true })
       .gap(5)
-      .rounded(8)
       .cursor_pointer()
-      .border_1()
-      .border_color(isActiveBranch ? t.accent : t.border)
-      .bg(isActiveBranch ? t.selected : t.chrome)
-      .hover((s) => s.bg(t.hover))
+      .when(isActiveBranch, (el) => el.border_color(t.accent).bg(t.selected))
       .on_click((_e, cx) => {
         this.selectedKey = pr.key;
         this.showAgentPicker = false;
@@ -173,8 +167,8 @@ export default class PrsPanel extends View {
           .items_center()
           .child(svg(`mods/dg-prs/${pr.provider}.svg`).size(12).flex_none().text_color(t.muted))
           .child(div().min_w(0).truncate().text_size(11).font_medium().text_color(t.muted).child(`${pr.repoShort} #${pr.number}`))
-          .when(pr.draft, (el) => el.child(div().px(4).py(1).rounded(4).bg(t.raised).text_size(9.5).text_color(t.dim).child("Draft")))
-          .when(showProfilePill, (el) => el.child(div().px(4).py(1).rounded(4).bg(t.raised).text_size(9.5).text_color(t.dim).child(profName)))
+          .when(pr.draft, (el) => el.child(meta(t, null, "Draft")))
+          .when(showProfilePill, (el) => el.child(meta(t, null, profName)))
           .child(div().flex_1())
           .child(div().flex_none().text_size(10.5).text_color(t.dim).child(formatRelTime(pr.updatedAt))),
       )
@@ -186,13 +180,9 @@ export default class PrsPanel extends View {
           .gap(5)
           .flex_wrap()
           .items_center()
-          .when(Boolean(ciMark), (el) =>
-            el.child(div().px(5).py(1).rounded(4).bg(ciColor + "20").text_size(10).font_medium().text_color(ciColor).child(ciMark)),
-          )
-          .child(div().px(5).py(1).rounded(4).bg(revColor + "20").text_size(10).font_medium().text_color(revColor).child(revText))
-          .when(pr.conflicts === true, (el) =>
-            el.child(div().px(5).py(1).rounded(4).bg(t.ansi1 + "20").text_size(10).text_color(t.ansi1).child("Conflict")),
-          )
+          .when(Boolean(ciMark), (el) => el.child(tag(t, ciMark, ciColor)))
+          .child(tag(t, revText, revColor))
+          .when(pr.conflicts === true, (el) => el.child(tag(t, "Conflict", t.ansi1)))
           .when(pr.commentCount > 0 || pr.unresolvedCount > 0, (el) =>
             el.child(
               div()
@@ -273,39 +263,6 @@ export default class PrsPanel extends View {
 
     const scopedErrors = Object.entries(state.errors ?? {}).filter(([k]) => !effectiveProf || k.startsWith(`${effectiveProf}:`));
 
-    const iconBtn = (id, labelOrSvg, tip, action) =>
-      div()
-        .id(id)
-        .size(26)
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(6)
-        .cursor_pointer()
-        .text_color(t.muted)
-        .tooltip(tip)
-        .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_click(action)
-        .child(labelOrSvg);
-
-    const filterChip = (id, label, active, action) =>
-      div()
-        .id(id)
-        .px(8)
-        .py(3)
-        .rounded(6)
-        .cursor_pointer()
-        .text_size(11.5)
-        .bg(active ? t.selected : t.background)
-        .border_1()
-        .border_color(active ? t.accent : t.border)
-        .text_color(active ? t.foreground : t.muted)
-        .when(active, (e) => e.font_medium())
-        .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_click(action)
-        .child(label);
-
     return v_flex()
       .id("prs-panel")
       .size_full()
@@ -317,34 +274,16 @@ export default class PrsPanel extends View {
       .border_color(t.border)
       .text_color(t.foreground)
       .text_size(13)
-      // Header (matches files-tabs & changes-tabs 42px)
       .child(
-        h_flex()
-          .h(42)
-          .flex_none()
-          .px(14)
-          .gap(8)
-          .items_center()
-          .border_b(1)
-          .border_color(t.border)
-          .child(div().font_semibold().child("PRs"))
-          .child(div().flex_1())
-          .child(
-            iconBtn(
-              "prs-refresh",
-              loading ? svg("mods/workspace-chrome/spinner.svg").size(13).text_color(t.working).spin(900) : div().text_size(13).child("↻"),
-              "Refresh PRs",
-              () => setShared("forge.refreshReq", Date.now()),
-            ),
-          )
-          .child(
-            iconBtn(
-              "prs-settings",
-              svg("mods/workspace-chrome/settings.svg").size(14),
-              "Configure profiles & GitHub/Bitbucket",
-              () => this.openProfilesModal(activeProf),
-            ),
-          ),
+        header(t, {
+          icon: "mods/dg-prs/pull-request.svg",
+          title: "PRs",
+          subtitle: `${activeProfName} · ${scopedPrs.length} open`,
+          right: [
+            iconButton(t, "prs-refresh", loading ? WC + "spinner.svg" : "↻", "Refresh PRs", () => setShared("forge.refreshReq", Date.now()), { color: loading ? t.working : null, spin: loading ? 900 : 0 }),
+            iconButton(t, "prs-settings", WC + "settings.svg", "Configure profiles & GitHub/Bitbucket", () => this.openProfilesModal(activeProf)),
+          ],
+        }),
       )
       // Detail view or List view
       .when(Boolean(selectedPr), (el) =>
@@ -356,42 +295,33 @@ export default class PrsPanel extends View {
           .child(
             v_flex()
               .flex_none()
-              .p(10)
+              .px(14)
+              .pt(10)
+              .pb(10)
               .gap(8)
               .border_b(1)
               .border_color(t.border)
               .child(
-                h_flex()
-                  .gap(6)
-                  .child(filterChip("prs-tab-all", `All (${scopedPrs.length})`, this.tab === "all", (_e, cx) => { this.tab = "all"; cx.notify(); }))
-                  .child(filterChip("prs-tab-mine", `Mine (${mineCount})`, this.tab === "mine", (_e, cx) => { this.tab = "mine"; cx.notify(); }))
-                  .child(filterChip("prs-tab-rev", `Review (${revCount})`, this.tab === "review", (_e, cx) => { this.tab = "review"; cx.notify(); })),
+                segmented(t, "prs-tab", [
+                  { value: "all", label: "All", count: scopedPrs.length },
+                  { value: "mine", label: "Mine", count: mineCount },
+                  { value: "review", label: "Review", id: "prs-tab-rev", count: revCount },
+                ], this.tab, (v, cx) => { this.tab = v; cx.notify(); }),
               )
               .when(multiRepo, (e2) =>
                 e2.child(
                   h_flex()
                     .gap(6)
                     .flex_wrap()
-                    .child(filterChip("prs-repo-all", "All repos", !this.repoFilter, (_e, cx) => { this.repoFilter = null; cx.notify(); }))
+                    .child(pill(t, "prs-repo-all", "All repos", !this.repoFilter, (cx) => { this.repoFilter = null; cx.notify(); }))
                     .children(
                       sessionRepos
                         .filter((r) => r.repoSlug)
-                        .map((r) => filterChip(`prs-repo-${r.root}`, r.name, this.repoFilter === r.repoSlug, (_e, cx) => { this.repoFilter = this.repoFilter === r.repoSlug ? null : r.repoSlug; cx.notify(); })),
+                        .map((r) => pill(t, `prs-repo-${r.root}`, r.name, this.repoFilter === r.repoSlug, (cx) => { this.repoFilter = this.repoFilter === r.repoSlug ? null : r.repoSlug; cx.notify(); })),
                     ),
                 ),
               )
-              .child(
-                div()
-                  .h(30)
-                  .px(9)
-                  .flex()
-                  .items_center()
-                  .rounded(7)
-                  .border_1()
-                  .border_color(t.border)
-                  .bg(t.chrome)
-                  .child(Input.new(this.searchInput).w_full().text_size(12).text_color(t.foreground)),
-              ),
+              .child(field(t, WC + "search.svg").child(Input.new(this.searchInput).flex_1().text_size(12).text_color(t.foreground))),
           )
           // Non-blocking error banner
           .when(scopedErrors.length > 0, (e2) =>
@@ -406,20 +336,7 @@ export default class PrsPanel extends View {
                 .border_b(1)
                 .border_color(t.ansi1 + "44")
                 .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.ansi1).child(scopedErrors.map(([k, v]) => `${k}: ${v}`).join(" | ")))
-                .child(
-                  div()
-                    .id("prs-fix-cfg")
-                    .flex_none()
-                    .px(7)
-                    .py(2)
-                    .rounded(5)
-                    .cursor_pointer()
-                    .bg(t.raised)
-                    .text_size(11)
-                    .text_color(t.foreground)
-                    .on_click(() => this.openProfilesModal(activeProf))
-                    .child("Fix config"),
-                ),
+                .child(button(t, "prs-fix-cfg", "Fix config", () => this.openProfilesModal(activeProf), { h: 22 })),
             ),
           )
           // Main scrollable list
@@ -434,94 +351,44 @@ export default class PrsPanel extends View {
                   .absolute()
                   .inset_0()
                   .overflow_y_scroll()
-                  .p(8)
-                  .gap(7)
+                  .py(6)
                   .when(Boolean(state.helperError) && filtered.length === 0, (e2) =>
                     e2.child(
-                      v_flex()
-                        .p(14)
-                        .gap(10)
-                        .rounded(9)
-                        .bg(t.chrome)
-                        .border_1()
-                        .border_color(t.border)
-                        .child(div().text_size(13).font_semibold().child(`Pull requests could not load on ${sel || "this computer"}`))
-                        .child(div().text_size(12).text_color(t.muted).child(String(state.helperError)))
-                        .child(div().text_size(11).text_color(t.dim).child("A remote needs python3 (and gh for GitHub logins)."))
-                        .child(
-                          h_flex()
-                            .pt(2)
-                            .child(
-                              div()
-                                .id("prs-error-cfg")
-                                .px(12)
-                                .py(6)
-                                .rounded(7)
-                                .cursor_pointer()
-                                .bg(t.solid)
-                                .text_size(12)
-                                .font_medium()
-                                .text_color(t.solid_foreground)
-                                .hover((s) => s.opacity(0.9))
-                                .on_click(() => this.openProfilesModal(activeProf))
-                                .child("Configure GitHub / Bitbucket"),
-                            ),
-                        ),
+                      emptyState(t, {
+                        icon: WC + "settings.svg",
+                        color: t.ansi1,
+                        title: `Pull requests could not load on ${sel || "this computer"}`,
+                        hint: `${String(state.helperError)} A remote needs python3 (and gh for GitHub logins).`,
+                        action: button(t, "prs-error-cfg", "Configure GitHub / Bitbucket", () => this.openProfilesModal(activeProf), { kind: "primary" }),
+                      }),
                     ),
                   )
                   .when(!inScopeConfigured && !state.helperError && filtered.length === 0, (e2) =>
                     e2.child(
-                      v_flex()
-                        .p(14)
-                        .gap(10)
-                        .rounded(9)
-                        .bg(t.chrome)
-                        .border_1()
-                        .border_color(t.border)
-                        .child(div().text_size(13).font_semibold().child(`No forge accounts enabled for ${activeProfName}${sel ? ` on ${sel}` : ""}`))
-                        .child(
-                          div()
-                            .text_size(12)
-                            .text_color(t.muted)
-                            .child("Link GitHub or Bitbucket Cloud to your profiles to track open PRs, CI status, reviews, and alerts."),
-                        )
-                        .child(
-                          h_flex()
-                            .pt(2)
-                            .child(
-                              div()
-                                .id("prs-empty-cfg")
-                                .px(12)
-                                .py(6)
-                                .rounded(7)
-                                .cursor_pointer()
-                                .bg(t.solid)
-                                .text_size(12)
-                                .font_medium()
-                                .text_color(t.solid_foreground)
-                                .hover((s) => s.opacity(0.9))
-                                .on_click(() => this.openProfilesModal(activeProf))
-                                .child("Configure GitHub / Bitbucket"),
-                            ),
-                        ),
+                      emptyState(t, {
+                        icon: WC + "settings.svg",
+                        color: t.accent,
+                        title: `No forge accounts enabled for ${activeProfName}${sel ? ` on ${sel}` : ""}`,
+                        hint: "Link GitHub or Bitbucket Cloud to your profiles to track open PRs, CI status, reviews, and alerts.",
+                        action: button(t, "prs-empty-cfg", "Configure GitHub / Bitbucket", () => this.openProfilesModal(activeProf), { kind: "primary" }),
+                      }),
                     ),
                   )
                   .when(inScopeConfigured && filtered.length === 0 && activeBranchPrs.length === 0, (e2) =>
                     e2.child(
-                      div()
-                        .p(12)
-                        .text_size(12)
-                        .text_color(t.dim)
-                        .child(loading ? "Syncing pull requests…" : "No matching open pull requests"),
+                      emptyState(t, {
+                        icon: "mods/dg-prs/pull-request.svg",
+                        title: loading ? "Syncing pull requests…" : "No matching open pull requests",
+                      }),
                     ),
                   )
                   .when(activeBranchPrs.length > 0, (e2) =>
                     e2
-                      .child(div().px(4).text_size(10.5).font_semibold().text_color(t.accent).child(multiRepo ? "ACTIVE BRANCHES" : "ACTIVE BRANCH"))
+                      .child(caption(t, multiRepo ? "ACTIVE BRANCHES" : "ACTIVE BRANCH", activeBranchPrs.length, { px: 12 }).text_color(t.accent))
                       .children(activeBranchPrs.map((pr) => this.renderPrCard(pr, t, !effectiveProf, true, cx))),
                   )
                   .when(activeBranchPrs.length > 0 && restPrs.length > 0, (e2) =>
-                    e2.child(div().px(4).pt(4).text_size(10.5).font_semibold().text_color(t.dim).child("OTHER PULL REQUESTS")),
+                    e2.child(caption(t, "OTHER PULL REQUESTS", restPrs.length, { px: 12 })),
                   )
                   .children(restPrs.map((pr) => this.renderPrCard(pr, t, !effectiveProf, false, cx))),
               )

@@ -629,7 +629,7 @@ export default class Tasks extends View {
     const t = theme();
     return div().id(id).tooltip(tip).size(24).flex_none().flex().items_center().justify_center().rounded(6).cursor_pointer()
       .hover((s) => s.bg(t.hover)).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => onClick(cx))
-      .child(svg(iconPath).size(13).flex_none().text_color(color ?? t.muted));
+      .child(iconPath.endsWith(".svg") ? svg(iconPath).size(13).flex_none().text_color(color ?? t.muted) : div().flex_none().text_size(14).text_color(color ?? t.muted).child(iconPath));
   }
 
   // Tinted accent "Run" pill with a play icon (a spinner glyph while the task runs).
@@ -646,8 +646,9 @@ export default class Tasks extends View {
   segmented(id, options, value, pick) {
     const t = theme();
     return h_flex().p(3).gap(2).rounded(8).bg(t.background).border_1().border_color(t.border)
-      .children(options.map(([v, label]) => h_flex().id(`${id}-${v}`).h(24).px(9).items_center().rounded(6).text_size(11.5).cursor_pointer()
-        .text_color(v === value ? t.foreground : t.muted).when(v === value, (el) => el.bg(t.raised).font_semibold().border_1().border_color(t.input))
+      .children(options.map(([v, label]) => h_flex().id(`${id}-${v}`).h(24).px(9).items_center().rounded(6).text_size(11.5).font_medium().cursor_pointer()
+        .border_1().border_color(v === value ? t.input : t.background)
+        .text_color(v === value ? t.foreground : t.muted).when(v === value, (el) => el.bg(t.raised))
         .hover((s) => s.bg(v === value ? t.raised : t.hover)).on_click((_e, cx) => pick(v, cx)).child(label)));
   }
 
@@ -720,6 +721,18 @@ export default class Tasks extends View {
     return h_flex().id(id).w(30).h(17).flex_none().rounded(9).p(2).cursor_pointer().bg(on ? t.accent : t.input)
       .when(on, (el) => el.justify_end()).on_click((_e, cx) => toggle(cx))
       .child(div().size(13).rounded(7).bg(t.background));
+  }
+
+  // Form section card: a column with the look of a card row, no hover.
+  formCard(id) {
+    const t = theme();
+    return v_flex().id(id).flex_none().p(10).gap(8).rounded(9).border_1().border_color(t.border).bg(t.surface ?? t.raised);
+  }
+
+  // Framed 28 px field holder for an input.
+  fieldFrame() {
+    const t = theme();
+    return h_flex().h(28).px(8).items_center().rounded(7).border_1().border_color(t.input).bg(t.background);
   }
 
   header(t, cx) {
@@ -1029,13 +1042,14 @@ export default class Tasks extends View {
     const vars = availableVars(this.stepsOut(f).map((x, j) => ({ ...x, kind: this.stepKind(f.steps[j]) ?? "command" })), i);
     const move = (d) => (cx) => { const j = i + d; if (j < 0 || j >= f.steps.length) return; [f.steps[i], f.steps[j]] = [f.steps[j], f.steps[i]]; cx.notify(); };
     const title = e.legacy ? `${e.legacy.kind === "prompt" ? "Prompt" : "Command"} typed in the set (read-only)` : ref ? ref.name : "Task deleted";
-    const card = v_flex().id(`step-${e.id}`).p(8).gap(6).rounded(8).border_1().border_color(ref || e.legacy ? t.border : t.ansi1).bg(t.raised)
+    const card = this.formCard(`step-${e.id}`).gap(6).border_color(ref || e.legacy ? t.border : t.ansi1)
       .child(h_flex().gap(6).items_center()
         .child(ref ? this.kindIcon(ref, t, t.muted, 13) : div().flex_none().text_color(t.muted).child(KIND_GLYPH[e.legacy?.kind] ?? "?"))
-        .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(ref || e.legacy ? t.foreground : t.ansi1).child(`${i + 1}. ${title}  [${e.id}]`))
-        .child(this.button(`up-${e.id}`, "↑", t, move(-1), { px: 6, h: 22 }))
-        .child(this.button(`down-${e.id}`, "↓", t, move(1), { px: 6, h: 22 }))
-        .child(this.button(`rm-${e.id}`, "✕", t, (cx) => { f.steps.splice(i, 1); cx.notify(); }, { px: 6, h: 22, danger: true })));
+        .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(ref || e.legacy ? t.foreground : t.ansi1).child(`${i + 1}. ${title}`))
+        .child(this.meta(null, e.id))
+        .child(this.iconButton(`up-${e.id}`, "↑", "Move up", move(-1)))
+        .child(this.iconButton(`down-${e.id}`, "↓", "Move down", move(1)))
+        .child(this.iconButton(`rm-${e.id}`, "mods/dg-tasks/trash.svg", "Remove step", (cx) => { f.steps.splice(i, 1); cx.notify(); }, t.ansi1)));
     if (!ref && !e.legacy) card.child(div().text_size(11).text_color(t.ansi1).child("This task no longer exists: the set fails until you remove this step or pick another."));
     if (e.legacy) card.child(div().text_size(11).text_color(t.muted).child((e.legacy.kind === "prompt" ? e.legacy.prompt : e.legacy.command) ?? ""));
     else if (ref) card.child(div().text_size(11).text_color(t.dim).truncate().child(ref.kind === "set" ? `${(ref.steps ?? []).length} steps` : (ref.kind === "prompt" ? ref.prompt : ref.command) ?? ""));
@@ -1056,18 +1070,25 @@ export default class Tasks extends View {
   renderForm(t, cx) {
     const f = this.form;
     const label = (s) => div().text_size(11).font_semibold().text_color(t.dim).child(s);
-    const input = (state) => div().h(28).px(8).flex().items_center().rounded(6).bg(t.chrome).border(1).border_color(t.border)
+    const input = (state) => this.fieldFrame()
       .child(Input.new(state).w_full().h_full().text_size(12).text_color(t.foreground));
-    const area = (state) => div().p(8).rounded(7).border_1().border_color(t.input).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Textarea.new(state).w_full().text_size(12));
+    const area = (state) => div().p(8).rounded(7).border_1().border_color(t.input).bg(t.background).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Textarea.new(state).w_full().text_size(12));
     const title = f.id ? `Edit ${f.original?.name ?? "task"}` : "New task";
     const col = v_flex().p(14).gap(10)
-      .child(div().text_size(15).font_semibold().child(title));
+      .child(h_flex().gap(10).items_center()
+        .child(this.kindIcon({ kind: f.kind, agent: f.agent }, t, t.accent))
+        .child(v_flex().flex_1().min_w(0)
+          .child(div().text_size(15).font_semibold().child(title))
+          .child(div().text_size(11).text_color(t.dim).child(f.id ? "Editing a saved task" : "Saved in this folder unless you pick otherwise below"))));
+    const what = this.formCard("f-what");
+    const where = this.formCard("f-where");
+    const when = this.formCard("f-when");
     {
-      col.child(label("KIND")).child(this.pills("kind", KINDS, f.kind, t, (v, cx) => { f.kind = v; cx.notify(); }))
+      what.child(label("KIND")).child(this.segmented("kind", KINDS, f.kind, (v, cx) => { f.kind = v; cx.notify(); }))
         .child(label("NAME")).child(input(f.name));
       if (f.kind === "set") {
-        col.child(label("STEPS: SAVED TASKS, PROMPTS AND SETS, RUN IN ORDER"));
-        f.steps.forEach((e, i) => col.child(this.renderStep(f, e, i, t, cx, label, input, area)));
+        what.child(label("STEPS: SAVED TASKS, PROMPTS AND SETS, RUN IN ORDER"));
+        f.steps.forEach((e, i) => what.child(this.renderStep(f, e, i, t, cx, label, input, area)));
         // A dropdown of what already exists here: saved tasks, prompts and sets, then detected scripts (picking one saves it
         // as a command step, nothing is saved as a task). Choosing an entry adds it as the next step.
         const have = new Set(tasksFor(this.store, this.folder).map((x) => x.command));
@@ -1075,18 +1096,18 @@ export default class Tasks extends View {
         const opts = [["", "+ Add a step…"],
           ...this.pickable(f).map((o) => [`task:${o.id}`, `${KIND_GLYPH[o.kind] ?? "$"} ${o.name}`]),
           ...scripts.map((sc) => [`script:${sc.source}:${sc.name}`, `${KIND_GLYPH.script} ${sc.name} (${sc.source})`])];
-        col.child(this.dropdown("pick", opts, "", f, t, (v, cx) => {
+        what.child(this.dropdown("pick", opts, "", f, t, (v, cx) => {
           if (v.startsWith("task:")) f.steps.push(this.stepEditor({ kind: "task", ref: v.slice(5) }, f.steps.map((x) => x.id)));
           else if (v.startsWith("script:")) { const sc = scripts.find((x) => `script:${x.source}:${x.name}` === v); if (sc) return this.pickScript(f, sc, cx); }
           cx.notify();
         }));
-        if (opts.length === 1) col.child(div().text_size(11).text_color(t.dim).child("Nothing to add yet: no saved tasks and no scripts found in this folder."));
+        if (opts.length === 1) what.child(div().text_size(11).text_color(t.dim).child("Nothing to add yet: no saved tasks and no scripts found in this folder."));
       } else if (f.kind === "command") {
-        col.child(label("COMMAND")).child(area(f.command));
-        if (f.command.value().trim()) col.child(label("PREVIEW")).child(div().p(8).rounded(7).bg(t.raised).text_size(12).child(colored(f.command.value(), t)));
+        what.child(label("COMMAND")).child(area(f.command));
+        if (f.command.value().trim()) what.child(label("PREVIEW")).child(div().p(8).rounded(7).bg(t.raised).text_size(12).child(colored(f.command.value(), t)));
       } else {
         const agents = (this.agentList ?? []).map((x) => [x.id, x.name]);
-        if (!agents.length) col.child(div().text_size(12).text_color(this.agentsLoading ? t.dim : t.ansi1).child(this.agentsLoading ? "Loading agents…" : "No agent executable found on the PATH."));
+        if (!agents.length) what.child(div().text_size(12).text_color(this.agentsLoading ? t.dim : t.ansi1).child(this.agentsLoading ? "Loading agents…" : "No agent executable found on the PATH."));
         if (f.agent && !agents.some(([k]) => k === f.agent) && agents.length) f.agent = agents[0][0];
         const models = this.models?.[f.agent] ?? [];
         const modelNow = f.model.value().trim();
@@ -1095,7 +1116,7 @@ export default class Tasks extends View {
         const baseNow = variants ? Object.keys(variants).find((b) => b === modelNow || Object.values(variants[b]).includes(modelNow)) ?? "" : modelNow;
         const effortNow = variants ? EFFORT_ORDER.find((l) => variants[baseNow]?.[l] === modelNow) ?? "" : f.effort;
         const levels = variants ? EFFORT_ORDER.filter((l) => baseNow && variants[baseNow]?.[l]) : this.efforts?.[f.agent] ?? [];
-        col.child(label("AGENT")).child(this.pills("agent", agents, f.agent, t, (v, cx) => { f.agent = v; f.model.set_value(""); f.effort = ""; cx.notify(); }))
+        what.child(label("AGENT")).child(this.pills("agent", agents, f.agent, t, (v, cx) => { f.agent = v; f.model.set_value(""); f.effort = ""; cx.notify(); }))
           .child(label("MODEL"))
           .child(models.length
             ? this.dropdown("model", [["", "Agent default"], ...models], baseNow, f, t, (v, cx) => this.pickModel(f, v, cx))
@@ -1107,24 +1128,26 @@ export default class Tasks extends View {
           .child(label("PROMPT")).child(area(f.prompt));
       }
     }
+    col.child(what);
     {
       const res = f.result;
       const prof = f.profile ?? activeProfile();
       const opts = [["folder", "This project"], ...(prof ? [["profile", `All ${profileName(prof)} projects`]] : []), ["global", "Global"]];
-      col.child(label("SHOW IN")).child(this.pills("show", opts, f.global ? "global" : f.profile ? "profile" : "folder", t, (v, cx) => { f.global = v === "global"; f.profile = v === "profile" ? prof : null; cx.notify(); }));
-      col.child(label("WHEN"))
-        .child(this.pills("when", [["manual", "Run manually"], ["cron", "On a schedule"]], f.schedule ? "cron" : "manual", t, (v, cx) => { f.schedule = v === "cron"; this.preview(cx); cx.notify(); }));
+      where.child(label("SHOW IN")).child(this.pills("show", opts, f.global ? "global" : f.profile ? "profile" : "folder", t, (v, cx) => { f.global = v === "global"; f.profile = v === "profile" ? prof : null; cx.notify(); }));
+      when.child(label("WHEN"))
+        .child(this.segmented("when", [["manual", "Run manually"], ["cron", "On a schedule"]], f.schedule ? "cron" : "manual", (v, cx) => { f.schedule = v === "cron"; this.preview(cx); cx.notify(); }));
       if (f.schedule) {
-        col.child(this.pills("sched", PRESETS.map(([n, c]) => [c, n]), f.cron.value().trim(), t, (c, cx) => { f.cron.set_value(c); this.preview(cx); cx.notify(); }))
+        when.child(this.pills("sched", PRESETS.map(([n, c]) => [c, n]), f.cron.value().trim(), t, (c, cx) => { f.cron.set_value(c); this.preview(cx); cx.notify(); }))
           .child(input(f.cron))
           .child(div().text_size(12).text_color(res?.problem ? t.ansi1 : t.muted).child(res?.problem ? res.problem : res?.next?.length ? `Next: ${res.next.slice(0, 3).map(until).join(", ")}` : "Checking…"));
-        col.child(label("IF THE COMPUTER WAS OFF OR ASLEEP"))
+        when.child(label("IF THE COMPUTER WAS OFF OR ASLEEP"))
           .child(this.dropdown("catchup", CATCHUP, f.catchUp, f, t, (v, cx) => { f.catchUp = v; cx.notify(); }));
-        col.child(div().text_size(11).text_color(t.dim).child("Run by the herdr-tasks service, without a terminal: output and exit code show in this panel. Runs missed while the machine slept are caught up."));
-      } else col.child(div().text_size(12).text_color(t.dim).child("Saved as a task you can run from the list whenever you like."));
+        when.child(div().text_size(11).text_color(t.dim).child("Run by the herdr-tasks service, without a terminal: output and exit code show in this panel. Runs missed while the machine slept are caught up."));
+      } else when.child(div().text_size(12).text_color(t.dim).child("Saved as a task you can run from the list whenever you like."));
     }
-    col.when(Boolean(f.error), (el) => el.child(div().text_size(12).text_color(t.ansi1).child(f.error)));
-    return col.child(h_flex().gap(6).justify_end()
+    col.child(where).child(when);
+    col.when(Boolean(f.error), (el) => el.child(div().p(8).rounded(7).bg(tint(t.ansi1, "1a")).text_size(12).text_color(t.ansi1).child(f.error)));
+    return col.child(h_flex().gap(6).justify_end().pt(10).border_t(1).border_color(t.border)
       .child(this.button("f-cancel", "Cancel", t, (cx) => { this.view = f.id ? { kind: "detail", ref: { id: f.id } } : { kind: "list" }; this.form = null; cx.notify(); }))
       .child(this.button("f-save", "Save", t, (cx) => this.save(cx), { solid: true })));
   }

@@ -28,6 +28,7 @@ import { div, PathBuilder } from "gpui-kit";
 import { h_flex, v_flex, v_virtual_list, Scrollbar } from "gpui-base";
 import { ago, initials, hash, when } from "./git-log.js";
 import { items, ROW } from "./history.js";
+import { WC, statusLetter, emptyState } from "./look.js";
 
 // The lane cell: the room left of the first column, a column's width, and the most columns
 // drawn (a wider history is drawn with its last columns on top of each other).
@@ -137,7 +138,7 @@ const group = (el, it, t, width) => el.bg(t.raised).child(through(it, t, width))
   .child(div().flex_none().w(2).h(it.size).bg(it.color != null ? laneColor(t, it.color) : t.accent).mr(4));
 
 function commitRow(it, t, wide, width) {
-  const el = frame(wide, ROW).pr(10).gap(6).items_center().cursor_pointer().when(it.open, (e) => e.bg(t.selected)).child(cell(it.row, it, t, width, it.current));
+  const el = frame(wide, ROW).pr(10).gap(6).items_center().cursor_pointer().when(it.open, (e) => e.bg(t.selected)).hover((e) => e.bg(t.hover)).child(cell(it.row, it, t, width, it.current));
   const pills = it.pills ?? [];
   if (pills.length) {
     el.child(h_flex().flex_shrink(1).min_w(0).max_w("45%").gap(4).items_center().overflow_hidden()
@@ -151,7 +152,7 @@ function commitRow(it, t, wide, width) {
 }
 
 function workRow(it, t, wide, width) {
-  return frame(wide, ROW).pr(10).gap(6).items_center().cursor_pointer().child(cell(it.row, it, t, width, false))
+  return frame(wide, ROW).pr(10).gap(6).items_center().cursor_pointer().hover((e) => e.bg(t.hover)).child(cell(it.row, it, t, width, false))
     .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(`Uncommitted changes (${it.count})`));
 }
 
@@ -167,8 +168,8 @@ function msgRow(it, t, wide, width) {
 // Looks like a row of the Changes list (main.js): status letter, dim directory and name, +N/−N.
 function fileRow(it, t, wide, width, active) {
   const parts = it.path.split("/"), name = parts.pop();
-  return group(frame(wide, it.size).pr(10).gap(8).items_center().cursor_pointer(), it, t, width).when(active, (e) => e.bg(t.selected))
-    .child(div().w(14).flex_none().text_size(11).text_color(it.mark === "A" ? t.ansi2 : it.mark === "D" ? t.ansi1 : it.mark === "U" ? t.ansi1 : t.blocked).child(it.mark))
+  return group(frame(wide, it.size).pr(10).gap(8).items_center().cursor_pointer(), it, t, width).when(active, (e) => e.bg(t.selected)).hover((e) => e.bg(t.hover))
+    .child(statusLetter(t, it.mark, it.mark === "A" ? t.ansi2 : it.mark === "D" || it.mark === "U" ? t.ansi1 : t.blocked))
     .child(h_flex().flex_1().min_w(0).text_size(12)
       .child(div().text_color(t.dim).truncate().child(parts.length ? parts.join("/") + "/" : ""))
       .child(div().max_w(260).min_w(0).truncate().child(name)))
@@ -183,7 +184,7 @@ function moreFilesRow(it, t, wide, width) {
 }
 
 function moreRow(it, t, wide) {
-  return frame(wide, it.size).px(10).items_center().cursor_pointer().text_size(11.5).text_color(t.muted).child("Load more");
+  return frame(wide, it.size).px(10).items_center().cursor_pointer().hover((e) => e.bg(t.hover)).text_size(11.5).text_color(t.accent).child("Load more");
 }
 
 function viewportWidth(scroll) {
@@ -191,7 +192,7 @@ function viewportWidth(scroll) {
 }
 
 export function historyBody({ h, t, scroll, activeKey = null, onClick }) {
-  if (!h.commits.length) return div().flex_1().min_h(0).p(14).text_color(t.dim).child(h.empty ? "No commits yet" : "Reading the repository…");
+  if (!h.commits.length) return h.empty ? div().flex_1().min_h(0).child(emptyState(t, { icon: WC + "git-branch.svg", title: "No commits yet" })) : div().flex_1().min_h(0).p(14).text_color(t.dim).child("Reading the repository…");
   const { keys, sizes, list, width } = items(h);
   const wide = viewportWidth(scroll), id = `changes-history-${h.version}`;
   const draw = (it) => {

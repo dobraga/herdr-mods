@@ -21,12 +21,13 @@
 // The text of a match row is trimmed, cut to a window around the first hit (as the old popup did) and drawn in the
 // code font with every hit filled `accent`.
 
-import { div, svg } from "gpui-kit";
+import { div } from "gpui-kit";
 import { h_flex, v_flex, v_virtual_list, Input, Scrollbar } from "gpui-base";
 import { settings } from "herdr";
 import { highlightRanges } from "./search.js";
+import { WC, tint, meta, field, emptyState } from "./look.js";
 
-const FIELD_H = 28, TOGGLE = 24, HEAD_H = 24, MATCH_H = 22;
+const TOGGLE = 24, HEAD_H = 24, MATCH_H = 22;
 const TEXT_BEFORE_HIT = 40, TEXT_WINDOW = 160, MIN_QUERY = 2;
 
 const baseName = (p) => p.slice(p.lastIndexOf("/") + 1);
@@ -64,28 +65,28 @@ function paintLine(row, text, ranges, t) {
 
 function headRow(r, t, folded) {
   const dir = dirName(r.g.path);
-  return h_flex().h(HEAD_H).px(8).gap(6).items_center().cursor_pointer().flex_none()
+  return h_flex().h(HEAD_H).px(8).gap(6).items_center().cursor_pointer().flex_none().hover((e) => e.bg(t.hover))
     .child(div().w(10).flex_none().text_size(10).text_color(t.dim).child(folded ? "▸" : "▾"))
     .child(div().flex_none().max_w(200).truncate().text_size(12).font_medium().text_color(t.foreground).child(baseName(r.g.path)))
     .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(dir))
-    .child(div().flex_none().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(String(r.g.matches.length)));
+    .child(meta(t, null, String(r.g.matches.length)));
 }
 
 function matchRow(r, t, p, selected, font) {
   const view = lineView(r.m, p);
   return h_flex().h(MATCH_H).pl(24).pr(8).gap(8).items_center().cursor_pointer().flex_none().rounded(5)
+    .hover((e) => e.bg(t.hover))
     .when(selected, (e) => e.bg(t.selected))
     .child(div().w(34).flex_none().text_right().text_size(11).text_color(t.dim).child(String(r.m.line)))
     .child(paintLine(h_flex().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().font_family(font).text_size(12).text_color(t.foreground), view.text, view.ranges, t));
 }
 
-function toggle(id, label, on, t, fn) {
+function toggle(id, label, on, t, fn, tip) {
   return div().id(id).w(TOGGLE).h(TOGGLE).flex_none().flex().items_center().justify_center().rounded(5).text_size(11)
-    .border_1().border_color(on ? t.accent : t.border)
-    .bg(on ? t.selected : t.raised)
-    .text_color(on ? t.foreground : t.muted)
+    .when(on, (e) => e.bg(tint(t.accent, "26")).text_color(t.accent))
+    .when(!on, (e) => e.text_color(t.muted).hover((x) => x.bg(t.hover).text_color(t.foreground)))
     .cursor_pointer()
-    .hover((e) => e.bg(t.hover).text_color(t.foreground))
+    .tooltip(tip)
     .on_click(() => fn())
     .child(label);
 }
@@ -143,14 +144,17 @@ export function searchBody({ s, t, input, onPick, onToggle, onFold }) {
     .child(
       h_flex().flex_none().px(8).pt(8).pb(4).gap(6).items_center()
         .child(
-          h_flex().flex_1().min_w(0).h(FIELD_H).px(8).gap(6).items_center().rounded(6).border_1().border_color(t.accent).bg(t.background)
-            .child(svg("mods/workspace-chrome/search.svg").size(13).flex_none().text_color(t.dim))
+          field(t, WC + "search.svg", { focus: true }).flex_1().min_w(0)
             .child(Input.new(input).flex_1().h_full().text_size(12).text_color(t.foreground)),
         )
-        .child(toggle("changes-search-case", "Aa", s.matchCase, t, () => onToggle?.("c")))
-        .child(toggle("changes-search-word", "ab", s.word, t, () => onToggle?.("w")))
-        .child(toggle("changes-search-regex", ".*", s.regex, t, () => onToggle?.("r"))),
+        .child(toggle("changes-search-case", "Aa", s.matchCase, t, () => onToggle?.("c"), "Match case (Alt+C)"))
+        .child(toggle("changes-search-word", "ab", s.word, t, () => onToggle?.("w"), "Whole word (Alt+W)"))
+        .child(toggle("changes-search-regex", ".*", s.regex, t, () => onToggle?.("r"), "Regex (Alt+R)")),
     )
     .child(div().flex_none().px(10).pb(4).truncate().text_size(11).text_color(sum.error ? t.ansi1 : t.dim).child(sum.text))
-    .child(list ?? div().flex_1().min_h(0));
+    .child(list ?? (s.error || s.busy
+      ? div().flex_1().min_h(0)
+      : div().flex_1().min_h(0).child(s.query.length < MIN_QUERY
+        ? emptyState(t, { icon: WC + "search.svg", title: "Search this folder", hint: "Alt+C match case · Alt+W whole word · Alt+R regex" })
+        : emptyState(t, { icon: WC + "search.svg", title: "No matches", hint: "Try fewer words, or turn off case, word or regex." }))));
 }

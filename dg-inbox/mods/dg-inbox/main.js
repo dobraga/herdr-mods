@@ -11,6 +11,7 @@ import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
 import * as fs from "fs/promises";
 import { agents, layout, spaces, appHome, checking, exec, hc, home, notify, readTextFile, run, setShared, shared, theme, writeTextFile } from "herdr";
 import { onOf, sh, tasksOn } from "./machine-io.js";
+import { WC, tile, header, iconButton, segmented, tag, caption, emptyState, button, cardRow, field } from "./look.js";
 import { skillItems, parseMarker, parseMaintenanceLog, newSkillItems, buildItems, rank, autoSeenItems, profilesOfFolder, hiddenElsewhere, inProfile, normalizeSettings, parseState, serializeState, pruneState, profileOf, forMachine, classifierFor, needsYouCount, SECTIONS } from "./items.js";
 import { parseDialog, lastMessage, parseStopped, classifyPrompt, parseClassifier, answerPlan, composeAnswers, decisionLine, dialogId, hash, SUPPORTED_APPS } from "./asks.js";
 
@@ -470,50 +471,41 @@ export default class Inbox extends View {
     const chips = FILTERS.filter(([id]) => id === "all" || this.settings.sources[id] !== false);
     if (!chips.some(([id]) => id === this.filter)) this.filter = "all";
     const profile = this.activeProfile();
-    setShared("inbox.count", { needsYou: needsYouCount(all, profile), asks: this.cards.size });
+    const needs = needsYouCount(all, profile);
+    setShared("inbox.count", { needsYou: needs, asks: this.cards.size });
     const shown = rank(all, { filter: this.filter, showSeen: this.showSeen, profile });
     const elsewhere = hiddenElsewhere(all, profile);
-    const stop = (_e, c) => c.stop_propagation();
+    const unseen = all.filter((i) => inProfile(i, profile) && !i.seen && !i.dismissed && i.group !== "asks");
 
-    const chip = (id, label) => {
-      const n = rank(all, { filter: id, showSeen: this.showSeen, profile }).length;
-      const on = this.filter === id;
-      return h_flex().id(`f-${id}`).h(24).px(9).gap(5).items_center().rounded(12).text_size(11.5).border_1().cursor_pointer()
-        .border_color(on ? t.input : t.border).bg(on ? t.selected : t.background).text_color(on ? t.foreground : t.muted)
-        .hover((s) => s.bg(t.hover)).on_click((_e, c) => { this.filter = id; c.notify(); })
-        .child(label).child(div().text_color(t.dim).child(String(n)));
-    };
-    // `off`: drawn the same size (no layout shift), dimmed, and a click does nothing.
-    const btn = (id, label, fn, primary = false, danger = false, off = false) => div().id(id).px(9).py(3).rounded(5).text_size(11.5).font_medium().border_1()
-      .border_color(primary ? t.solid : t.border).bg(primary ? t.solid : t.raised).text_color(primary ? t.solid_foreground : danger ? t.ansi1 : t.foreground)
-      .when(off, (el) => el.opacity(0.45)).when(!off, (el) => el.cursor_pointer().hover((s) => s.opacity(0.85))).on_mouse_down("left", stop)
-      .on_click((_e, c) => { c.stop_propagation(); if (!off) fn(c); }).child(label);
     const link = (id, label, fn) => div().id(id).text_size(11).cursor_pointer().text_color(t.dim).hover((s) => s.text_color(t.foreground)).on_click((_e, c) => fn(c)).child(label);
-    const badge = (kind, tone) => div().w(64).flex_none().mt(1).py(2).rounded(4).bg(t.raised).text_color(t[tone] ?? (tone === "error" ? t.ansi1 : tone === "done" ? t.ansi2 : t.muted)).text_size(10).font_semibold().text_center().child(kind);
+    const toneColor = (tone) => t[tone] ?? (tone === "error" ? t.ansi1 : tone === "done" ? t.ansi2 : t.muted);
+    const kindIcon = (i) => i.kind === "DONE" ? WC + "circle-check.svg" : i.group === "prs" ? WC + "git-compare.svg" : i.group === "tasks" ? WC + "clock.svg" : i.group === "skills" ? WC + "layers.svg" : WC + "terminal.svg";
 
     const askCard = (i) => {
       const c = i.data;
+      // While an answer is on its way every control of the card is off; nothing is added, so nothing moves.
+      const busy = c.state === "sending";
       const col = v_flex().flex_1().min_w(0).gap(4);
       col.child(h_flex().gap(8).items_center()
         .child(div().flex_1().min_w(0).truncate().font_medium().child(i.title))
-        .child(div().flex_none().text_size(11).text_color(t.dim).child(since(c.at))));
+        .child(div().flex_none().text_size(11).text_color(t.dim).child(since(c.at)))
+        .child(iconButton(t, `${c.key}-term`, WC + "terminal.svg", "Open terminal", () => run("agent.focus", { terminal: c.address }), { disabled: busy }))
+        .child(iconButton(t, `${c.key}-dismiss`, WC + "x.svg", "Dismiss", (x) => this.dismiss(i, x), { disabled: busy })));
       // Where this question sits in its set: Antigravity's "2/4", or Claude Code's tabs with ✔ on the answered ones.
-      if (c.step || c.tabs?.length) col.child(h_flex().gap(8).flex_wrap().text_size(11).text_color(t.dim)
+      col.child(h_flex().gap(8).flex_wrap().items_center().text_size(11).text_color(t.dim)
+        .child(tag(t, i.kind, toneColor(i.tone)))
         .when(Boolean(c.step), (el) => el.child(div().child(`${c.step.n}/${c.step.total}`)))
         .children((c.tabs ?? []).map((tb) => div().text_color(tb.done ? t.ansi2 : t.dim).child(`${tb.done ? "✔" : "○"} ${tb.label}`))));
       col.child(div().text_size(12).text_color(t.foreground).child(c.question));
       if (c.context) col.child(div().text_size(11).text_color(t.dim).child(c.context));
       if (c.error) col.child(div().text_size(11.5).text_color(t.ansi1).child(c.error));
-      // While an answer is on its way every control of the card is off; nothing is added, so nothing moves.
-      const busy = c.state === "sending";
-      const cbtn = (id, label, fn, primary = false) => btn(id, label, fn, primary, false, busy);
       if (c.mode === "dialog" && c.checkbox) {
         // Multi-select: ticking is local (instant, nothing sent); Confirm sends the boxes that differ, then moves on.
-        col.child(v_flex().mt(2).gap(4).children(c.options.map((o) => cbtn(`${c.key}-o${o.n}`, `${c.picks.includes(o.n) ? "☑" : "☐"}  ${o.label}${o.recommended ? "  ★" : ""}`,
-          (x) => { c.touched = true; c.picks = c.picks.includes(o.n) ? c.picks.filter((n) => n !== o.n) : [...c.picks, o.n]; x.notify(); }))));
-        col.child(h_flex().mt(2).child(cbtn(`${c.key}-confirm`, `Confirm (${c.picks.length})`, (x) => this.answer(c, { checked: c.picks }, x), true)));
+        col.child(v_flex().mt(2).gap(4).children(c.options.map((o) => button(t, `${c.key}-o${o.n}`, `${c.picks.includes(o.n) ? "☑" : "☐"}  ${o.label}${o.recommended ? "  ★" : ""}`,
+          (x) => { c.touched = true; c.picks = c.picks.includes(o.n) ? c.picks.filter((n) => n !== o.n) : [...c.picks, o.n]; x.notify(); }, { wide: true, kind: "plain", off: busy }))));
+        col.child(h_flex().mt(2).child(button(t, `${c.key}-confirm`, `Confirm (${c.picks.length})`, (x) => this.answer(c, { checked: c.picks }, x), { kind: "primary", off: busy })));
       } else if (c.mode === "dialog") {
-        col.child(v_flex().mt(2).gap(4).children(c.options.map((o) => cbtn(`${c.key}-o${o.n}`, `${o.n}. ${o.label}${o.recommended ? "  ★" : ""}`, (x) => this.answer(c, { option: o.n }, x), o.recommended))));
+        col.child(v_flex().mt(2).gap(4).children(c.options.map((o) => button(t, `${c.key}-o${o.n}`, `${o.n}. ${o.label}${o.recommended ? "  ★" : ""}`, (x) => this.answer(c, { option: o.n }, x), { wide: true, kind: o.recommended ? "primary" : "plain", off: busy }))));
       } else if (c.mode === "text") {
         c.questions.forEach((q, n) => {
           const openQ = c.openQ === n;
@@ -522,8 +514,8 @@ export default class Inbox extends View {
               .child(div().text_size(11).text_color(t.dim).child(openQ ? "▾" : "▸"))
               .child(div().flex_1().text_size(12).text_color(t.foreground).child(c.questions.length > 1 ? `${n + 1}. ${q.text}` : q.text))
               .when(Boolean(c.drafts[n]), (el) => el.child(div().text_size(11).text_color(t.accent).child(`→ ${c.drafts[n]}`)))));
-          if (openQ && q.options.length) col.child(h_flex().gap(5).flex_wrap().children(q.options.map((o, k) => cbtn(`${c.key}-q${n}-o${k}`, o,
-            (x) => { if (c.questions.length === 1) this.answer(c, { text: o }, x); else { c.drafts[n] = o; x.notify(); } }))));
+          if (openQ && q.options.length) col.child(h_flex().gap(5).flex_wrap().children(q.options.map((o, k) => button(t, `${c.key}-q${n}-o${k}`, o,
+            (x) => { if (c.questions.length === 1) this.answer(c, { text: o }, x); else { c.drafts[n] = o; x.notify(); } }, { off: busy }))));
         });
       }
       {
@@ -534,63 +526,61 @@ export default class Inbox extends View {
           if (text) this.answer(c, { text }, x);
         };
         col.child(h_flex().mt(2).gap(6).items_center()
-          .child(input ? div().flex_1().min_w(0).h(26).px(6).rounded(5).border_1().border_color(t.border).bg(t.background).when(busy, (el) => el.opacity(0.45))
+          .child(input ? field(t).flex_1().min_w(0).when(busy, (el) => el.opacity(0.45))
             .child(Input.new(input).w_full().h_full().text_size(12).text_color(t.foreground)) : div().flex_1())
-          .child(cbtn(`${c.key}-send`, c.mode === "text" && c.questions.length > 1 ? `Send answers (${c.drafts.filter(Boolean).length}/${c.questions.length})` : "Send", sendText)));
+          .child(button(t, `${c.key}-send`, c.mode === "text" && c.questions.length > 1 ? `Send answers (${c.drafts.filter(Boolean).length}/${c.questions.length})` : "Send", sendText, { off: busy })));
       }
       col.child(h_flex().mt(2).gap(6).flex_wrap()
         .when(Boolean(c.set), (el) => el
-          .child(cbtn(`${c.key}-back`, "‹ Back", (x) => this.answer(c, { nav: "back" }, x)))
-          .child(cbtn(`${c.key}-next`, "Next ›", (x) => this.answer(c, { nav: "next" }, x))))
-        .when(c.mode === "stopped" && !c.loggedOut, (el) => el.child(cbtn(`${c.key}-continue`, "Continue", (x) => this.answer(c, { text: "continue" }, x), true)))
-        .when(Boolean(c.error), (el) => el.child(cbtn(`${c.key}-retry`, "Retry", (x) => this.answer(c, c.lastAnswer, x), true)))
-        .child(cbtn(`${c.key}-term`, "Open terminal", () => run("agent.focus", { terminal: c.address })))
-        .child(cbtn(`${c.key}-dismiss`, "Dismiss", (x) => this.dismiss(i, x))));
-      return h_flex().id(i.key).w_full().px(14).py(9).gap(10).items_start().border_b(1).border_color(t.border).child(badge(i.kind, i.tone)).child(col);
+          .child(button(t, `${c.key}-back`, "‹ Back", (x) => this.answer(c, { nav: "back" }, x), { off: busy }))
+          .child(button(t, `${c.key}-next`, "Next ›", (x) => this.answer(c, { nav: "next" }, x), { off: busy })))
+        .when(c.mode === "stopped" && !c.loggedOut, (el) => el.child(button(t, `${c.key}-continue`, "Continue", (x) => this.answer(c, { text: "continue" }, x), { kind: "primary", off: busy })))
+        .when(Boolean(c.error), (el) => el.child(button(t, `${c.key}-retry`, "Retry", (x) => this.answer(c, c.lastAnswer, x), { kind: "primary", off: busy }))));
+      return cardRow(t, i.key, { hover: false }).items_start().child(tile(t, WC + "terminal.svg", toneColor(i.tone))).child(col);
     };
 
     const row = (i) => {
       if (i.group === "asks") return askCard(i);
-      const actions = [
-        ...(i.group === "tasks" && i.data.outputFile ? [] : []),
-        ...(!i.seen ? [["Seen", (x) => this.markSeen(i, x)]] : []),
-        ["Dismiss", (x) => this.dismiss(i, x)],
-      ];
-      return h_flex().id(i.key).w_full().px(14).py(8).gap(10).items_start().border_b(1).border_color(t.border).cursor_pointer()
-        .hover((s) => s.bg(t.hover)).on_click((_e, c) => { this.open(i); if (!i.seen) this.markSeen(i, c); }).opacity(i.seen ? 0.6 : 1)
-        .child(badge(i.kind, i.tone))
+      return cardRow(t, i.key).items_start().cursor_pointer().on_click((_e, c) => { this.open(i); if (!i.seen) this.markSeen(i, c); }).opacity(i.seen ? 0.6 : 1)
+        .child(tile(t, kindIcon(i), toneColor(i.tone)))
         .child(v_flex().flex_1().min_w(0).gap(3)
           .child(h_flex().gap(8).items_center()
             .child(div().flex_1().min_w(0).truncate().font_medium().child(i.title))
             .child(div().flex_none().text_size(11).text_color(t.dim).child(since(i.time))))
-          .when(Boolean(i.body), (el) => el.child(div().text_size(12).text_color(t.muted).truncate().child(i.body)))
-          .child(h_flex().mt(2).gap(6).children(actions.map(([label, fn], n) => btn(`${i.key}-a${n}`, label, fn)))));
+          .child(h_flex().gap(6).items_center().min_w(0)
+            .child(tag(t, i.kind, toneColor(i.tone)))
+            .when(Boolean(i.body), (el) => el.child(div().flex_1().min_w(0).text_size(12).text_color(t.muted).truncate().child(i.body)))))
+        .child(v_flex().gap(2).flex_none()
+          .when(!i.seen, (el) => el.child(iconButton(t, `${i.key}-seen`, WC + "check.svg", "Mark seen", (cx) => this.markSeen(i, cx))))
+          .child(iconButton(t, `${i.key}-dismiss`, WC + "x.svg", "Dismiss", (cx) => this.dismiss(i, cx))));
     };
 
-    const heading = (name, n) => h_flex().px(14).pt(10).pb(4).gap(6).text_size(11).font_medium().text_color(t.dim).child(name).child(div().child(String(n)));
     const body = SECTIONS.flatMap((name, s) => {
       const rows = shown.filter((i) => i.section === s);
-      return rows.length ? [heading(name, rows.length), ...rows.map(row)] : [];
+      return rows.length ? [caption(t, name, rows.length), ...rows.map(row)] : [];
     });
-    const unseen = all.filter((i) => inProfile(i, profile) && !i.seen && !i.dismissed && i.group !== "asks");
 
-    return v_flex().size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(12.5)
-      .child(h_flex().px(14).pt(10).pb(6).gap(5).flex_wrap().items_center()
-        .children(chips.map(([id, label]) => chip(id, label)))
-        .child(div().flex_1())
-        .child(link("show-seen", this.showSeen ? "Hide seen" : "Show seen", (c) => { this.showSeen = !this.showSeen; c.notify(); }))
-        .when(unseen.length > 0, (el) => el.child(link("seen-all", "Mark all seen", (c) => this.markAllSeen(unseen, c)))))
+    return v_flex().size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
+      .child(header(t, {
+        icon: "mods/dg-inbox/inbox.svg", title: "Inbox", subtitle: needs > 0 ? `${needs} need you` : "Nothing needs you",
+        right: [
+          iconButton(t, "show-seen", this.showSeen ? "mods/dg-inbox/eye.svg" : "mods/dg-inbox/eye-off.svg", this.showSeen ? "Hide seen" : "Show seen",
+            (cx) => { this.showSeen = !this.showSeen; cx.notify(); }, { color: this.showSeen ? t.foreground : t.muted }),
+          unseen.length > 0 ? iconButton(t, "seen-all", WC + "circle-check.svg", "Mark all seen", (cx) => this.markAllSeen(unseen, cx)) : null,
+        ],
+      }))
+      .child(h_flex().flex_none().px(14).pt(10).pb(6)
+        .child(segmented(t, "f", chips.map(([id, label]) => ({ value: id, label, count: rank(all, { filter: id, showSeen: this.showSeen, profile }).length })), this.filter, (v, cx) => { this.filter = v; cx.notify(); })))
       .when(elsewhere > 0, (el) => el.child(div().px(14).py(2).text_size(11).text_color(t.dim).child(`${elsewhere} more in other profiles`)))
       .when(Boolean(this.error), (el) => el.child(div().px(14).py(4).text_size(11.5).text_color(t.ansi1).child(this.error)))
       .when(Boolean(this.classifierNote), (el) => el.child(div().px(14).py(4).text_size(11.5).text_color(t.dim).child(this.classifierNote)))
       .child(div().flex_1().min_h(0).relative()
         .child(v_flex().id("inbox-scroll").size_full().overflow_y_scroll()
-          .child(shown.length ? v_flex().children(body) : div().px(14).py(18).text_color(t.dim).child("Nothing needs you.")))
+          .child(shown.length ? v_flex().children(body) : emptyState(t, { icon: "mods/dg-inbox/inbox.svg", title: "Nothing needs you", hint: "Agent questions, pull request alerts and task runs show up here." })))
         .child(Scrollbar.vertical("inbox-sb").absolute().inset_0()))
       // Answered stays pinned at the bottom, outside the scroll, so it does not move as cards come and go.
       .when(this.state.answered.length > 0, (el) => el.child(v_flex().flex_none().pb(8).border_t(1).border_color(t.border).bg(t.background)
-        .child(h_flex().px(14).pt(8).pb(3).gap(8).items_center().text_size(11).font_medium().text_color(t.dim).child(`ANSWERED · ${this.state.answered.length}`)
-          .child(div().flex_1()).child(link("clear-answered", "Clear", (c) => { this.state.answered = []; this.saveState(); c.notify(); })))
+        .child(caption(t, "ANSWERED", this.state.answered.length, { right: [link("clear-answered", "Clear", (c) => { this.state.answered = []; this.saveState(); c.notify(); })] }))
         .children(this.state.answered.slice(-4).reverse().map((a, n) => div().id(`ans-${n}-${a.at}`).px(14).py(2).text_size(11.5).text_color(t.muted).truncate().child(`${a.space} · ${a.answer}`)))));
   }
 }

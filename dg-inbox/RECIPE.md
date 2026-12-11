@@ -6,13 +6,14 @@ One ranked list of everything that needs you, in a right-hand panel: agents that
 
 ## What you see
 
-A vertical panel, full width of its host, on the theme background, 12.5px text.
+A vertical panel, full width of its host: a rounded (10px) frame with a 1px border on the theme background, 13px text.
 
-- **Header row** (14px side padding): filter chips `All`, `Asks`, `Agents`, `PRs`, `Tasks`, `Skills`, each 24px high, pill-shaped (radius 12), 11.5px, with a dim count after the label. The active chip has the theme `selected` fill and `input` border. A chip whose source is turned off in settings is not drawn. Right side: a dim `Show seen` / `Hide seen` link and, when anything is unseen, `Mark all seen`.
+- **Header** (46px): a tinted inbox tile, `Inbox`, and a dim subtitle (`N need you` or `Nothing needs you`). Right side: an eye icon button (`Show seen` / `Hide seen`, bright when seen rows are shown) and, when anything is unseen, a `Mark all seen` check-circle icon button.
+- **Sources**: a segmented switch `All`, `Asks`, `Agents`, `PRs`, `Tasks`, `Skills`, each with a dim count when above 0; the chosen one is raised. A source turned off in settings is not drawn.
 - **Hints**: `N more in other profiles` (dim, 11px) when a space profile hides rows; a red error line; a dim classifier note.
-- **List** (scrolls, with a vertical scrollbar), grouped under headings `NEEDS YOU NOW`, `REVIEW`, `NEW FOR YOU`, each with a count. Empty list: `Nothing needs you.`
-- **Plain row**: a 64px-wide kind badge (10px semibold, centered, `raised` background; text color by tone: error red, done green, blocked muted-amber-by-theme, accent), then a bold truncated title, the age at the right (`now`, `5m`, `2h`, `3d`), an optional one-line muted body, and small buttons `Seen` (if unseen) and `Dismiss`. Seen rows are drawn at 60% opacity.
-- **Ask card**: same badge column. Title is `<space> · <tab>`, with age. Then the question (12px), optional dim context, an optional step indicator (`2/4`, or tab labels prefixed `✔`/`○`), the option buttons, a text input (placeholder `Other answer`) with `Send`, and a button row (`‹ Back`, `Next ›`, `Continue`, `Retry`, `Open terminal`, `Dismiss`). Recommended options are marked `★` and drawn primary (solid).
+- **List** (scrolls, with a vertical scrollbar), grouped under small captions `NEEDS YOU NOW`, `REVIEW`, `NEW FOR YOU`, each with a count chip. Empty list: a centred tile with `Nothing needs you` and a dim hint.
+- **Plain row** (a card): a 28px tone-tinted tile (terminal, check-circle for DONE, git-compare for PRs, clock for tasks, layers for skills), a bold truncated title, the age at the right (`now`, `5m`, `2h`, `3d`), then a line with a tinted kind tag (text colour by tone: error red, done green, blocked amber-by-theme, accent) and an optional one-line muted body. Icon buttons at the right: `Mark seen` (check, if unseen) and `Dismiss` (x). Seen rows are drawn at 60% opacity.
+- **Ask card**: same tile and tag. Title is `<space> · <tab>`, with age and the `Open terminal` and `Dismiss` icon buttons. The tag line also holds the step (`2/4`, or tab labels prefixed `✔`/`○`). Then the question (12px), optional dim context, the option buttons (full width, wrapped text), a framed text input (placeholder `Other answer`) with `Send`, and a button row (`‹ Back`, `Next ›`, `Continue`, `Retry`). Recommended options are marked `★` and drawn primary (solid).
 - **Answered strip**, pinned below the scroll area with a top border: `ANSWERED · N`, a `Clear` link, and the last 4 answers as `<space> · <answer>` lines.
 
 ## How it behaves
@@ -44,6 +45,8 @@ Files in `mods/dg-inbox/`:
 - `main.js`: the `Inbox` view class (default export): scanning, answering, rendering.
 - `items.js`: pure model: `DEFAULT_SETTINGS`, `normalizeSettings`, `parseState`/`serializeState`/`pruneState`, `profileOf`, `classifierFor`, `buildItems`, `inProfile`, `rank`, `needsYouCount`, `hiddenElsewhere`, `autoSeenItems`, `SECTIONS`.
 - `asks.js`: pure screen reading: `parseDialog` (numbered options at the bottom of the last 45 lines, requires a live footer or cursor marker, understands Claude Code multi-question tab bars and `Question n/m`, `[ ]`/`[✔]` boxes, strips `(Recommended)`), `parseStopped`, `lastMessage`, `classifyPrompt`, `parseClassifier`, `answerPlan`, `composeAnswers`, `decisionLine`, `dialogId`, `hash` (FNV-1a), `SUPPORTED_APPS = claude-code, codex, pi, agy, antigravity`.
+- `look.js`: the Shared look, a byte-for-byte copy of the helpers (`tile`, `header`, `iconButton`, `segmented`, `tag`, `caption`, `emptyState`, `button`, `cardRow`, `field`) used by the Explorer, Skills, Inbox and PRs panels (`dg-changes/tests/look-copies.test.js` checks the copies).
+- `eye.svg`, `eye-off.svg`: the Show/Hide seen icons (copies of the `dg-changes` ones).
 - `inbox.svg`: 24x24 lucide-style inbox-tray icon (stroke currentColor, 1.8). No `icon-map.js`, no other art.
 
 Imports: `gpui-kit` (`View`, `div`), `gpui-base` (`v_flex`, `h_flex`, `InputState`, `Input`, `Scrollbar`), `herdr` (`agents`, `layout`, `spaces`, `appHome`, `checking`, `exec`, `hc`, `home`, `notify`, `readTextFile`, `run`, `setShared`, `shared`, `theme`, `writeTextFile`). `init` returns early when `checking()`. `InputState.new` can only run in `init`, so 8 inputs are pre-made and lent to cards (at most 8 open asks have a text box).

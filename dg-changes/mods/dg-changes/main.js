@@ -11,6 +11,7 @@ import { parseMode, revealTarget, repoFor, folderName, takeAsk } from "./files-m
 import { FileTree } from "./files-tree.js";
 import { rgArgs, gitGrepArgs, parseOutput, groupByFile, highlightRanges } from "./search.js";
 import { searchBody } from "./search-view.js";
+import { WC, header, iconButton, segmented, pill, meta, statusLetter, caption, emptyState, button } from "./look.js";
 
 // "files" | "changes" | "history" | "search" (MODES in files-model.js), kept in localStorage except "search" (a restart
 // never opens in Search); the History repo choice is not persisted either.
@@ -1045,41 +1046,6 @@ export default class ChangesTabs extends View {
     const canAct = canSync;
     const limited = repos.some((r) => r.limited);
 
-    const syncBtn = (id, label, highlight, fn) =>
-      div()
-        .id(id)
-        .h(22)
-        .px(8)
-        .flex()
-        .items_center()
-        .rounded(5)
-        .text_size(11)
-        .border_1()
-        .border_color(highlight ? t.accent : t.border)
-        .bg(highlight ? t.selected : t.raised)
-        .text_color(!canSync ? t.dim : highlight ? t.foreground : t.muted)
-        .when(canSync, (b) => b.cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)))
-        .on_click((_e, cx) => fn(cx))
-        .child(label);
-
-    const actBtn = (id, label, tip, fn) =>
-      div()
-        .id(id)
-        .w(20)
-        .h(20)
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(5)
-        .text_size(14)
-        .text_color(canAct ? t.muted : t.dim)
-        .tooltip(tip)
-        .when(canAct, (b) => b.cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)))
-        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click((_e, cx) => { cx.stop_propagation(); fn(cx); })
-        .child(label);
-
     const branchBar = (r) => {
       const syncing = this.syncAction?.root === r.root ? this.syncAction.action : null;
       const branchPr = r.repoSlug && r.branch ? shared("forge.state")?.byBranch?.[`${r.repoSlug}::${r.branch}`] ?? null : null;
@@ -1095,7 +1061,7 @@ export default class ChangesTabs extends View {
       return h_flex()
         .h(34)
         .flex_none()
-        .px(12)
+        .px(14)
         .gap(6)
         .items_center()
         .border_b(1)
@@ -1114,7 +1080,7 @@ export default class ChangesTabs extends View {
             .when(canSync, (b) => b.cursor_pointer().hover((s) => s.bg(t.hover)))
             .tooltip("Switch branch")
             .on_click((_e, cx) => this.openBranchMenu(r, cx))
-            .child(div().min_w(0).truncate().text_size(11.5).text_color(t.muted).child(r.branch || "HEAD"))
+            .child(div().min_w(0).truncate().text_size(12).font_medium().text_color(t.foreground).child(r.branch || "HEAD"))
             .child(div().flex_none().text_size(9).text_color(t.dim).child("▾")),
         )
         .when(Boolean(branchPr), (e2) =>
@@ -1123,7 +1089,7 @@ export default class ChangesTabs extends View {
               .id(`changes-branch-pr-${r.root}`)
               .px(6)
               .py(2)
-              .rounded(5)
+              .rounded(6)
               .border_1()
               .border_color(branchPrColor + "66")
               .bg(branchPrColor + "1a")
@@ -1141,9 +1107,9 @@ export default class ChangesTabs extends View {
               .child(`PR #${branchPr.number}${branchPr.ciState === "failure" ? " ✕" : branchPr.ciState === "success" ? " ✓" : ""}`),
           ),
         )
-        .child(syncBtn(`git-fetch-${r.root}`, syncing === "fetch" ? "Fetching…" : "Fetch", false, (cx) => this.syncGit(r, "fetch", cx)))
-        .child(syncBtn(`git-pull-${r.root}`, syncing === "pull" ? "Pulling…" : r.behind > 0 ? `↓${r.behind} Pull` : "Pull", r.behind > 0, (cx) => this.syncGit(r, "pull", cx)))
-        .child(syncBtn(`git-push-${r.root}`, syncing === "push" ? "Pushing…" : r.ahead > 0 ? `↑${r.ahead} Push` : "Push", r.ahead > 0 || !r.hasUpstream, (cx) => this.syncGit(r, "push", cx)));
+        .child(button(t, `git-fetch-${r.root}`, syncing === "fetch" ? "Fetching…" : "Fetch", (cx) => this.syncGit(r, "fetch", cx), { h: 24, kind: "plain", off: !canSync }))
+        .child(button(t, `git-pull-${r.root}`, syncing === "pull" ? "Pulling…" : r.behind > 0 ? `↓${r.behind} Pull` : "Pull", (cx) => this.syncGit(r, "pull", cx), { h: 24, kind: r.behind > 0 ? "accent" : "plain", off: !canSync }))
+        .child(button(t, `git-push-${r.root}`, syncing === "push" ? "Pushing…" : r.ahead > 0 ? `↑${r.ahead} Push` : "Push", (cx) => this.syncGit(r, "push", cx), { h: 24, kind: r.ahead > 0 || !r.hasUpstream ? "accent" : "plain", off: !canSync }));
     };
 
     const sections = (r) => {
@@ -1152,19 +1118,18 @@ export default class ChangesTabs extends View {
       const armed = (path) => this.pendingDiscard === `${r.root}\0${path}`;
       return [["staged", "Staged", staged], ["changes", "Changes", changes]].flatMap(([section, title, list]) => {
         if (!list.length) return [];
-        const header = h_flex()
-          .id(`section-${section}-${r.root}`)
-          .h(26)
-          .flex_none()
-          .px(8)
-          .gap(6)
-          .items_center()
-          .child(div().flex_1().text_size(11).font_semibold().text_color(t.muted).child(`${title.toUpperCase()}  ${list.length}`))
-          .when(section === "changes", (e) =>
-            e.child(actBtn(`discard-all-${r.root}`, armed("*") ? "✓" : "↩", armed("*") ? `Click again to discard ALL changes in ${r.name}` : `Discard all changes in ${r.name}`, (cx) => this.discard(r, null, cx))))
-          .child(section === "staged"
-            ? actBtn(`unstage-all-${r.root}`, "−", "Unstage all", (cx) => this.unstage(r, null, cx))
-            : actBtn(`stage-all-${r.root}`, "+", "Stage all", (cx) => this.stage(r, null, cx)));
+        const head = caption(t, title.toUpperCase(), list.length, {
+          id: `section-${section}-${r.root}`,
+          px: 8,
+          right: [
+            section === "changes"
+              ? iconButton(t, `discard-all-${r.root}`, armed("*") ? WC + "check.svg" : "↩", armed("*") ? `Click again to discard ALL changes in ${r.name}` : `Discard all changes in ${r.name}`, (cx) => this.discard(r, null, cx), { disabled: !canAct, size: 22, color: armed("*") ? t.ansi1 : null })
+              : null,
+            section === "staged"
+              ? iconButton(t, `unstage-all-${r.root}`, WC + "minus.svg", "Unstage all", (cx) => this.unstage(r, null, cx), { disabled: !canAct, size: 22 })
+              : iconButton(t, `stage-all-${r.root}`, WC + "plus.svg", "Stage all", (cx) => this.stage(r, null, cx), { disabled: !canAct, size: 22 }),
+          ],
+        });
         const rows = list.map((f) => {
           const parts = f.path.split("/"), name = parts.pop();
           return h_flex()
@@ -1174,7 +1139,7 @@ export default class ChangesTabs extends View {
             .px(8)
             .gap(8)
             .items_center()
-            .rounded(7)
+            .rounded(6)
             .cursor_pointer()
             .when(activePath?.path === f.path && (activePath.stage ?? section) === section, (e) => e.bg(t.selected))
             .hover((s) => s.bg(t.hover))
@@ -1198,17 +1163,17 @@ export default class ChangesTabs extends View {
                 },
               });
             })
-            .child(div().w(14).text_size(11).text_color(f.status === "A" ? t.ansi2 : f.status === "D" ? t.ansi1 : f.status === "U" ? t.ansi1 : t.blocked).child(f.status))
+            .child(statusLetter(t, f.status, f.status === "A" ? t.ansi2 : f.status === "D" || f.status === "U" ? t.ansi1 : t.blocked))
             .child(h_flex().flex_1().min_w(0).child(div().text_color(t.dim).truncate().child(parts.length ? parts.join("/") + "/" : "")).child(div().max_w(260).min_w(0).truncate().child(name)))
             .when(f.add > 0, (e) => e.child(div().text_size(11).text_color(t.ansi2).child(`+${f.add}`)))
             .when(f.del > 0, (e) => e.child(div().text_size(11).text_color(t.ansi1).child(`−${f.del}`)))
             .when(section === "changes" && f.status !== "U", (e) =>
-              e.child(actBtn(`discard-${r.root}-${f.path}`, armed(f.path) ? "✓" : "↩", armed(f.path) ? "Click again to discard" : "Discard changes", (cx) => this.discard(r, f, cx))))
+              e.child(iconButton(t, `discard-${r.root}-${f.path}`, armed(f.path) ? WC + "check.svg" : "↩", armed(f.path) ? "Click again to discard" : "Discard changes", (cx) => this.discard(r, f, cx), { disabled: !canAct, size: 22, color: armed(f.path) ? t.ansi1 : null })))
             .child(section === "staged"
-              ? actBtn(`unstage-${r.root}-${f.path}`, "−", "Unstage", (cx) => this.unstage(r, f.path, cx))
-              : actBtn(`stage-${r.root}-${f.path}`, "+", "Stage", (cx) => this.stage(r, f.path, cx)));
+              ? iconButton(t, `unstage-${r.root}-${f.path}`, WC + "minus.svg", "Unstage", (cx) => this.unstage(r, f.path, cx), { disabled: !canAct, size: 22 })
+              : iconButton(t, `stage-${r.root}-${f.path}`, WC + "plus.svg", "Stage", (cx) => this.stage(r, f.path, cx), { disabled: !canAct, size: 22 }));
         });
-        return [header, ...rows];
+        return [head, ...rows];
       });
     };
 
@@ -1230,28 +1195,15 @@ export default class ChangesTabs extends View {
             .px(10)
             .flex()
             .items_center()
-            .rounded(8)
+            .rounded(7)
             .border_1()
-            .border_color(this.typing === r.root ? t.accent : t.border)
+            .border_color(this.typing === r.root ? t.accent : t.input)
+            .bg(t.background)
             .cursor_text()
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
             .when(Boolean(input), (e) => e.child(Input.new(input).h_full().text_size(12).text_color(t.foreground))),
         )
-        .child(
-          div()
-            .id(`commit-${r.root}`)
-            .h(32)
-            .px(14)
-            .flex()
-            .items_center()
-            .rounded(8)
-            .bg(enabled ? t.solid : t.raised)
-            .text_color(enabled ? t.solid_foreground : t.dim)
-            .text_size(12)
-            .when(enabled, (e) => e.cursor_pointer())
-            .on_click((_e, cx) => this.commit(r, cx))
-            .child(this.syncAction?.root === r.root && this.syncAction.action === "commit" ? "Committing…" : "Commit"),
-        );
+        .child(button(t, `commit-${r.root}`, this.syncAction?.root === r.root && this.syncAction.action === "commit" ? "Committing…" : "Commit", (cx) => this.commit(r, cx), { h: 32, kind: enabled ? "primary" : "plain", off: !enabled }));
     };
 
     const isCollapsed = (r) => this.collapsed[r.root] ?? !r.files.length;
@@ -1265,7 +1217,7 @@ export default class ChangesTabs extends View {
       return v_flex()
         .id(`repo-${r.root}`)
         .flex_none()
-        .rounded(8)
+        .rounded(9)
         .border_1()
         .border_color(t.border)
         .overflow_hidden()
@@ -1286,7 +1238,7 @@ export default class ChangesTabs extends View {
               this.hoverRoot = hovered ? r.root : null;
               cx.notify();
             })
-            .child(div().w(10).text_size(10).text_color(t.dim).child(collapsed ? "▸" : "▾"))
+            .child(svg(WC + (collapsed ? "chevron-right.svg" : "chevron-down.svg")).size(12).flex_none().text_color(t.dim))
             .child(div().min_w(0).truncate().font_semibold().text_size(12).child(r.name))
             .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(r.branch || ""))
             .when(!r.error && r.behind > 0, (e) => e.child(div().text_size(11).text_color(t.ansi3).tooltip(`${r.behind} commit(s) to pull`).child(`↓${r.behind}`)))
@@ -1296,26 +1248,9 @@ export default class ChangesTabs extends View {
             .when(this.hoverRoot === r.root && !r.error && collapsed, (e) => {
               // One contextual action: Pull when behind, Push when ahead (or no upstream), Fetch when in sync.
               const [action, label] = r.behind > 0 ? ["pull", "Pull"] : r.ahead > 0 || !r.hasUpstream ? ["push", "Push"] : ["fetch", "Fetch"];
-              return e.child(
-                div()
-                  .id(`repo-quick-${r.root}`)
-                  .h(20)
-                  .px(7)
-                  .flex()
-                  .items_center()
-                  .rounded(5)
-                  .border_1()
-                  .border_color(t.border)
-                  .bg(t.raised)
-                  .text_size(10.5)
-                  .text_color(canSync ? t.muted : t.dim)
-                  .when(canSync, (b) => b.cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)))
-                  .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-                  .on_click((_e, cx) => { cx.stop_propagation(); this.syncGit(r, action, cx); })
-                  .child(this.syncAction?.root === r.root ? "…" : label),
-              );
+              return e.child(button(t, `repo-quick-${r.root}`, this.syncAction?.root === r.root ? "…" : label, (cx) => this.syncGit(r, action, cx), { h: 22, off: !canSync }));
             })
-            .child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).tooltip(`${count} changed file${count === 1 ? "" : "s"}`).child(`${count}`)),
+            .child(div().tooltip(`${count} changed file${count === 1 ? "" : "s"}`).child(meta(t, null, String(count)))),
         )
         .when(!collapsed && Boolean(r.error), (e) => e.child(div().p(8).text_size(11).text_color(t.ansi1).child(r.error)))
         .when(!collapsed && !r.error, (e) =>
@@ -1327,29 +1262,15 @@ export default class ChangesTabs extends View {
     };
 
     const single = !multi ? repos[0] : null;
-    const emptyText = this.error || (this.loading ? "Loading changes…" : "No folder");
+    const emptyPane = () => this.error
+      ? emptyState(t, { icon: WC + "folder.svg", color: t.ansi1, title: this.error, hint: this.error === "Not a git repository" ? "Open a folder inside a git repository to see its changes." : "" })
+      : this.loading
+        ? div().p(14).text_size(12).text_color(t.dim).child("Loading changes…")
+        : emptyState(t, { icon: WC + "folder.svg", title: "No folder", hint: "Focus a pane in a folder to see its files and changes." });
     const changesMode = this.mode === "changes", historyMode = this.mode === "history", filesMode = this.mode === "files", searchMode = this.mode === "search";
     // Files mode: the branch bar of the repo holding the focused folder (none when no single repo holds it).
     const fileRepo = filesMode ? repoFor(repos, loc.cwd) : null;
 
-    // A clickable chip, in the style of the multirepo header's quick action.
-    const chip = (id, label, selected, fn) =>
-      div()
-        .id(id)
-        .h(20)
-        .px(7)
-        .flex()
-        .items_center()
-        .rounded(5)
-        .border_1()
-        .border_color(selected ? t.accent : t.border)
-        .bg(selected ? t.selected : t.raised)
-        .text_size(10.5)
-        .text_color(selected ? t.foreground : t.muted)
-        .cursor_pointer()
-        .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_click((_e, cx) => fn(cx))
-        .child(label);
 
     // History mode: repo chips (2+ repos), then the commit list of one repo.
     const historyPane = () => {
@@ -1363,16 +1284,16 @@ export default class ChangesTabs extends View {
               .flex_none()
               .flex_wrap()
               .gap(4)
-              .px(10)
+              .px(14)
               .py(6)
               .border_b(1)
               .border_color(t.border)
-              .children(repos.map((r) => chip(`history-repo-${r.root}`, r.name, r.root === hr?.root, (cx) => this.pickHistoryRepo(r.root, cx)))),
+              .children(repos.map((r) => pill(t, `history-repo-${r.root}`, r.name, r.root === hr?.root, (cx) => this.pickHistoryRepo(r.root, cx)))),
           ),
         )
         .child(
           !hr
-            ? div().p(14).text_color(t.dim).child(emptyText)
+            ? emptyPane()
             : hr.error
               ? div().p(14).text_color(t.ansi1).child(hr.error)
               : historyBody({ h, t, scroll: this.historyScroll, activeKey: this.historyActiveKey(spaceId), onClick: (key) => this.historyClick(key, h, version) }),
@@ -1403,69 +1324,38 @@ export default class ChangesTabs extends View {
         else return;
         cx.stop_propagation();
       })
-      .child(
-        h_flex()
-          .h(42)
-          .flex_none()
-          .px(14)
-          .gap(8)
-          .items_center()
-          .border_b(1)
-          .border_color(t.border)
-          .child(
-            h_flex()
-              .flex_none()
-              .gap(4)
-              .child(chip("changes-mode-files", "Files", filesMode, (cx) => this.setMode("files", cx)))
-              .child(chip("changes-mode-changes", "Changes", changesMode, (cx) => this.setMode("changes", cx)))
-              .child(chip("changes-mode-history", "History", historyMode, (cx) => this.setMode("history", cx)))
-              .child(chip("changes-mode-search", "Search", searchMode, (cx) => this.setMode("search", cx))),
-          )
-          // The focused folder's name, right after the chips; the only header item that shrinks (truncates first when narrow).
-          .child(div().min_w(0).truncate().text_size(12).text_color(t.dim).child(folderName(loc.cwd)))
-          .when(multi && changesMode, (e) =>
-            e.child(
-              div()
-                .id("changes-toggle-all")
-                .flex_none()
-                .px(6)
-                .py(2)
-                .rounded(5)
-                .cursor_pointer()
-                .text_size(10.5)
-                .text_color(t.muted)
-                .tooltip(allCollapsed ? "Expand all repos" : "Collapse all repos")
-                .hover((s) => s.bg(t.hover).text_color(t.foreground))
-                .on_click((_e, cx) => {
-                  for (const r of repos) this.collapsed[r.root] = !allCollapsed;
-                  cx.notify();
-                })
-                .child(allCollapsed ? "Expand all" : "Collapse all"),
-            ),
-          )
-          .child(div().flex_1().min_w(0))
-          .child(
-            h_flex()
-              .flex_none()
-              .gap(6)
-              .items_center()
-              .when(filesMode, (e) => {
-                const shown = shared("files-tabs.settings")?.showIgnored === true;
-                return e.child(
-                  div()
-                    .id("files-toggle-ignored")
-                    .flex_none().p(4).rounded(5).cursor_pointer()
-                    .text_color(shown ? t.foreground : t.muted)
-                    .tooltip(shown ? "Hide ignored files" : "Show ignored files (dimmed)")
-                    .hover((s) => s.bg(t.hover).text_color(t.foreground))
-                    .on_click((_e, cx) => this.toggleShowIgnored(cx))
-                    .child(svg(`mods/dg-changes/${shown ? "eye" : "eye-off"}.svg`).size(14)),
-                );
+      .child(header(t, {
+        icon: "mods/dg-changes/changes.svg",
+        title: "Explorer",
+        subtitle: `${this.on ?? "This computer"} · ${folderName(loc.cwd)}`,
+        border: false,
+        right: [
+          multi && changesMode
+            ? iconButton(t, "changes-toggle-all", WC + (allCollapsed ? "chevron-right.svg" : "chevron-down.svg"), allCollapsed ? "Expand all repos" : "Collapse all repos", (cx) => {
+                for (const r of repos) this.collapsed[r.root] = !allCollapsed;
+                cx.notify();
               })
-              .child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(multi ? `${fileCount} files · ${repos.length} repos` : `${fileCount} files`))
-              .child(div().text_size(11).text_color(t.ansi2).child(`+${add}`))
-              .child(div().text_size(11).text_color(t.ansi1).child(`−${del}`)),
-          ),
+            : null,
+          filesMode
+            ? (() => {
+                const shown = shared("files-tabs.settings")?.showIgnored === true;
+                return iconButton(t, "files-toggle-ignored", `mods/dg-changes/${shown ? "eye" : "eye-off"}.svg`, shown ? "Hide ignored files" : "Show ignored files (dimmed)", (cx) => this.toggleShowIgnored(cx), { color: shown ? t.foreground : t.muted });
+              })()
+            : null,
+          meta(t, null, multi ? `${fileCount} files · ${repos.length} repos` : `${fileCount} files`),
+          div().text_size(11).text_color(t.ansi2).child(`+${add}`),
+          div().text_size(11).text_color(t.ansi1).child(`−${del}`),
+        ],
+      }))
+      .child(
+        h_flex().flex_none().px(14).pb(10).border_b(1).border_color(t.border).child(
+          segmented(t, "changes-mode", [
+            { value: "files", label: "Files", id: "changes-mode-files" },
+            { value: "changes", label: "Changes", id: "changes-mode-changes", count: fileCount },
+            { value: "history", label: "History", id: "changes-mode-history" },
+            { value: "search", label: "Search", id: "changes-mode-search" },
+          ], this.mode, (v, cx) => this.setMode(v, cx)),
+        ),
       )
       .when(changesMode && Boolean(single) && !single.error, (el) => el.child(branchBar(single)))
       .when(filesMode && Boolean(fileRepo) && !fileRepo?.error, (el) => el.child(branchBar(fileRepo)))
@@ -1493,10 +1383,10 @@ export default class ChangesTabs extends View {
               .p(6)
               .when(multi, (e) => e.gap(6))
               .when(Boolean(single), (e) =>
-                e.children(single.error ? [div().p(8).text_color(t.ansi1).child(single.error)] : single.files.length ? sections(single) : [div().p(8).text_color(t.dim).child("No uncommitted changes")]),
+                e.children(single.error ? [div().p(8).text_color(t.ansi1).child(single.error)] : single.files.length ? sections(single) : [emptyState(t, { icon: WC + "circle-check.svg", color: t.ansi2, title: "No uncommitted changes", hint: `Working tree clean on ${single.branch || "HEAD"}.` })]),
               )
               .when(multi, (e) => e.children(repos.map(repoBlock)))
-              .when(!repos.length, (e) => e.child(div().p(8).text_color(t.dim).child(emptyText))),
+              .when(!repos.length, (e) => e.child(emptyPane())),
           )
           .child(Scrollbar.vertical("changes-list").absolute().inset_0()),
       ))
@@ -1511,17 +1401,7 @@ export default class ChangesTabs extends View {
             .text_size(11)
             .text_color(t.ansi1)
             .child(div().flex_1().min_w(0).child(this.note))
-            .child(
-              div()
-                .id("changes-note-dismiss")
-                .flex_none()
-                .px(4)
-                .rounded(4)
-                .cursor_pointer()
-                .hover((s) => s.bg(t.hover).text_color(t.foreground))
-                .on_click((_e, cx) => { this.note = null; cx.notify(); })
-                .child("✕"),
-            ),
+            .child(iconButton(t, "changes-note-dismiss", WC + "x.svg", "Dismiss", (cx) => { this.note = null; cx.notify(); })),
         ),
       )
       .when(changesMode && Boolean(single) && !single.error, (el) => el.child(commitBox(single)));
