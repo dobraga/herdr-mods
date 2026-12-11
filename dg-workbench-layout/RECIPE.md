@@ -9,7 +9,7 @@ A Herdr layout built on the shipped `main` layout: an icon rail at the left edge
 - Window: `titlebar: none`, traffic lights at `[12, 16]`, `canvas` background, terminal padding `[14, 12]`, 1px `border` dividers.
 - `rail`, 44px (min 44, max 44, so a drag can't widen it), draggable window area: `dg-nav`, the icon rail.
 - `sidebar`, a column, 280px (min 220, max 480, `chrome` background, `resizable: true`): one stack `sidebar-body` (`spaces` by default). Its children, in order:
-  - `spaces`, a column: `brand`, 46px, draggable window area: `dg-workspace-chrome`; then `sidebar-lists`, two equal blocks (weight 1, min 90px): `spaces` (`dg-spaces`), then `agents` (`dg-agents`).
+  - `spaces`, a column: `brand`, 46px by default (dg-workspace-chrome resizes it to the Style page's density), draggable window area: `dg-workspace-chrome`; then `sidebar-lists`, two equal blocks (weight 1, min 90px): `spaces` (`dg-spaces`), then `agents` (`dg-agents`).
   - `changes` (`dg-changes`, the only one: it serves the rail's Files and Changes), `prs` (`dg-prs`), `tasks` (`dg-tasks`), `inbox` (`dg-inbox`): one block each, full size.
 - `work`, a column:
   - `views`, a stack (weight 1) with one child shown at a time, `terminals` by default. Its children, in order:

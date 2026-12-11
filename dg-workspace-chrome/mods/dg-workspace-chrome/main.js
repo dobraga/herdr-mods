@@ -1,6 +1,7 @@
-import { View, div, image, svg } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, run, props, window, shared, setShared, updates, layout } from "herdr";
+import { theme, run, props, window, shared, setShared, updates, layout, spaces, checking } from "herdr";
+import { WC, header, iconButton, style } from "./look.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -47,11 +48,21 @@ export default class WorkspaceChromeCustom extends View {
           .when(Boolean(updates().app.ready), el => el.child(collapsed ? ready.absolute().top(5).right(6) : ready)))
         .child(row("machine", "plus", "Add machine", true, () => run("mod.open", { name: "machine-add" })));
     }
-    return h_flex().size_full().bg(t.chrome).pl(collapsed ? 6 : 14).pr(10).gap(4).items_center().text_size(13.5)
-      .when(window()?.platform === "macos" && !window()?.fullscreen && !collapsed, el => el.pl(76))
-      .when(!collapsed, el => el.child(h_flex().flex_1().gap(8).items_center().child(image("frame/welcome/herdr.png").size(20).rounded(5)).child(div().font_semibold().text_color(t.foreground).child("Herdr"))))
-      .when(!collapsed, el => el.child(this.button("search", svg("mods/workspace-chrome/search.svg").size(15), () => run("mod.open", { name: "picker" }))))
+    // The brand block follows the Style page's density: the header and the block share one height.
+    const want = style().headerH, have = find(layout(), "brand")?.size?.px;
+    if (!checking() && typeof have === "number" && have !== want) run("layout.resize", { id: "brand", px: want });
+    if (collapsed) {
       // On the macOS rail the traffic lights fill the row; the agents list's » unfolds it.
-      .when(!(collapsed && window()?.platform === "macos"), el => el.child(this.button("sidebar-toggle", svg("mods/workspace-chrome/sidebar.svg").size(15), toggleSidebar)));
+      return h_flex().size_full().bg(t.chrome).pl(6).pr(10).gap(4).items_center().text_size(13.5)
+        .when(!(window()?.platform === "macos"), el => el.child(this.button("sidebar-toggle", svg("mods/workspace-chrome/sidebar.svg").size(15), toggleSidebar)));
+    }
+    return v_flex().size_full().bg(t.chrome)
+      .child(header(t, {
+        icon: WC + "layers.svg", title: "Spaces", subtitle: `${spaces().length} spaces`, border: false,
+        right: [
+          iconButton(t, "search", WC + "search.svg", "Search", () => run("mod.open", { name: "picker" })),
+          iconButton(t, "sidebar-toggle", WC + "sidebar.svg", "Collapse the side bar", toggleSidebar),
+        ],
+      }).when(window()?.platform === "macos" && !window()?.fullscreen, el => el.pl(76)));
   }
 }

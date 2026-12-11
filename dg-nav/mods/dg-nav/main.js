@@ -11,7 +11,8 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { theme, run, layout, shared, setShared, nextCommand, checking, focused, updates } from "herdr";
+import { theme, run, layout, shared, setShared, nextCommand, checking, focused, updates, appHome, readTextFile } from "herdr";
+import { style } from "./look.js";
 import { ITEMS, CAPS, initialState, parseCommand, reduce, layoutOps, focusChanged, findNode, stateFromLayout, navView, sameView, tooltipOf, inboxBadge, usageCritical } from "./nav.js";
 
 const WC = "mods/workspace-chrome/";
@@ -30,6 +31,15 @@ export default class Rail extends View {
     if (pick && pick !== "terminals") run("layout.select", { stack: "views", child: "terminals" });
     this.state = { ...stateFromLayout(layout()), page: null, focus: null };
     this.publish(this.state);
+    // The Style page (dg-settings) is not running at start: seed style.settings from its file (the dg-changes pattern).
+    if (shared("style.settings") === undefined) {
+      cx.spawn(async () => {
+        try {
+          const parsed = JSON.parse((await readTextFile(`${appHome()}/data/style/settings.json`)) || "{}");
+          if (shared("style.settings") === undefined) setShared("style.settings", parsed);
+        } catch {}
+      });
+    }
     cx.spawn(async (cx) => {
       for (;;) {
         const action = parseCommand(String(await nextCommand()));
@@ -111,8 +121,8 @@ export default class Rail extends View {
       : id === "usage" && usageHot ? dot(t.ansi1) : null;
     const items = (kind) => ITEMS.filter((i) => i.kind === kind).map((i) => this.icon(t, i, cur, badgeOf(i.id)));
 
-    return v_flex().id("rail").size_full().py(8).items_center().bg(t.chrome).text_size(13)
-      .child(div().h(40).flex_none().flex().items_center().justify_center()
+    return v_flex().id("rail").size_full().pb(8).items_center().bg(t.chrome).text_size(13)
+      .child(div().h(style().headerH).flex_none().flex().items_center().justify_center()
         .child(image("frame/welcome/herdr.png").size(22).rounded(5)))
       .children(items("side"))
       .child(div().w(20).h(1).my(6).flex_none().bg(t.border))

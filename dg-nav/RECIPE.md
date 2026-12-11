@@ -4,9 +4,9 @@ A 44 px icon column at the window's left edge (mod `dg-nav`, title `Rail`). Its 
 
 ## What you see
 
-A column on the `chrome` background, items centered, 8px top and bottom padding. Every icon cell is 44x40 with an 18px icon, muted, foreground on hover, and a tooltip.
+A column on the `chrome` background, items centered, 8px bottom padding. Every icon cell is 44x40 with an 18px icon, muted, foreground on hover, and a tooltip.
 
-- **Logo** (40px row): `image("frame/welcome/herdr.png")`, 22px, radius 5.
+- **Logo** (header-height row, 46px by default, follows the Style page's density): `image("frame/welcome/herdr.png")`, 22px, radius 5.
 - **Side icons**, in order (tooltip `<Label> (Ctrl+Space <n>)`): Spaces `mods/workspace-chrome/layers.svg`, Files `mods/workspace-chrome/files.svg`, Changes `mods/dg-changes/changes.svg`, PRs `mods/dg-prs/pull-request.svg`, Tasks `mods/dg-tasks/tasks.svg`, Inbox `mods/dg-inbox/inbox.svg`.
 - **Separator:** a 20x1 `border` line with 6px above and below.
 - **Page icons:** Dashboard, Usage, Skills, from `mods/dg-nav/icons/<id>.svg` (24x24 viewBox, `stroke="currentColor"`, stroke 1.8, round caps and joins, copied from the mockup `docs/mockups/openbot-rail.html`).

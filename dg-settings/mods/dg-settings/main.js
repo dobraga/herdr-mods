@@ -22,7 +22,8 @@ import { normalizeSegments, segmentDefaults, applySaved, stepValue, formatValue 
 import { ProfilesDialogController } from "./profiles-dialog.js";
 import { onOf, readOn, writeOn } from "./machine-io.js";
 import { profilesOn, machineLabel } from "./machine.js";
-import { WC, tint, tile, header, segmented, pill, caption, cardRow, button } from "./look.js";
+import { WC, tint, tile, header, segmented, pill, caption, cardRow, button, styleOf } from "./look.js";
+import { cleanStyle, isHex, parseSettingsText, withAccent } from "./style.js";
 import { STATIC_MODELS, listsModels, shape, baseOf, pickModel as pickModelFor, pickEffort as pickEffortFor, effortOf, levelsOf } from "./agent-models.js";
 
 const SECTIONS = [
@@ -32,6 +33,7 @@ const SECTIONS = [
   { id: "inbox", title: "Inbox", icon: "mods/dg-inbox/inbox.svg", about: "Asks, the detection model and what the Inbox lists" },
   { id: "sessions", title: "Sessions", icon: WC + "terminal.svg", about: "Resume and hibernate Claude sessions" },
   { id: "spaces", title: "Spaces", icon: WC + "sidebar.svg", about: "How the space sidebar is listed" },
+  { id: "style", title: "Style", icon: "frame/settings/palette.svg", about: "Corners, density, header and accent of every panel" },
   { id: "chat", title: "Herdr Chat", icon: "frame/welcome/messages.svg", about: "Native chat for AI agents and the Ctrl+T key" },
   { id: "git", title: "GitHub & Bitbucket", icon: "mods/dg-prs/pull-request.svg" },
 ];
@@ -56,6 +58,12 @@ export default class SettingsCustom extends View {
       if (this.ignoreInput.value().includes(",")) this.addIgnored(cx);
     });
     this.ignoreInput.on("submit", (_e, cx) => this.addIgnored(cx));
+
+    this.accentInput = InputState.new({ placeholder: "#rrggbb, then Enter" });
+    this.accentInput.on("submit", (_e, cx) => this.submitAccent(cx));
+    this.accent = null;
+    this.accentCustom = false;
+    this.styleError = null;
 
     this.chatState = { enabled: true, cliIntercept: true };
     this.chatBusy = false;
@@ -87,6 +95,7 @@ export default class SettingsCustom extends View {
     if (id === "files") cx.spawn(async (cx) => { await this.loadFilesSettings(); cx.notify(); });
     if (id === "chat") cx.spawn(async (cx) => { await this.loadChatState(); cx.notify(); });
     if (id === "spaces") cx.spawn(async (cx) => { await this.loadSpacesSettings(); cx.notify(); });
+    if (id === "style") cx.spawn(async (cx) => { await this.loadStyleSettings(); cx.notify(); });
     cx.notify();
   }
 
@@ -935,6 +944,118 @@ export default class SettingsCustom extends View {
     ]);
   }
 
+  styleFile() {
+    return `${appHome()}/data/style/settings.json`;
+  }
+
+  herdrSettingsFile() {
+    return `${appHome()}/settings.json`;
+  }
+
+  // Reads the style file (published as style.settings) and the accent override of Herdr's own settings file.
+  async loadStyleSettings() {
+    let next = {};
+    try {
+      next = cleanStyle(JSON.parse((await readTextFile(this.styleFile())) || "{}"));
+    } catch {}
+    this.styleSettings = next;
+    setShared("style.settings", next);
+    const parsed = parseSettingsText(await readTextFile(this.herdrSettingsFile()).catch(() => ""));
+    const accent = parsed.ok ? parsed.value?.colors?.accent : null;
+    this.accent = isHex(accent) ? accent : null;
+    this.accentCustom = this.accent !== null;
+  }
+
+  updateStyleSettings(patch, cx) {
+    const next = { ...(this.styleSettings ?? cleanStyle(shared("style.settings"))), ...patch };
+    this.styleSettings = next;
+    this.styleError = null;
+    setShared("style.settings", next);
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        await fs.mkdir(`${appHome()}/data/style`, { recursive: true });
+        const file = this.styleFile();
+        await writeTextFile(file, JSON.stringify(next, null, 2) + "\n", await readTextFile(file));
+      } catch (e) {
+        this.styleError = String(e?.message ?? e);
+        notify({ title: "Failed to save the style", body: this.styleError, level: "error" });
+      } finally {
+        cx.notify();
+      }
+    });
+  }
+
+  // Sets (hex) or removes (null) colors.accent in Herdr's settings file; the file's other keys stay.
+  setAccent(hex, cx) {
+    cx.spawn(async (cx) => {
+      try {
+        const file = this.herdrSettingsFile();
+        const text = (await readTextFile(file).catch(() => "")) ?? "";
+        const parsed = parseSettingsText(text);
+        if (!parsed.ok) {
+          this.styleError = "Herdr's settings.json is not valid JSON; fix it first";
+        } else {
+          await writeTextFile(file, JSON.stringify(withAccent(parsed.value, hex), null, 2) + "\n", text);
+          this.accent = hex;
+          this.styleError = null;
+        }
+      } catch (e) {
+        this.styleError = String(e?.message ?? e);
+      } finally {
+        cx.notify();
+      }
+    });
+  }
+
+  submitAccent(cx) {
+    const v = this.accentInput.value().trim();
+    if (isHex(v)) this.setAccent(v, cx);
+    else {
+      this.styleError = "Use #rrggbb, for example #ff8800";
+      cx.notify();
+    }
+  }
+
+  styleTab(t) {
+    const cur = styleOf(shared("style.settings"));
+    const pick = (key) => (v, cx) => this.updateStyleSettings({ [key]: v }, cx);
+    const custom = this.accentCustom;
+    return this.page(t, "style", [
+      this.group(t, "st-style-panels", "Panels", [
+        this.row(t, "Corners", "How round the buttons, fields and cards of every panel are.", segmented(t, "st-style-corners", [{ value: "square", label: "Square" }, { value: "soft", label: "Soft" }, { value: "round", label: "Round" }], cur.corners, pick("corners"))),
+        this.row(t, "Density", "The height of panel headers, fields and buttons.", segmented(t, "st-style-density", [{ value: "compact", label: "Compact" }, { value: "default", label: "Default" }, { value: "comfortable", label: "Comfortable" }], cur.density, pick("density"))),
+        this.row(t, "Header", "Tile and subtitle, or the title alone.", segmented(t, "st-style-header", [{ value: "tile", label: "Tile and subtitle" }, { value: "plain", label: "Title only" }], cur.header, pick("header"))),
+      ]),
+      this.group(t, "st-style-accent-group", "Accent", [
+        this.row(
+          t,
+          "Accent colour",
+          "Theme keeps the colour of the theme. Custom takes #rrggbb and recolours the whole app, terminals included.",
+          h_flex().gap(10).items_center()
+            .when(custom, (el) =>
+              el
+                .child(div().flex_none().w(16).h(16).rounded(4).bg(t.accent))
+                .child(div().flex_none().w(120).h(28).px(8).rounded(7).border_1().border_color(t.border).bg(t.background).child(Input.new(this.accentInput).w_full().h_full().text_size(12.5).text_color(t.foreground))),
+            )
+            .child(
+              segmented(t, "st-style-accent", [{ value: "theme", label: "Theme" }, { value: "custom", label: "Custom" }], custom ? "custom" : "theme", (v, cx) => {
+                if (v === "theme") {
+                  this.accentCustom = false;
+                  this.accentInput.set_value("");
+                  this.styleError = null;
+                  this.setAccent(null, cx);
+                } else {
+                  this.accentCustom = true;
+                }
+                cx.notify();
+              }),
+            ),
+        ),
+      ]),
+    ], { error: this.styleError, footer: "Saved in data/style/settings.json. The accent is Herdr's own colour override (colors.accent in settings.json)." });
+  }
+
   // ----------------------------------------------------------------------
 
   render(cx) {
@@ -1047,7 +1168,9 @@ export default class SettingsCustom extends View {
                                 ? this.inboxTab(t)
                                 : this.section === "spaces"
                                   ? this.spacesTab(t)
-                                  : this.sessionsTab(t),
+                                  : this.section === "style"
+                                    ? this.styleTab(t)
+                                    : this.sessionsTab(t),
                     ),
                 ),
             )
