@@ -1,0 +1,253 @@
+{
+  "id": "root",
+  "toast": "dg-desktop-toast",
+  "cloned_from": {
+    "name": "main",
+    "version": "0.1.10"
+  },
+  "type": "row",
+  "titlebar": "none",
+  "traffic_lights": [
+    12,
+    16
+  ],
+  "background": "canvas",
+  "terminal_padding": [
+    14,
+    12
+  ],
+  "divider": {
+    "width": 1,
+    "color": "border"
+  },
+  "children": [
+    {
+      "id": "rail",
+      "type": "block",
+      "size": {
+        "px": 44
+      },
+      "window_drag": true,
+      "content": {
+        "mod": "spike-rail"
+      }
+    },
+    {
+      "id": "sidebar",
+      "type": "column",
+      "size": {
+        "px": 280
+      },
+      "min": 220,
+      "max": 480,
+      "background": "chrome",
+      "resizable": true,
+      "children": [
+        {
+          "id": "sidebar-body",
+          "type": "stack",
+          "active": "spaces",
+          "children": [
+            {
+              "id": "spaces",
+              "type": "column",
+              "children": [
+                {
+                  "id": "brand",
+                  "type": "block",
+                  "size": {
+                    "px": 46
+                  },
+                  "window_drag": true,
+                  "content": {
+                    "mod": "dg-workspace-chrome"
+                  }
+                },
+                {
+                  "id": "sidebar-lists",
+                  "type": "column",
+                  "children": [
+                    {
+                      "id": "spaces",
+                      "type": "block",
+                      "size": {
+                        "weight": 1
+                      },
+                      "min": 90,
+                      "content": {
+                        "mod": "dg-spaces"
+                      }
+                    },
+                    {
+                      "id": "agents",
+                      "type": "block",
+                      "size": {
+                        "weight": 1
+                      },
+                      "min": 90,
+                      "content": {
+                        "mod": "dg-agents"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "changes",
+              "type": "block",
+              "content": {
+                "mod": "dg-changes"
+              }
+            },
+            {
+              "id": "prs",
+              "type": "block",
+              "content": {
+                "mod": "dg-prs"
+              }
+            },
+            {
+              "id": "tasks",
+              "type": "block",
+              "content": {
+                "mod": "dg-tasks"
+              }
+            },
+            {
+              "id": "inbox",
+              "type": "block",
+              "content": {
+                "mod": "dg-inbox"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "work",
+      "type": "column",
+      "resizable": false,
+      "children": [
+        {
+          "id": "views",
+          "type": "stack",
+          "active": "terminals",
+          "size": {
+            "weight": 1
+          },
+          "children": [
+            {
+              "id": "terminals",
+              "type": "column",
+              "children": [
+                {
+                  "id": "tabs",
+                  "type": "block",
+                  "size": {
+                    "px": 42
+                  },
+                  "window_drag": true,
+                  "content": {
+                    "mod": "dg-tabs"
+                  }
+                },
+                {
+                  "id": "work-body",
+                  "type": "row",
+                  "padding": 8,
+                  "gap": 8,
+                  "children": [
+                    {
+                      "id": "main",
+                      "type": "block",
+                      "content": {
+                        "tab": "active",
+                        "pane": {
+                          "gap": 8,
+                          "radius": 10,
+                          "background": "background",
+                          "lone": true,
+                          "border": {
+                            "width": 1,
+                            "color": "border"
+                          },
+                          "focus": {
+                            "width": 1,
+                            "color": "accent"
+                          },
+                          "header": {
+                            "content": {
+                              "mod": "pane"
+                            },
+                            "height": 30,
+                            "position": "top",
+                            "reveal": "always"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "dashboard",
+              "type": "block",
+              "content": {
+                "mod": "dg-tasks"
+              }
+            },
+            {
+              "id": "usage",
+              "type": "block",
+              "content": {
+                "mod": "dg-tasks"
+              }
+            },
+            {
+              "id": "skills",
+              "type": "block",
+              "content": {
+                "mod": "dg-skills"
+              }
+            }
+          ]
+        },
+        {
+          "id": "status",
+          "type": "block",
+          "size": {
+            "px": 28
+          },
+          "content": {
+            "mod": "dg-status-bar"
+          }
+        }
+      ]
+    }
+  ],
+  "terminal_menu": "chat-menu",
+  "floating": [
+    {
+      "id": "new-chat-commands",
+      "edge": "bottom",
+      "align": "start",
+      "content": {
+        "mod": "new-chat",
+        "props": {
+          "role": "commands"
+        }
+      }
+    },
+    {
+      "id": "session-restore",
+      "edge": "bottom",
+      "align": "end",
+      "content": {
+        "mod": "dg-session-restore"
+      }
+    }
+  ]
+}
