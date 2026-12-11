@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import { SEGMENTS, REGISTRY, keys, defaults, describe } from "../mods/dg-status-bar/segments/index.js";
-import usage, { pillItems } from "../mods/dg-status-bar/segments/usage.js";
+import usage, { pillItems, formatPercent } from "../mods/dg-status-bar/segments/usage.js";
 import { cfg, applySettings } from "../mods/dg-status-bar/usage-settings.js";
 import gpu from "../mods/dg-status-bar/segments/gpu.js";
 import battery from "../mods/dg-status-bar/segments/battery.js";
@@ -167,4 +167,21 @@ test("usage pillItems: focused OpenCode shows Ctx (when present) + 5h + W + M; u
     ["claude", "5h 10%"], [null, "7d 20%"],
     ["agy", "5h 20%"], [null, "W 10%"],
   ]);
+});
+
+test("usage pillItems: a member's Go allowance below 1% reads '<1%', never a flat 0%", () => {
+  applySettings("{}");
+  const t = { muted: "m", blocked: "b", ansi1: "r" };
+  const usageColor = (pct, _pace, th, ok) => (pct >= cfg.critical ? th.ansi1 : pct >= cfg.warn ? th.blocked : ok);
+  const data = {
+    opencode: {
+      plan: "go-teams",
+      go: { rolling: { percent: 1.2, resetsAt: null }, weekly: { percent: 0.5, resetsAt: null }, monthly: { percent: 0.2, resetsAt: null } },
+    },
+  };
+  const pill = pillItems({ data, agent: { kind: "opencode", term: "t3" }, ctx: null }, t, { cfg, usageColor });
+  expect(pill.items.map((i) => i.label)).toEqual(["5h 1%", "W <1%", "M <1%"]);
+  expect(formatPercent(0)).toBe("0%");
+  expect(formatPercent(0.9)).toBe("<1%");
+  expect(formatPercent(1.2)).toBe("1%");
 });

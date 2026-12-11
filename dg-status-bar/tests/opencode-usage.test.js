@@ -1,5 +1,13 @@
 import { test, expect } from "bun:test";
-import { parseOpencodeUsage, fetchOpencodeUsage, OPENCODE_LIMITS_CMD } from "../mods/dg-status-bar/opencode-usage.js";
+import {
+  parseOpencodeUsage,
+  fetchOpencodeUsage,
+  opencodeConsoleAuth,
+  parseOpencodeGoStatus,
+  OPENCODE_LIMITS_CMD,
+  OPENCODE_CREDENTIALS_CMD,
+  OPENCODE_GO_STATUS_URL,
+} from "../mods/dg-status-bar/opencode-usage.js";
 
 test("parseOpencodeUsage: parses Go meters, clamps percent, and converts resetsAt to ISO", () => {
   const r = parseOpencodeUsage(
@@ -56,6 +64,43 @@ test("parseOpencodeUsage: parses Console budgets with and without Go", () => {
   });
 });
 
+test("opencodeConsoleAuth: takes the signed-in OAuth credential and its org", () => {
+  const raw = JSON.stringify({
+    data: [
+      { id: "cred_1", integrationID: "other", value: { type: "key", key: "sk_x" } },
+      {
+        id: "cred_2",
+        integrationID: "opencode",
+        label: "Acme",
+        value: { type: "oauth", access: "st_abc", metadata: { orgID: "org_1" } },
+      },
+    ],
+  });
+  expect(opencodeConsoleAuth(raw)).toEqual({ token: "st_abc", orgID: "org_1" });
+  expect(opencodeConsoleAuth(JSON.stringify({ data: [{ integrationID: "opencode", value: { type: "key", key: "sk_x" } }] }))).toBeNull();
+  expect(opencodeConsoleAuth("{bad json")).toBeNull();
+});
+
+test("parseOpencodeGoStatus: keeps one decimal from the member's micro-cent meters", () => {
+  const r = parseOpencodeGoStatus(
+    JSON.stringify({
+      product: "go-teams",
+      access: {
+        meters: {
+          fiveHour: { limitMicroCents: "1200000000", usedMicroCents: "14087559", resetsAt: "2026-12-08T17:37:54.000Z" },
+          week: { limitMicroCents: "3000000000", usedMicroCents: "14087559", resetsAt: "2026-12-14T00:00:00.000Z" },
+          month: { limitMicroCents: "6000000000", usedMicroCents: "14087559", resetsAt: "2026-12-30T13:20:15.000Z" },
+        },
+      },
+    }),
+  );
+  expect(r?.plan).toBe("go-teams");
+  expect(r?.go.rolling).toEqual({ percent: 1.2, limited: false, resetsAt: "2026-12-08T17:37:54.000Z" });
+  expect(r?.go.weekly?.percent).toBe(0.5);
+  expect(r?.go.monthly?.percent).toBe(0.2);
+  expect(parseOpencodeGoStatus(JSON.stringify({ access: { meters: {} } }))).toBeNull();
+});
+
 test("fetchOpencodeUsage: hides when opencode is not installed (exit 127 or ENOENT)", async () => {
   expect(await fetchOpencodeUsage(async () => ({ code: 127, stdout: "", stderr: "opencode not found" }))).toBeNull();
   expect(await fetchOpencodeUsage(async () => { throw new Error("ENOENT: no such file"); })).toBeNull();
@@ -67,9 +112,10 @@ test("fetchOpencodeUsage: returns error on non-zero exit or malformed JSON", asy
 });
 
 test("fetchOpencodeUsage: forwards machine option `on` and parses valid payload", async () => {
-  let seen = null;
+  const calls = [];
   const exec = async (cmd, args, opts) => {
-    seen = { cmd, args, opts };
+    calls.push({ cmd, args, opts });
+    if (args[1].includes("/api/credential")) return { code: 0, stdout: JSON.stringify({ data: [] }), stderr: "" };
     return {
       code: 0,
       stdout: JSON.stringify({
@@ -87,7 +133,77 @@ test("fetchOpencodeUsage: forwards machine option `on` and parses valid payload"
     };
   };
   const res = await fetchOpencodeUsage(exec, "gpu-box");
-  expect(seen).toEqual({ cmd: "sh", args: ["-c", OPENCODE_LIMITS_CMD], opts: { timeout: 15000, on: "gpu-box" } });
+  expect(calls).toContainEqual({ cmd: "sh", args: ["-c", OPENCODE_LIMITS_CMD], opts: { timeout: 15000, on: "gpu-box" } });
+  expect(calls).toContainEqual({ cmd: "sh", args: ["-c", OPENCODE_CREDENTIALS_CMD], opts: { timeout: 10000, on: "gpu-box" } });
   expect(res?.workspace).toBe("Work");
   expect(res?.go?.rolling?.percent).toBe(10);
+});
+
+test("fetchOpencodeUsage: prefers the Console per-member status and keeps workspace and budgets", async () => {
+  const exec = async (cmd, args) => {
+    if (args[1].includes("/api/credential")) {
+      return {
+        code: 0,
+        stdout: JSON.stringify({ data: [{ integrationID: "opencode", value: { type: "oauth", access: "st_abc", metadata: { orgID: "org_1" } } }] }),
+        stderr: "",
+      };
+    }
+    return {
+      code: 0,
+      stdout: JSON.stringify({
+        data: {
+          workspace: { name: "Work" },
+          go: { rolling: { percent: 0 }, weekly: { percent: 0 }, monthly: { percent: 0 } },
+          budgets: [{ id: "b1", coverage: "all", spent: 5, limit: 50, resetsAt: 0 }],
+        },
+      }),
+      stderr: "",
+    };
+  };
+  let seen = null;
+  const fetchImpl = async (url, opts) => {
+    seen = { url, opts };
+    return {
+      ok: true,
+      text: async () =>
+        JSON.stringify({
+          product: "go-teams",
+          access: {
+            meters: {
+              fiveHour: { limitMicroCents: "1200000000", usedMicroCents: "14087559", resetsAt: "2026-12-08T17:37:54.000Z" },
+              week: { limitMicroCents: "3000000000", usedMicroCents: "14087559", resetsAt: "2026-12-14T00:00:00.000Z" },
+              month: { limitMicroCents: "6000000000", usedMicroCents: "14087559", resetsAt: "2026-12-30T13:20:15.000Z" },
+            },
+          },
+        }),
+    };
+  };
+  const res = await fetchOpencodeUsage(exec, null, fetchImpl);
+  expect(seen.url).toBe(OPENCODE_GO_STATUS_URL);
+  expect(seen.opts.headers["x-org-id"]).toBe("org_1");
+  expect(seen.opts.headers.Authorization).toBe("Bearer st_abc");
+  expect(res?.plan).toBe("go-teams");
+  expect(res?.go?.rolling?.percent).toBe(1.2);
+  expect(res?.workspace).toBe("Work");
+  expect(res?.budgets?.length).toBe(1);
+});
+
+test("fetchOpencodeUsage: falls back to the limits route when the Console status fails", async () => {
+  const exec = async (cmd, args) => {
+    if (args[1].includes("/api/credential")) {
+      return {
+        code: 0,
+        stdout: JSON.stringify({ data: [{ integrationID: "opencode", value: { type: "oauth", access: "st_abc", metadata: { orgID: "org_1" } } }] }),
+        stderr: "",
+      };
+    }
+    return {
+      code: 0,
+      stdout: JSON.stringify({ data: { workspace: { name: "Work" }, go: { rolling: { percent: 10 } }, budgets: [] } }),
+      stderr: "",
+    };
+  };
+  const res = await fetchOpencodeUsage(exec, null, async () => ({ ok: false, status: 500, text: async () => "" }));
+  expect(res?.go?.rolling?.percent).toBe(10);
+  expect(res?.plan).toBeUndefined();
 });

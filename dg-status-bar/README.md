@@ -50,7 +50,7 @@ The mod's `place` is `none`, so the layout has to mount it. Add a block at the b
 
 ## Requirements
 
-- **Network:** sends your Claude Code OAuth token to `api.anthropic.com` to read usage. The PR helper talks to GitHub / Bitbucket.
+- **Network:** sends your Claude Code OAuth token to `api.anthropic.com`, and the OpenCode token (read from the local server) to `opencode.ai` for the member's Go usage. The PR helper talks to GitHub / Bitbucket.
 - **Reads outside its folder:** `~/.claude/.credentials.json` (or the macOS Keychain entry), `~/.cache/agy-statusline/quota.json`, `~/.cache/herdr-statusline/`, `/proc`, and home-folder sizes via `du`. It creates `~/.cache/herdr-statusline/`.
 - **Remote machines:** the PR chip and counts follow the machine chosen in the Spaces dropdown; the PR sync runs there (needs `python3`, and `gh` for GitHub logins).
 - **Programs it runs:** `git`, `python3` (runs `dg-prs`'s `forge-helper.py`), `agy`, `opencode`, `ps`, `df`, `du`, `uptime`, `top`, `nvidia-smi`, `busctl` and `wpctl` (Linux), `nowplaying-cli` (macOS). Optional ones simply hide their part.

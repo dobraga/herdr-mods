@@ -16,9 +16,12 @@ function formatAge(ts) {
 function meterRow(id, label, pct, resetIso, t, windowMs) {
   const rawPace = paceOf(resetIso, windowMs);
   const pace = cfg.showPace ? rawPace : null;
-  const clamped = Math.max(0, Math.min(100, Math.round(pct ?? 0)));
+  const value = Number(pct ?? 0);
+  const clamped = Math.max(0, Math.min(100, Math.round(value)));
   const color = usageColor(clamped, rawPace, t, t.ansi2);
   const reset = formatReset(resetIso);
+  // A member's Go allowance is often below 1%: show one decimal there instead of a flat 0%.
+  const shown = value <= 0 ? "0" : value < 0.1 ? "<0.1" : value < 10 ? (Math.round(value * 10) / 10).toFixed(1) : String(clamped);
   return v_flex()
     .id(id)
     .gap(4)
@@ -29,7 +32,7 @@ function meterRow(id, label, pct, resetIso, t, windowMs) {
         .text_size(11.5)
         .child(div().flex_1().truncate().text_color(t.foreground).child(label))
         .when(Boolean(reset), (el) => el.child(div().text_size(10.5).text_color(t.dim).child(`resets ${reset}`)))
-        .child(div().w(62).text_right().font_medium().text_color(color).child(`${clamped}% used`)),
+        .child(div().w(62).text_right().font_medium().text_color(color).child(`${shown}% used`)),
     )
     .child(
       div()
@@ -210,7 +213,17 @@ function card({ t, data, claude, agy, opencode, pinned, loading, onRefresh, onDi
                 .child(svg("mods/dg-status-bar/icons/opencode.svg").size(13).flex_none().text_color(t.foreground))
                 .child(div().flex_1().font_semibold().text_size(12).child("OpenCode"))
                 .when(Boolean(opencode?.go), (el) =>
-                  el.child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child("Go")),
+                  el.child(
+                    div()
+                      .px(5)
+                      .py(1)
+                      .rounded(4)
+                      .border_1()
+                      .border_color(t.border)
+                      .text_size(10)
+                      .text_color(t.muted)
+                      .child(opencode?.plan === "go-teams" ? "Go Teams" : opencode?.plan === "go-plus" ? "Go Plus" : "Go"),
+                  ),
                 ),
             )
             .when(Boolean(opencode?.error) && !opencode?.go && !opencode?.budgets?.length, (el) =>

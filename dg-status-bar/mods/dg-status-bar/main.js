@@ -26,6 +26,7 @@ import {
 
 import { usageCard } from "./usage-card.js";
 import { fetchOpencodeUsage } from "./opencode-usage.js";
+import { fetchOpencodeContext, opencodeSessionOf } from "./opencode-context.js";
 import { cfg, applySettings, usageColor } from "./usage-settings.js";
 import { mediaCard } from "./media-card.js";
 import { readPlayers, pickActive, signature, sendCommand, pillLabel } from "./media.js";
@@ -206,6 +207,7 @@ export default class WorkspaceStatusUsage extends View {
     this.lastRefreshReq = shared("usage.refreshReq") ?? 0;
     this.refreshing = false;
     this.ctxByTerm = {};
+    this.ocCtxNext = {};
     this.lastCtxTerm = null;
     this.branchByKey = {};
     this.branchLoading = new Set();
@@ -293,7 +295,7 @@ export default class WorkspaceStatusUsage extends View {
     cx.timer.every(180000, (cx) => this.refresh(cx));
     cx.timer.every(3000, (cx) => {
       const info = this.focusedAgentInfo();
-      if (info) this.readContext(info.term, cx);
+      if (info) this.readContext(info, cx);
     });
   }
 
@@ -301,20 +303,22 @@ export default class WorkspaceStatusUsage extends View {
     const dir = `${home()}/.cache/herdr-statusline`;
     await exec("mkdir", ["-p", dir]).catch(() => null);
     const info = this.focusedAgentInfo();
-    if (info) await this.readContext(info.term, cx);
+    if (info) await this.readContext(info, cx);
     cx.spawn(async (cx) => {
       try {
         for (;;) {
           await watchFolder(dir);
           const active = this.focusedAgentInfo();
-          if (active) await this.readContext(active.term, cx);
+          if (active) await this.readContext(active, cx);
         }
       } catch {}
     });
   }
 
-  async readContext(term, cx) {
+  async readContext(info, cx) {
+    const term = info?.term;
     if (!term) return;
+    if (info.kind === "opencode") return this.readOpencodeContext(info, cx);
     try {
       const [m, id] = term.includes("/") ? term.split("/", 2) : [null, term];
       const raw = m ? await readOn(exec, m, `.cache/herdr-statusline/${id}.json`) : await readTextFile(`${home()}/.cache/herdr-statusline/${id}.json`);
@@ -326,6 +330,26 @@ export default class WorkspaceStatusUsage extends View {
         cx.notify();
       }
     } catch {}
+  }
+
+  // OpenCode publishes no statusline script: its own server knows the focused session's window,
+  // and the terminal's OSC 7501 report names that session (`ses_…`). Poll it gently; a session's
+  // context moves far slower than the 3s timer that asks for it.
+  async readOpencodeContext(info, cx) {
+    const term = info.term;
+    const entry = terminals().find((t) => t.address === term);
+    const ses = opencodeSessionOf(entry);
+    if (!ses) return;
+    const now = Date.now();
+    if ((this.ocCtxNext[term] ?? 0) > now) return;
+    this.ocCtxNext[term] = now + 10000;
+    const [m, id] = term.includes("/") ? term.split("/", 2) : [null, term];
+    const ctx = await fetchOpencodeContext(exec, ses, m || null);
+    if (!ctx) return;
+    const prev = this.ctxByTerm[term];
+    if (prev && prev.ctx_pct === ctx.ctx_pct && prev.model === ctx.model) return;
+    this.ctxByTerm[term] = { terminal: id, agent: "opencode", ...ctx, updated_at: Date.now() / 1000 };
+    cx.notify();
   }
 
   focusedAgentInfo() {
@@ -761,7 +785,7 @@ export default class WorkspaceStatusUsage extends View {
     const activeAgent = this.focusedAgentInfo();
     if (activeAgent && activeAgent.term !== this.lastCtxTerm) {
       this.lastCtxTerm = activeAgent.term;
-      if (!checking()) cx.spawn(async (cx) => this.readContext(activeAgent.term, cx));
+      if (!checking()) cx.spawn(async (cx) => this.readContext(activeAgent, cx));
     } else if (!activeAgent) {
       this.lastCtxTerm = null;
     }

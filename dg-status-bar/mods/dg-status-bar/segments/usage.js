@@ -35,6 +35,13 @@ export function bucketUsed(b) {
   return Math.max(0, Math.min(100, Math.round(b.usedPct ?? 100 - (b.remainingPct ?? 100))));
 }
 
+// Whole percents in the pill, but a member's Go allowance moves in decimals: 0.5% is not "0".
+export function formatPercent(p) {
+  const n = Number(p);
+  if (!Number.isFinite(n) || n <= 0) return "0%";
+  return n < 1 ? "<1%" : `${Math.round(n)}%`;
+}
+
 export function matchAgyGroup(groups, modelName) {
   if (!groups?.length) return null;
   const m = (modelName ?? "").toLowerCase();
@@ -101,9 +108,10 @@ export function pillItems({ data, agent, ctx }, t, { cfg, usageColor }) {
       [go?.monthly, "M", WINDOW_MS.monthly],
     ]) {
       if (!m) continue;
-      const p = Math.round(m.percent ?? 0);
+      const pct = Number(m.percent ?? 0);
+      const p = Math.round(pct);
       const pace = paceOf(m.resetsAt, ms);
-      items.push({ label: `${prefix} ${p}%`, pct: p, reset: m.resetsAt, pace, color: usageColor(p, pace, t, t.muted) });
+      items.push({ label: `${prefix} ${formatPercent(pct)}`, pct: p, reset: m.resetsAt, pace, color: usageColor(p, pace, t, t.muted) });
     }
     return { icon: "opencode", items };
   }
@@ -206,7 +214,7 @@ export default {
               .items_center()
               .when((i > 0 || Boolean(pill.icon)) && !item.noSep, (el) => el.child(div().text_color(t.dim).child("·")))
               .when(Boolean(item.icon), (el) => el.child(brandIcon(item.icon, t, s.loading, svg)))
-              .child(div().text_color(item.color).child(cfg.showPercent || cfg.style === "text" ? item.label : item.label.replace(/ ?\d+%$/, "")))
+              .child(div().text_color(item.color).child(cfg.showPercent || cfg.style === "text" ? item.label : item.label.replace(/ ?<?\d+%$/, "")))
               .when(cfg.style !== "text", (el) => el.child(gauge(item.pct, item.color, t, item.pace, ui)))
               .when(cfg.showReset && Boolean(item.reset), (el) => el.child(div().text_size(10.5).text_color(t.dim).child(`↻${formatResetShort(item.reset)}`))),
           ),
