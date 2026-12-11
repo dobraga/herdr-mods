@@ -1,7 +1,8 @@
 // look.js: the panel look the Tasks list got in commit 8799112 (header tile, segmented control, quiet icon buttons,
-// tinted chips, card rows, empty states), shared by Explorer (dg-changes), Skills (dg-skills), Inbox (dg-inbox) and
-// PRs (dg-prs). A mod loads files only from its own folder, so this file is copied byte for byte into each of them;
-// dg-changes/tests/look-copies.test.js checks the copies. Edit the dg-changes copy, then copy it over.
+// tinted chips, card rows, empty states), shared by Explorer (dg-changes), Skills (dg-skills), Inbox (dg-inbox),
+// PRs (dg-prs), Settings (dg-settings) and Spaces (dg-spaces). A mod loads files only from its own folder, so this file is
+// copied byte for byte into each of them; dg-changes/tests/look-copies.test.js and the look-copy tests of dg-settings and
+// dg-spaces check the copies. Edit the dg-changes copy, then copy it over.
 // Every helper takes the theme `t` first and returns an element the caller may keep chaining. No state, no herdr calls.
 
 import { div, svg } from "gpui-kit";
@@ -46,9 +47,10 @@ export function iconButton(t, id, icon, tip, onClick, { color = null, disabled =
 }
 
 /**
- * One framed row of options, the chosen one raised. options: [{ value, label, id?, count?, tip? }]; an option's id
- * defaults to `${id}-${value}`. Every option keeps a 1 px border and one weight, so switching moves nothing. The row never
- * wraps; it overflows only if the labels are too wide.
+ * One framed row of options, the chosen one raised. options: [{ value, label, id?, count?, tip?, dot?, menu? }]; an
+ * option's id defaults to `${id}-${value}`. `dot`: a colour, drawn as a 5 px dot after the label (an alert). `menu(cx)`:
+ * called on a right-click of that option. Every option keeps a 1 px border and one weight, so switching moves nothing.
+ * The row never wraps; it overflows only if the labels are too wide.
  */
 export function segmented(t, id, options, value, pick) {
   return h_flex().flex_none().p(3).gap(2).rounded(8).bg(t.background).border_1().border_color(t.border)
@@ -60,7 +62,9 @@ export function segmented(t, id, options, value, pick) {
         .when(Boolean(o.tip), (el) => el.tooltip(o.tip))
         .on_click((_e, cx) => pick(o.value, cx))
         .child(String(o.label))
-        .when(o.count > 0, (el) => el.child(div().text_size(10.5).text_color(t.dim).child(String(o.count))));
+        .when(o.count > 0, (el) => el.child(div().text_size(10.5).text_color(t.dim).child(String(o.count))))
+        .when(Boolean(o.dot), (el) => el.child(div().size(5).flex_none().rounded(3).bg(o.dot)))
+        .when(typeof o.menu === "function", (el) => el.on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); o.menu(cx); }));
     }));
 }
 

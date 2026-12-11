@@ -45,7 +45,7 @@ Files in `mods/dg-inbox/`:
 - `main.js`: the `Inbox` view class (default export): scanning, answering, rendering.
 - `items.js`: pure model: `DEFAULT_SETTINGS`, `normalizeSettings`, `parseState`/`serializeState`/`pruneState`, `profileOf`, `classifierFor`, `buildItems`, `inProfile`, `rank`, `needsYouCount`, `hiddenElsewhere`, `autoSeenItems`, `SECTIONS`.
 - `asks.js`: pure screen reading: `parseDialog` (numbered options at the bottom of the last 45 lines, requires a live footer or cursor marker, understands Claude Code multi-question tab bars and `Question n/m`, `[ ]`/`[✔]` boxes, strips `(Recommended)`), `parseStopped`, `lastMessage`, `classifyPrompt`, `parseClassifier`, `answerPlan`, `composeAnswers`, `decisionLine`, `dialogId`, `hash` (FNV-1a), `SUPPORTED_APPS = claude-code, codex, pi, agy, antigravity`.
-- `look.js`: the Shared look, a byte-for-byte copy of the helpers (`tile`, `header`, `iconButton`, `segmented`, `tag`, `caption`, `emptyState`, `button`, `cardRow`, `field`) used by the Explorer, Skills, Inbox and PRs panels (`dg-changes/tests/look-copies.test.js` checks the copies).
+- `look.js`: the Shared look, a byte-for-byte copy of the helpers (`tile`, `header`, `iconButton`, `segmented`, `tag`, `caption`, `emptyState`, `button`, `cardRow`, `field`) used by the Explorer, Skills, Inbox, PRs, Settings and Spaces panels (`dg-changes/tests/look-copies.test.js` checks the copies).
 - `eye.svg`, `eye-off.svg`: the Show/Hide seen icons (copies of the `dg-changes` ones).
 - `inbox.svg`: 24x24 lucide-style inbox-tray icon (stroke currentColor, 1.8). No `icon-map.js`, no other art.
 

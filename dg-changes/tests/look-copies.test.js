@@ -1,4 +1,4 @@
-// look.js is copied byte for byte into dg-skills, dg-inbox and dg-prs; the dg-changes copy is the source.
+// look.js is copied byte for byte into dg-skills, dg-inbox, dg-prs, dg-settings and dg-spaces; the dg-changes copy is the source.
 import { test, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 

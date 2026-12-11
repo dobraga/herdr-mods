@@ -110,6 +110,7 @@ Upstream (0.1.16) is a ~30-line view: computer, branch, agent count, spacer, pal
 
 ## Watch out
 
+- `exec` goes through `exec-limit.js` (copy of dg-changes'): at most 3 at once per machine, busy refusals retried; a busy forge sync keeps the last PR state and retries on the next tick.
 - **Reaches the network** (Anthropic OAuth usage endpoint with the person's Claude token, plus GitHub/Bitbucket via the PR helper) and **runs many programs** (see list). It **reads outside its folder**: Claude credentials, `~/.cache/*`, `/proc`, home directory sizes. Tell the person before adding it.
 - Requires siblings and non-Herdr programs when you want the matching part: `dg-prs` (supplies `forge-helper.py`, which needs `python3`; without it the PR chip, PRs counts and toasts stay empty); `dg-settings` (writes the settings file and `usage.settings`, and sets `forge.refreshReq`); `dg-spaces` (sets `space-folders.profile`). The layout must contain nodes `panel` and `panel-body` with a `prs` child, and `media-card` icons must exist or media button icons render blank. Optional: `agy` CLI, `nvidia-smi`, `busctl`/`wpctl` (Linux), `nowplaying-cli` (macOS), a statusline script writing `~/.cache/herdr-statusline/<terminal>.json` and `~/.cache/agy-statusline/quota.json`.
 - Provided to siblings: `forge.state` (read by `dg-spaces`, `dg-tabs`, `dg-changes`), `forge.focusPrKey`, `usage.*`, `sys.*`, `media.*`. Without this mod those PR chips and badges go blank.

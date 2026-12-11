@@ -2,7 +2,7 @@
 // Multirepo: when the space folder holds several Git repos, each one gets its own collapsible block.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar, VirtualListScrollHandle } from "gpui-base";
-import { spaces, panes, focused, exec, watchFolder, theme, run, shared, setShared, props, openOverlay, closeOverlay, notify, window, appHome, readTextFile, writeTextFile } from "herdr";
+import { spaces, panes, focused, exec as hostExec, watchFolder, theme, run, shared, setShared, props, openOverlay, closeOverlay, notify, window, appHome, readTextFile, writeTextFile } from "herdr";
 import { normalizeRemoteSlug, discoverRepoRoots, repoName } from "./repos.js";
 import { sameTarget, retarget } from "./slots.js";
 import { newHistory, sync, loadMore, detail, resolve, FILES } from "./history.js";
@@ -12,6 +12,9 @@ import { FileTree } from "./files-tree.js";
 import { rgArgs, gitGrepArgs, parseOutput, groupByFile, highlightRanges } from "./search.js";
 import { searchBody } from "./search-view.js";
 import { WC, header, iconButton, segmented, pill, meta, statusLetter, caption, emptyState, button } from "./look.js";
+import { limited, isBusy } from "./exec-limit.js";
+
+const exec = limited(hostExec, { max: 4 });
 
 // "files" | "changes" | "history" | "search" (MODES in files-model.js), kept in localStorage except "search" (a restart
 // never opens in Search); the History repo choice is not persisted either.
@@ -95,6 +98,7 @@ const key = () => JSON.stringify(location());
 // Reads write nothing under .git (no index refresh or lock, no fsmonitor cookie):
 // the folder watch would see it, and every refresh would start the next one.
 const AUTO_FETCH_MS = 5 * 60 * 1000; // background `git fetch` so the ↓/↑ indicators stay current
+const BUSY_RETRY_MS = 2000; // after a refresh refused as busy (exec-limit.js)
 const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
 
 // `line` (with `query`) also writes slot.jump {path, line, query, seq} so dg-file-view scrolls to the match; a reused slot is always rewritten.
@@ -184,6 +188,7 @@ export default class ChangesTabs extends View {
       this.filterInput.on("change", (_e, cx) => { this.query = this.filterInput.value().trim().toLowerCase(); cx.notify(); });
       return;
     }
+    this.offSleep = exec.useSleep((ms) => cx.sleep(ms));
     this.repos = [];
     this.inputs = new Map(); // root -> InputState (survives context changes, so a typed message is not lost)
     this.collapsed = {}; // root -> bool; unset = collapsed only when the repo has no changes
@@ -222,6 +227,8 @@ export default class ChangesTabs extends View {
     cx.timer.every(30000, (cx) => this.autoFetch(cx));
   }
 
+  close() { this.offSleep?.(); }
+
   // Seeds files-tabs.settings from <appHome>/data/files-tabs/settings.json after a restart (as dg-files did), in every mode.
   async loadSettingsSeed() {
     try {
@@ -259,16 +266,21 @@ export default class ChangesTabs extends View {
   // Quiet background fetch (no notification, no error note) for repos with an upstream, at most once per AUTO_FETCH_MS.
   autoFetch(cx) {
     const state = this.state;
-    if (!state || window()?.active === false || this.busy || this.loading || this.context !== key()) return;
+    if (!state || window()?.active === false || this.busy || this.loading || this.fetching || this.context !== key()) return;
     const now = Date.now(), on = this.on;
     state.fetchedAt ??= new Map();
     const due = this.repos.filter((r) => !r.error && r.hasUpstream && now - (state.fetchedAt.get(r.root) ?? 0) >= AUTO_FETCH_MS);
     if (!due.length) return;
-    for (const r of due) state.fetchedAt.set(r.root, now);
+    this.fetching = true;
     cx.spawn(async (cx) => {
       try {
-        await Promise.all(due.map((r) => exec("git", ["fetch", "--prune"], { cwd: r.root, on, timeout: 60000 }).catch(() => null)));
+        for (const r of due) {
+          if (!this.current(state)) break;
+          state.fetchedAt.set(r.root, Date.now());
+          await exec("git", ["fetch", "--prune"], { cwd: r.root, on, timeout: 60000 }).catch(() => null);
+        }
       } finally {
+        this.fetching = false;
         if (this.current(state)) this.refresh(cx, true);
         cx.notify();
       }
@@ -384,7 +396,10 @@ export default class ChangesTabs extends View {
         if (fresh || xy[1] !== " ") files.push({ path, status: letter(xy[1], fresh), section: "changes", fresh, add: 0, del: 0, ...workStats[path] });
       }
       return { ...base, files, branch, head: head.code === 0 ? head.stdout.trim() : null, repoSlug, ahead, behind, hasUpstream, hasHead: head.code === 0, limited: entries.length > 1000 };
-    } catch (e) { return { ...base, error: String(e) }; }
+    } catch (e) {
+      if (isBusy(e)) { const prev = this.on === on ? this.repos.find((x) => x.root === root && !x.error) : null; return { ...(prev ?? base), busy: true }; }
+      return { ...base, error: String(e) };
+    }
   }
 
   refresh(cx, force = false) {
@@ -414,6 +429,7 @@ export default class ChangesTabs extends View {
     state.catchUp = false;
     state.pollAt = state.watchAt = now + 10000;
     this.loading = true;
+    this.waiting = false;
     cx.spawn(async (cx) => {
       try {
         const roots = await discoverRepoRoots(exec, { cwd, folder, on });
@@ -429,6 +445,7 @@ export default class ChangesTabs extends View {
           state.pollAt = Math.min(...scans.map((x) => x.pollAt));
           state.watchAt = Math.min(...scans.map((x) => x.watchAt));
         }
+        if (repos.some((r) => r.busy)) state.pollAt = Math.min(state.pollAt, Date.now() + BUSY_RETRY_MS);
         for (const r of repos) this.inputFor(r.root);
         this.on = on;
         this.repos = repos;
@@ -436,7 +453,7 @@ export default class ChangesTabs extends View {
         for (const r of repos) if (!r.error) this.watch(r.root, state, cx);
         // History has no timer or watch of its own: it follows this refresh.
         if (window()?.active !== false) this.syncHistory(cx);
-      } catch (e) { if (this.current(state)) this.error = String(e); }
+      } catch (e) { if (this.current(state)) { if (isBusy(e)) { state.pollAt = Date.now() + BUSY_RETRY_MS; this.waiting = !this.repos.length; } else this.error = String(e); } }
       finally { if (this.state === state) this.loading = false; cx.notify(); }
     });
   }
@@ -1256,7 +1273,7 @@ export default class ChangesTabs extends View {
         .when(!collapsed && !r.error, (e) =>
           e
             .child(branchBar(r))
-            .child(v_flex().p(6).children(r.files.length ? sections(r) : [div().p(8).text_color(t.dim).child("No uncommitted changes")]))
+            .child(v_flex().p(6).children(r.files.length ? sections(r) : [div().p(8).text_color(t.dim).child(r.busy ? "Busy, trying again…" : "No uncommitted changes")]))
             .child(commitBox(r)),
         );
     };
@@ -1264,6 +1281,8 @@ export default class ChangesTabs extends View {
     const single = !multi ? repos[0] : null;
     const emptyPane = () => this.error
       ? emptyState(t, { icon: WC + "folder.svg", color: t.ansi1, title: this.error, hint: this.error === "Not a git repository" ? "Open a folder inside a git repository to see its changes." : "" })
+      : this.waiting
+        ? div().p(14).text_size(12).text_color(t.dim).child("Busy, trying again…")
       : this.loading
         ? div().p(14).text_size(12).text_color(t.dim).child("Loading changes…")
         : emptyState(t, { icon: WC + "folder.svg", title: "No folder", hint: "Focus a pane in a folder to see its files and changes." });
@@ -1383,7 +1402,7 @@ export default class ChangesTabs extends View {
               .p(6)
               .when(multi, (e) => e.gap(6))
               .when(Boolean(single), (e) =>
-                e.children(single.error ? [div().p(8).text_color(t.ansi1).child(single.error)] : single.files.length ? sections(single) : [emptyState(t, { icon: WC + "circle-check.svg", color: t.ansi2, title: "No uncommitted changes", hint: `Working tree clean on ${single.branch || "HEAD"}.` })]),
+                e.children(single.error ? [div().p(8).text_color(t.ansi1).child(single.error)] : single.busy && !single.files.length ? [div().p(8).text_color(t.dim).child("Busy, trying again…")] : single.files.length ? sections(single) : [emptyState(t, { icon: WC + "circle-check.svg", color: t.ansi2, title: "No uncommitted changes", hint: `Working tree clean on ${single.branch || "HEAD"}.` })]),
               )
               .when(multi, (e) => e.children(repos.map(repoBlock)))
               .when(!repos.length, (e) => e.child(emptyPane())),

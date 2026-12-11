@@ -53,7 +53,7 @@ Files (flat folder `mods/dg-changes/`):
 - `files-tree.js`: `class FileTree`, the Files tab's tree, ported from `dg-files/mods/dg-files/main.js`. It holds the listing (`directory()`: `sh` glob script, or `powershell` on Windows or when `sh` is missing remotely), the watch/poll/refresh with the shared git scan, the expanded-folder state, accordion, follow-active, reveal, settings, and the rows and empty/error body. Its imports are `gpui-kit` (`div`, `svg`, `image`), `gpui-base` (`v_flex`, `h_flex`, `ScrollHandle`) and `herdr` (`spaces`, `exec`, `watchFolder`, `window`, `shared`).
 - `ignore.js`, `icon-for.js`, `icon-map.js`: byte-identical copies of dg-files' modules (`hiddenBy(settings)`, `iconFor`, `iconPath`, the icon tables). Icons are not copied: `iconPath` points at `mods/dg-files/icons/<id>.svg`, and the chevrons and plain icons are `mods/dg-files/chevron-right.svg`, `chevron-down.svg`, `folder.svg`, `file.svg`. Byte-identity is checked by `tests/files-copies.test.js`.
 - `repos.js`: `normalizeRemoteSlug(url)` (github/bitbucket remote to `provider:owner/repo`, lowercase), `repoName`, `mergeRepoRoots`, `discoverRepoRoots`. Kept identical to `prs-panel/repos.js`.
-- Shared look: `look.js` (header, segmented, icon buttons, chips, cards, empty states), source copy here, byte-identical copies in dg-skills, dg-inbox and dg-prs, checked by `tests/look-copies.test.js`; `files-tree.js` keeps the dg-files look.
+- Shared look: `look.js` (header, segmented, icon buttons, chips, cards, empty states), source copy here, byte-identical copies in dg-skills, dg-inbox, dg-prs, dg-settings and dg-spaces, checked by `tests/look-copies.test.js` and, for dg-settings and dg-spaces, by their own `tests/look-copy.test.mjs`; `files-tree.js` keeps the dg-files look.
 - `git-log.js`: pure parsers for `git log`, `for-each-ref`, `--name-status` and `--numstat` (`READ`, `logArgs`, `parseLog`, `refArgs`, `parseRefs`, `parseNumstat`, `parseNameStatus`), plus `ago`, `initials`, `when`, `hash` and `pills(refs, {branch, head})`.
 - `lanes.js`: `layout(commits)` gives each commit a lane column, colour and line segments (`TOP`/`MID`/`BOTTOM`); `passing(row)` lists the lanes running past a row.
 - `slots.js`: `sameTarget(slot, target)` and `retarget(target)`, the match and reuse rules `openFileTab` uses for `file-view.slots`, now including `commit`.
@@ -112,6 +112,7 @@ Derived from Herdr's changes mod (Apache-2.0), see ../NOTICE.
 - Commit tabs need `dg-file-view` updated together: an older `dg-file-view` would ignore `stage: "commit"` and show `git diff HEAD` for that slot.
 - History pages 500 commits at a time and stops at 5000 (`Load more`); older commits are not listed.
 - History is refreshed by Changes' refresh only: it is not driven by the folder watch on its own, and it is stale in an inactive window until it is active again.
+- **exec limit:** every `exec` goes through `exec-limit.js` (byte copy; source here): at most 4 at once per machine, FIFO, and Herdr's 'execs are running already' refusal retried 4 times (200 ms doubling). A busy refresh keeps the last list and re-reads in 2 s; background fetches run one repo at a time.
 
 ## Done when
 

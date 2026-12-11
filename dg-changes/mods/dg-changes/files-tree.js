@@ -3,12 +3,14 @@
 // Keep in sync with dg-files: a tree fix goes to both files.
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { spaces, exec, watchFolder, window, shared } from "herdr";
+import { spaces, exec as hostExec, watchFolder, window, shared } from "herdr";
 import { iconFor, iconPath } from "./icon-for.js";
 import { hiddenBy } from "./ignore.js";
 import { marksFrom, sortEntries, accordionClose, joinPath } from "./files-model.js";
+import { limited } from "./exec-limit.js";
 
 const PER_FOLDER = 500, TOTAL = 5000;
+const exec = limited(hostExec);
 
 function activeOpenFile(spaceId, root, on) {
   if (!spaceId || !root) return null;

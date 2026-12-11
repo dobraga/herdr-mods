@@ -1,12 +1,14 @@
 // Docked right-side Pull Requests panel (GitHub & Bitbucket) + Profiles dialog host.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
-import { appHome, checking, exec, focused, openOverlay, panes, readTextFile, setShared, shared, spaces, theme } from "herdr";
+import { appHome, checking, exec as hostExec, focused, openOverlay, panes, readTextFile, setShared, shared, spaces, theme } from "herdr";
 import { formatRelTime, renderDetailView } from "./detail-view.js";
 import { profilesOf, forgeFor } from "./space-match.js";
 import { pythonRunner, onOf } from "./machine-io.js";
 import { WC, header, iconButton, segmented, pill, meta, tag, caption, emptyState, button, cardRow, field } from "./look.js";
 import { normalizeRemoteSlug, discoverRepoRoots, repoName } from "./repos.js";
+import { limited, isBusy } from "./exec-limit.js";
+const exec = limited(hostExec, { max: 3 });
 
 const DEFAULT_PROFILES = [
   { id: "personal", name: "Personal" },
@@ -15,6 +17,7 @@ const DEFAULT_PROFILES = [
 
 export default class PrsPanel extends View {
   init(_props, cx) {
+    this.offSleep = exec.useSleep((ms) => cx.sleep(ms));
     this.tab = "all"; // "mine" | "review" | "all"
     this.selectedKey = null;
     this.detailCache = {};
@@ -38,6 +41,8 @@ export default class PrsPanel extends View {
     });
     cx.timer.every(10000, (cx) => this.refreshSession(cx, true));
   }
+
+  close() { this.offSleep?.(); }
 
   profileList() {
     return profilesOf(shared("space-folders"), shared("space-folders.machine"), DEFAULT_PROFILES);
@@ -127,8 +132,8 @@ export default class PrsPanel extends View {
           }),
         );
         if (this.sessionKey === key) this.sessionRepos = list;
-      } catch {
-        if (this.sessionKey === key) this.sessionRepos = [];
+      } catch (e) {
+        if (this.sessionKey === key && !isBusy(e)) this.sessionRepos = [];
       } finally {
         this.sessionLoading = false;
         cx.notify();

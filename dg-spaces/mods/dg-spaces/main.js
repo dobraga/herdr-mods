@@ -1,5 +1,5 @@
 // Workspace spaces: stable colored avatars, worktrees under their checkout.
-// With more than one machine a dropdown above the profile chips picks the
+// With more than one machine a dropdown in the header row picks the
 // machine, and the list shows that machine's spaces only. After a space's name, the repo
 // its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
 // switch, right-click for its menu, drag to reorder.
@@ -13,11 +13,14 @@
 import { groupTabs, tabKey, worktreesFirst } from "./groups.js";
 import { iconFor, iconPath } from "./icon-for.js"; // copy of files-tabs' (as tabs-folders keeps one)
 import { machineChoices, showMachinePicker, pickMachine, profilesFor } from "./machines.js";
+import { WC, tint, tile, iconButton, segmented, cardRow, emptyState, button, tag } from "./look.js";
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { spaces, focused, agents, machines, panes, run, openOverlay, closeOverlay, props, exec, hc, theme, shared, setShared, watchFolder, window, layout, pickFolder, home, appHome, checking, nextCommand, readTextFile } from "herdr";
+import { spaces, focused, agents, machines, panes, run, openOverlay, closeOverlay, props, exec as hostExec, hc, theme, shared, setShared, watchFolder, window, layout, pickFolder, home, appHome, checking, nextCommand, readTextFile } from "herdr";
+import { limited } from "./exec-limit.js";
+const exec = limited(hostExec, { max: 4 });
 
-// Sidebar style from Settings → Look: "tree" (a header per worktree, split tabs one pane per line)
+// Sidebar style from Settings > Spaces: "tree" (a header per worktree, split tabs one pane per line)
 // or "compact" (one line per tab, a split tab's panes as icons, a worktree's branch on the right).
 const sidebarStyle = () => shared("space-folders.settings")?.style ?? "tree";
 
@@ -348,6 +351,7 @@ export default class Spaces extends View {
       cx.timer.after(300, () => this.name.focus());
       return;
     }
+    this.offSleep = exec.useSleep((ms) => cx.sleep(ms));
     if (shared("space-folders.profile") === undefined) {
       const savedProf = localStorage.getItem("space-folders.profile") || null;
       setShared("space-folders.profile", savedProf);
@@ -409,6 +413,8 @@ export default class Spaces extends View {
       }
     });
   }
+
+  close() { this.offSleep?.(); }
 
   // One space down (1) or up (-1) from the one in front, past the spaces in
   // folded folders and machines, round from the end to the top.
@@ -829,6 +835,17 @@ export default class Spaces extends View {
     });
   }
 
+  // One card around a group's elements; none in the rail or for an empty group. The card holding the shown space's
+  // element becomes this.activeEl (scroll_to_item indexes the list's direct children) and gets the accent border.
+  card(id, els, t, collapsed) {
+    if (collapsed || !els.length) return els;
+    const holds = els.includes(this.activeEl);
+    const el = cardRow(t, id, { col: true, hover: !holds }).mx(0).px(3).py(3).gap(0)
+      .when(holds, (e) => e.border_color(tint(t.accent, "4d"))).children(els);
+    if (holds) this.activeEl = el;
+    return [el];
+  }
+
   // A machine's folders, each with its spaces, then the spaces in none. A
   // worktree goes where its checkout's space goes. Every space goes in `seen`
   // in this order, folded away or not, for the keys that step through the list.
@@ -866,20 +883,23 @@ export default class Spaces extends View {
       }
       return { ...r, folder: parent, spaceProfile: looseProf };
     });
+    // Loose rows in groups: a new one at each row that is not a worktree of the one above (its tree rows join it).
+    const loose = [];
+    for (const r of placed.filter((r) => !r.folder)) { if (!r.tree || !loose.length) loose.push([r]); else loose.at(-1).push(r); }
     return [
       ...list.flatMap((f, n) => {
         const inside = placed.filter((r) => r.folder === f.id);
         const counted = inside.filter((r) => !r.virtual);
         const profHidden = Boolean(prof) && f.profile !== prof;
         const away = profHidden || f.folded;
-        return [
+        return this.card(`folder-card-${f.id}`, [
           ...(profHidden ? [] : [this.folderHead(f, n, machine, counted, t, collapsed)]),
           // Worktrees first, each with its header; then the checkout's own tabs with no header of theirs.
           // Compact keeps the order: the checkout's own tabs, then its worktrees'.
           ...this.joinCompact((compact && !collapsed ? inside : worktreesFirst(inside)).flatMap((r) => draw(r, away, !r.tree)), t),
-        ];
+        ], t, collapsed);
       }),
-      ...this.joinCompact(placed.filter((r) => !r.folder).flatMap((r) => draw(r, Boolean(prof) && r.spaceProfile !== prof)), t),
+      ...loose.flatMap((g) => this.card(`space-card-${g[0].w.id}`, this.joinCompact(g.flatMap((r) => draw(r, Boolean(prof) && r.spaceProfile !== prof)), t), t, collapsed)),
     ];
   }
 
@@ -939,9 +959,9 @@ export default class Spaces extends View {
       })
       .on_mouse_down("right", () => openOverlay({ mod: "dg-spaces", kind: "popup", width: 230, height: 210, props: { folderMenu: f.id, machine } }));
     // Built like a space's avatar: a filled 18px tile in the folder's color, its mark in white.
-    const tile = h_flex().size(18).flex_none().rounded(5).items_center().justify_center().bg(f.color ? (MARK[f.color] ?? f.color) : t.dim)
+    const mark = h_flex().size(18).flex_none().rounded(5).items_center().justify_center().bg(f.color ? (MARK[f.color] ?? f.color) : t.dim)
       .child(svg("mods/workspace-chrome/folder.svg").size(13).text_color("#ffffff"));
-    if (collapsed) return head.justify_center().child(tile);
+    if (collapsed) return head.justify_center().child(mark);
     const blockedCount = f.folded
       ? inside.reduce((sum, r) => sum + (this.blocked?.get(r.w.id) ?? (r.w.status === "blocked" ? 1 : 0)), 0)
       : 0;
@@ -954,7 +974,7 @@ export default class Spaces extends View {
     }
     const projectGit = projectRepos.size === 1 ? [...projectRepos.values()][0] : null;
     return head
-      .child(tile)
+      .child(mark)
       .child(div().flex_1().min_w(0).truncate().font_medium().child(f.name))
       // Folded, it still says when something in it is running, finished, or needs you.
       .when(f.folded && blockedCount > 0, (el) => el.child(blockedBadge(t, blockedCount)))
@@ -962,8 +982,7 @@ export default class Spaces extends View {
       .when(f.folded && blockedCount === 0 && doneCount === 0 && status === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900)))
       .when(Boolean(projectGit && projectGit.ahead > 0), (el) => el.child(div().flex_none().text_size(11.5).text_color(t.ansi2).child(`\u2191${projectGit.ahead}`)))
       .when(Boolean(projectGit && projectGit.behind > 0), (el) => el.child(div().flex_none().text_size(11.5).text_color(t.ansi1).child(`\u2193${projectGit.behind}`)))
-      .child(div().id(`folder-add-${f.id}`).flex_none().px(4).rounded(4).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_click((_e, cx) => { cx.stop_propagation(); newSpaceIn(machine, f.id); }).child("+"))
+      .child(iconButton(t, `folder-add-${f.id}`, WC + "plus.svg", "New space in this folder", () => newSpaceIn(machine, f.id), { size: 20 }))
       .child(div().flex_none().text_size(11.5).text_color(t.dim).child(String(inside.length)))
       .child(svg(`mods/workspace-chrome/chevron-${f.folded ? "right" : "down"}.svg`).size(11).flex_none().text_color(t.dim));
   }
@@ -1010,17 +1029,21 @@ export default class Spaces extends View {
       .child(edit("prof-delete", "Delete profile", () => this.deleteProfile(id, machine)));
   }
 
-  // The machine dropdown's popup: one row per machine, the shown one checked.
+  // The machine dropdown's popup: one row per machine with a tile, a state tag when not connected, the shown one checked.
   machineMenuView(t) {
     const { list, current, overlay } = this.machineMenu;
     return v_flex().id("machine-menu").size_full().p(5).gap(1).bg(t.popover).text_color(t.foreground).text_size(12.5)
-      .children(list.map(({ name, state }) => h_flex().id(`machine-pick-${name || "local"}`).h(28).flex_none().px(8).gap(7).items_center().rounded(6).cursor_pointer()
-        .hover((s) => s.bg(t.hover))
-        .on_click(() => { setShared("space-folders.machinePick", name); closeOverlay(overlay); })
-        .child(svg(`mods/workspace-chrome/${name ? "server" : "monitor"}.svg`).size(13).flex_none().text_color(t.dim))
-        .child(div().flex_1().min_w(0).truncate().child(name || "This computer"))
-        .when(state !== "connected", (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(state.replace(/_/g, " "))))
-        .when(name === current, (el) => el.child(svg("mods/workspace-chrome/check.svg").size(12).flex_none().text_color(t.foreground)))));
+      .children(list.map(({ name, state }) => {
+        const connected = state === "connected";
+        return h_flex().id(`machine-pick-${name || "local"}`).h(30).flex_none().px(8).gap(8).items_center().rounded(6).cursor_pointer()
+          .when(name === current, (el) => el.bg(t.selected))
+          .when(name !== current, (el) => el.hover((s) => s.bg(t.hover)))
+          .on_click(() => { setShared("space-folders.machinePick", name); closeOverlay(overlay); })
+          .child(tile(t, WC + (name ? "server.svg" : "monitor.svg"), connected ? t.accent : t.dim, 20, 12))
+          .child(div().flex_1().min_w(0).truncate().child(name || "This computer"))
+          .when(!connected, (el) => el.child(tag(t, state.replace(/_/g, " "), t.dim)))
+          .when(name === current, (el) => el.child(svg(WC + "check.svg").size(12).flex_none().text_color(t.foreground)));
+      }));
   }
 
   editProfileView(t) {
@@ -1118,36 +1141,48 @@ export default class Spaces extends View {
     return div().id(`machine-loading-${m ?? "local"}`).h(28).flex_none().px(8).text_size(12).text_color(t.dim).child(collapsed ? "…" : "Loading…");
   }
 
-  // What the shown machine's list holds when it has no spaces: a dim state line for a
-  // remote that isn't connected, else a "New space there" row.
+  // What the shown machine's list holds when it has no spaces: a state block for a remote that isn't
+  // connected, else a "New space" block (the rail keeps its small rows).
   emptyMachineRow(sel, t, collapsed) {
     const machine = this.machines.find((k) => k.name === sel);
-    if (sel && machine?.state !== "connected") {
+    const off = Boolean(sel) && machine?.state !== "connected";
+    if (!collapsed) {
+      if (off) {
+        const stateText = (machine?.state ?? "not connected").replace(/_/g, " ");
+        return div().id(`machine-off-${sel}`).child(emptyState(t, { icon: WC + "server.svg", color: t.dim, title: `${sel} is ${stateText}`, hint: "Its spaces show here once it connects." }));
+      }
+      return emptyState(t, {
+        icon: WC + "server.svg", title: `No spaces on ${sel ?? "this computer"}`,
+        action: button(t, `machine-new-${sel ?? "local"}`, "New space", () => newSpaceIn(sel, null), { icon: WC + "plus.svg" }),
+      });
+    }
+    if (off) {
       return h_flex().id(`machine-off-${sel}`).h(28).flex_none().pl(indent(null)).pr(8).gap(7).items_center().text_size(12).text_color(t.dim)
-        .child(svg("mods/workspace-chrome/server.svg").size(12).flex_none())
-        .when(!collapsed, (el) => el.child((machine?.state ?? "not connected").replace(/_/g, " ")));
+        .child(svg("mods/workspace-chrome/server.svg").size(12).flex_none());
     }
     return h_flex().id(`machine-new-${sel ?? "local"}`).h(28).flex_none().pl(indent(null)).pr(8).gap(7).items_center().rounded(7)
       .text_size(12).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
       .on_click(() => newSpaceIn(sel, null))
-      .child(svg("mods/workspace-chrome/plus.svg").size(12)).when(!collapsed, el => el.child("New space there"));
+      .child(svg("mods/workspace-chrome/plus.svg").size(12));
   }
 
-  // The dropdown above the profile chips: the shown machine, a click lists them all.
+  // The machine dropdown of the header row: the shown machine, a click lists them all.
   machineRow(t, choices) {
     const sel = selMachine();
     const m = this.machines.find((k) => k.name === sel);
     const state = sel && m?.state !== "connected" ? (m?.state ?? "asleep") : null;
+    const name = sel ?? "This computer";
+    const stateText = state ? state.replace(/_/g, " ") : "";
     const states = choices.map((n) => (n ? (this.machines.find((k) => k.name === n)?.state ?? "asleep") : "connected")).join("\n");
-    return h_flex().id("machine-pick").h(26).flex_none().px(10).pb(4).items_center()
-      .child(h_flex().id("machine-pick-btn").h(22).px(8).gap(6).items_center().rounded(6).border_1().border_color(t.border).cursor_pointer()
-        .text_size(11.5).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_click(() => openOverlay({ mod: "dg-spaces", kind: "popup", width: 230, height: Math.min(40 + 28 * choices.length, 320), props: { machineNames: choices.join("\n"), machineStates: states, machine: shared("space-folders.machine") ?? "" } }))
-        .child(svg(`mods/workspace-chrome/${sel ? "server" : "monitor"}.svg`).size(13).flex_none())
-        .child(sel ?? "This computer")
-        .when(Boolean(state), (el) => el.child(div().flex_none().text_color(t.dim).child(state.replace(/_/g, " "))))
-        .child(div().size(6).rounded(3).flex_none().bg(state ? t.dim : t.ansi2))
-        .child(svg("mods/workspace-chrome/chevron-down.svg").size(11).flex_none()));
+    return h_flex().id("machine-pick-btn").h(26).min_w(0).px(6).gap(6).items_center().rounded(6).cursor_pointer()
+      .hover((s) => s.bg(t.hover))
+      .tooltip(state ? `${name}: ${stateText}` : "Switch machine")
+      .on_click(() => openOverlay({ mod: "dg-spaces", kind: "popup", width: 230, height: Math.min(12 + 32 * choices.length, 320), props: { machineNames: choices.join("\n"), machineStates: states, machine: shared("space-folders.machine") ?? "" } }))
+      .child(tile(t, WC + (sel ? "server.svg" : "monitor.svg"), state ? t.dim : t.accent, 20, 12))
+      .child(div().min_w(0).truncate().text_size(12.5).font_medium().text_color(t.foreground).child(name))
+      .when(Boolean(state), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(stateText)))
+      .child(div().size(6).rounded(3).flex_none().bg(state ? t.dim : t.ansi2))
+      .child(svg(WC + "chevron-down.svg").size(11).flex_none().text_color(t.dim));
   }
 
   // Tell the tab bar which sidebar group each tab is listed in (only when it changed).
@@ -1318,7 +1353,7 @@ export default class Spaces extends View {
           .text_size(11.5)
           .cursor_pointer()
           .text_color(current && on ? t.foreground : t.muted)
-          .when(current && !multi, (el) => el.bg(t.raised))
+          .when(current && !multi, (el) => el.bg(t.selected))
           .when(!current && !multi, (el) => el.hover((s) => s.bg(t.hover)))
           .when(multi, (el) => el.hover((s) => s.bg(t.hover)))
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -1331,7 +1366,7 @@ export default class Spaces extends View {
             div().relative().flex_none()
               .child(iconEl)
               .when(status === "working", (el) => el.child(div().absolute().right(-4).bottom(-4).child(svg("mods/workspace-chrome/spinner.svg").size(10).flex_none().text_color(t.working).spin(900))))
-              .when(status === "done", (el) => el.child(div().absolute().right(-2).bottom(-2).size(7).rounded(4).bg(t.done).border(1).border_color(current ? t.raised : t.chrome))),
+              .when(status === "done", (el) => el.child(div().absolute().right(-2).bottom(-2).size(7).rounded(4).bg(t.done).border(1).border_color(current ? t.selected : t.surface))),
           )
           .child(div().flex_1().min_w(0).truncate().child(tabLabel(multi ? { ...tab, named: false } : tab, pane)))
           .when(!multi && Boolean(prog?.name) && tab.named && !prog?.icon, (el) => el.child(div().flex_none().text_color(t.dim).child(prog.name)))
@@ -1344,7 +1379,7 @@ export default class Spaces extends View {
         .flex_none()
         .mt(gap)
         .rounded(6)
-        .when(current, (el) => el.bg(t.raised))
+        .when(current, (el) => el.bg(t.selected))
         .children(tabPs.map((pane, k) => line(pane, k)));
     });
   }
@@ -1399,7 +1434,7 @@ export default class Spaces extends View {
           .on_click((_e, cx) => { cx.stop_propagation(); select(e); })
           .child(icon(e.lead, on))
           .when(working, (el) => el.child(div().absolute().right(-3).bottom(-3).child(svg("mods/workspace-chrome/spinner.svg").size(10).flex_none().text_color(t.working).spin(900))))
-          .when(e.tab.status === "done", (el) => el.child(div().absolute().right(-1).bottom(-1).size(7).rounded(4).bg(t.done).border(1).border_color(current ? t.raised : t.chrome)));
+          .when(e.tab.status === "done", (el) => el.child(div().absolute().right(-1).bottom(-1).size(7).rounded(4).bg(t.done).border(1).border_color(current ? t.selected : t.surface)));
       });
       return h_flex()
         .id(`space-cline-${w.id}-${n}`)
@@ -1413,7 +1448,6 @@ export default class Spaces extends View {
         .text_size(11.5)
         .text_color(t.muted)
         .cursor_pointer()
-        .when(current, (el) => el.bg(t.raised))
         .when(!current, (el) => el.hover((s) => s.bg(t.hover)))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         // The whole line is a target: it goes to the line's current tab, else its first.
@@ -1432,8 +1466,11 @@ export default class Spaces extends View {
     const blockedCount = this.blocked?.get(w.id) ?? (w.status === "blocked" ? 1 : 0);
     const doneCount = this.done?.get(w.id) ?? (w.status === "done" ? 1 : 0);
     const tabs = items ?? w.tabs ?? [];
+    const open = this.tabsShown(w);
     const folderName = folder ? (folders(w.machine ?? null).list.find((x) => x.id === folder)?.name ?? "") : "";
     const showLeftName = !tree && !w.named;
+    // While its tab list is shown, the current tab row carries the highlight instead.
+    const lit = on && !(tabs.length && this.tabsShown(w));
     return v_flex()
       .relative()
       .id(`space-${w.id}`)
@@ -1443,8 +1480,8 @@ export default class Spaces extends View {
       .flex_none()
       .justify_center()
       .rounded(8)
-      .when(on, (el) => el.bg(t.selected))
-      .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
+      .when(lit, (el) => el.bg(t.selected))
+      .when(!lit, (el) => el.hover((s) => s.bg(t.hover)))
       .when(this.pressed === i && this.over !== i, (el) => el.opacity(0.5))
       .when(this.pressed !== null && this.over === i && this.pressed !== i, (el) => el.child(
         div().absolute().left(0).right(0).h(2).bg(t.accent)
@@ -1497,10 +1534,7 @@ export default class Spaces extends View {
           .when(doneCount > 0, (el) => el.child(doneBadge(t, doneCount)))
           .when(blockedCount === 0 && doneCount === 0 && w.status === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900)))
           .when(tabs.length > 0, (el) => el.child(
-            div().id(`space-tabs-toggle-${w.id}`).flex_none().px(2).rounded(4).hover((s) => s.bg(t.hover))
-              .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-              .on_click((_e, cx) => { cx.stop_propagation(); this.toggleTabs(w, cx); })
-              .child(svg(`mods/workspace-chrome/chevron-${this.tabsShown(w) ? "down" : "right"}.svg`).size(11).flex_none()))),
+            iconButton(t, `space-tabs-toggle-${w.id}`, WC + `chevron-${open ? "down" : "right"}.svg`, open ? "Hide tabs" : "Show tabs", (cx) => this.toggleTabs(w, cx), { size: 18 }))),
       );
   }
 
@@ -1598,37 +1632,6 @@ export default class Spaces extends View {
     const dragging = this.pressed !== null || this.moving !== null;
     const prof = activeProfile();
     const profilesList = getProfiles();
-    const button = (id, icon, action) => div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6)
-      .hover(s => s.bg(t.hover).text_color(t.foreground)).on_click(action).child(svg(`mods/workspace-chrome/${icon}.svg`).size(14));
-    const profChip = (pid, label) => {
-      const on = prof === pid;
-      const keyId = pid ?? "all";
-      const alert = pid && !on ? this.profileAlert(pid, sp, ps) : null;
-      return h_flex()
-        .id(`profile-chip-${keyId}`)
-        .h(22)
-        .px(8)
-        .gap(5)
-        .items_center()
-        .rounded(6)
-        .cursor_pointer()
-        .text_size(11.5)
-        .border_1()
-        .border_color(on ? t.border : t.chrome)
-        .bg(on ? t.selected : t.chrome)
-        .text_color(on ? t.foreground : t.muted)
-        .when(on, (el) => el.font_medium())
-        .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_click(() => this.pickProfile(pid))
-        .when(Boolean(pid), (el) =>
-          el.on_mouse_down("right", (_e, cx) => {
-            cx.stop_propagation();
-            openOverlay({ mod: "dg-spaces", kind: "popup", width: 230, height: 112, props: { profileMenu: pid, machine: selMachine(), connected: this.connectedNames().join("\n") } });
-          }),
-        )
-        .child(label)
-        .when(Boolean(alert), (el) => el.child(div().size(5).rounded(3).bg(t[alert])));
-    };
     this.activeEl = null;
     const seen = [], rows = this.grouped(t, collapsed, seen, picker);
     this.seen = seen;
@@ -1641,39 +1644,34 @@ export default class Spaces extends View {
       this.revealedAt = this.activeAt;
       if (this.activeAt >= 0) this.scroll.scroll_to_item(this.activeAt);
     }
+    // Profiles as one segmented switch; the alert dot and the right-click menu are options of it.
+    const profOptions = profilesList.length === 0
+      ? [{ value: null, label: "All", id: "profile-chip-all" }]
+      : profilesList.map((p) => {
+        const pid = p.id;
+        const alert = pid !== prof ? this.profileAlert(pid, sp, ps) : null;
+        return {
+          value: pid, label: p.name, id: `profile-chip-${pid}`, dot: alert ? t[alert] : null,
+          menu: () => openOverlay({ mod: "dg-spaces", kind: "popup", width: 230, height: 112, props: { profileMenu: pid, machine: selMachine(), connected: this.connectedNames().join("\n") } }),
+        };
+      });
+    // A list left empty (by the profile filter, or with nothing at all): an empty state with a New space button.
+    if (!collapsed && rows.length === 0 && !this.machineLoading(picker ? selMachine() : null)) {
+      const profName = profilesList.find((p) => p.id === prof)?.name;
+      rows.push(emptyState(t, { icon: WC + "layers.svg",
+        title: profName ? `Nothing in ${profName}` : "No spaces yet",
+        hint: profName ? "Give a folder this profile from its right-click menu, or start a space here." : "",
+        action: button(t, "spaces-empty-new", "New space", () => newSpaceIn(picker ? selMachine() : null, null), { icon: WC + "plus.svg" }),
+      }));
+    }
     return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
-      .child(h_flex().h(31).pl(16).pr(10).items_center().justify_between().text_size(11.5).text_color(t.dim)
-        .when(!collapsed, el => el.child("Spaces"))
-        .child(h_flex().gap(2)
-          .when(!collapsed, el => el.child(button("folder-new", "folder-plus", () => this.newFolder(picker ? selMachine() : null))))))
-      .when(!collapsed && picker, (el) => el.child(this.machineRow(t, choices)))
-      .when(!collapsed, (el) =>
-        el.child(
-          h_flex()
-            .px(10)
-            .pb(6)
-            .gap(4)
-            .flex_wrap()
-            .items_center()
-            .when(profilesList.length === 0, (el) => el.child(profChip(null, "All")))
-            .children(profilesList.map((p) => profChip(p.id, p.name)))
-            .child(
-              div()
-                .id("profile-manage")
-                .h(22)
-                .px(5)
-                .flex()
-                .items_center()
-                .rounded(6)
-                .cursor_pointer()
-                .text_color(t.dim)
-                .tooltip("Configure profiles & GitHub/Bitbucket")
-                .hover((s) => s.bg(t.hover).text_color(t.foreground))
-                .on_click(() => openOverlay({ mod: "dg-settings", kind: "dialog", width: 900, height: 640, props: { section: "git", selectProfile: prof } }))
-                .child(svg("mods/workspace-chrome/settings.svg").size(12)),
-            ),
-        ),
-      )
+      .when(!collapsed, (el) => el.child(h_flex().id("spaces-header").h(34).flex_none().pl(12).pr(8).gap(4).items_center()
+        .child(picker ? this.machineRow(t, choices) : div().text_size(11.5).font_medium().text_color(t.dim).child("Spaces"))
+        .child(div().flex_1())
+        .child(iconButton(t, "folder-new", WC + "folder-plus.svg", "New folder", () => this.newFolder(picker ? selMachine() : null)))
+        .child(iconButton(t, "profile-manage", WC + "settings.svg", "Profiles and GitHub/Bitbucket", () => openOverlay({ mod: "dg-settings", kind: "dialog", width: 900, height: 640, props: { section: "git", selectProfile: prof } })))))
+      .when(!collapsed, (el) => el.child(h_flex().id("profile-switch").flex_none().px(10).pb(8).overflow_x_scroll()
+        .child(segmented(t, "profile-chip", profOptions, prof, (v) => this.pickProfile(v)))))
       .child(v_flex().flex_1().min_h(0).px(8).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
         // A block above growing, or the window resizing, shrinks this list and can push the active space out.
         .on_size_change((_size, cx) => { if (this.activeAt >= 0) { this.scroll.scroll_to_item(this.activeAt); cx.notify(); } })

@@ -11,7 +11,7 @@ import {
   run,
   window,
   keys,
-  exec,
+  exec as hostExec,
   readTextFile,
   watchFolder,
   home,
@@ -37,6 +37,9 @@ import { machineOn, machineEnv, agentsOn, forgeStale, forgeFailure } from "./mac
 import { pythonRunner, readOn } from "./machine-io.js";
 import { SEGMENTS, describe } from "./segments/index.js";
 import usageSeg from "./segments/usage.js";
+import { limited, isBusy } from "./exec-limit.js";
+
+const exec = limited(hostExec, { max: 3 });
 
 const usageUi = { ...ui, usageColor };
 
@@ -219,6 +222,7 @@ export default class WorkspaceStatusUsage extends View {
     this.repoByKey = {};
     this.repoLoading = new Set();
     if (checking()) return;
+    this.offSleep = exec.useSleep((ms) => cx.sleep(ms));
     loadSettings();
     setShared("status.segments", describe());
 
@@ -299,6 +303,10 @@ export default class WorkspaceStatusUsage extends View {
       const info = this.focusedAgentInfo();
       if (info) this.readContext(info, cx);
     });
+  }
+
+  close() {
+    this.offSleep?.();
   }
 
   async setupContextWatch(cx) {
@@ -707,6 +715,7 @@ export default class WorkspaceStatusUsage extends View {
       if (forgeStale(shared("forge.state"), on)) setShared("forge.state", null);
     }
     const helper = `${appHome()}/mods/dg-prs/forge-helper.py`;
+    let busy = false;
     cx.spawn(async (cx) => {
       try {
         const run = await pythonRunner(exec, readTextFile, on, helper, this.forgeHelpers);
@@ -730,10 +739,11 @@ export default class WorkspaceStatusUsage extends View {
           setShared("forge.state", forgeFailure(on, msg, shared("forge.state")));
         }
       } catch (e) {
-        if (machineOn(shared("space-folders.machine")) === on) setShared("forge.state", forgeFailure(on, e?.message, shared("forge.state")));
+        if (isBusy(e)) busy = true;
+        else if (machineOn(shared("space-folders.machine")) === on) setShared("forge.state", forgeFailure(on, e?.message, shared("forge.state")));
       } finally {
         this.forgeSyncing = false;
-        this.forgeLastSync = machineOn(shared("space-folders.machine")) !== on ? 0 : Date.now();
+        this.forgeLastSync = busy || machineOn(shared("space-folders.machine")) !== on ? 0 : Date.now();
         setShared("forge.loading", false);
         cx.notify();
       }

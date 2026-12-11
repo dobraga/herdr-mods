@@ -8,18 +8,18 @@ The sidebar's list of spaces, rebuilt around folders and profiles. Spaces live i
 
 Top to bottom, on the chrome background (`t.chrome`), 13px text:
 
-- **Header (31px):** "Spaces" label (11.5px, dim) on the left; on the right one 26px icon button: folder-plus (new folder). New spaces come from a folder's "+", Ctrl+Shift+N (`space.new`) or the New menu. In a rail narrower than 160px the label and folder button disappear and only the plus stays.
-- **Machine dropdown** (26px row, 10px side padding, 4px bottom padding; hidden in the rail), only when a machine besides this computer is known (`hc machine ls` or a space on it): a 22px chip (11.5px, 6px radius, `t.border`) with a 13px monitor ("This computer") or server icon (the machine's name), the state text when a remote is not connected, a 6px connection dot (`t.ansi2` connected, `t.dim` otherwise) and a chevron. With nothing added there is no dropdown and the UI is as before.
-- **Profile chips** (hidden in the rail): one 22px chip per profile (11.5px, 6px radius, border), the selected one on `t.selected` with a `t.border` outline and medium weight. Then a settings-gear button (new profiles are made in Settings > Git) (tooltip "Configure profiles & GitHub/Bitbucket"). A chip of a profile that is not selected shows a 5px dot when a space under it is blocked (`t.blocked`) or done (`t.done`). With zero profiles a single "All" chip shows.
+- **Header (34px, hidden in the rail):** on the left the machine dropdown (with a second machine) or the label "Spaces" (11.5px, medium, dim); on the right two 24px quiet icon buttons: folder-plus (new folder) and settings (profiles and GitHub/Bitbucket). New spaces come from a folder's "+" icon button, Ctrl+Shift+N (`space.new`), the New menu, or the New space button of an empty list. In a rail narrower than 160px there is no header row.
+- **Machine dropdown** (left of the header row; hidden in the rail), only when a machine besides this computer is known (`hc machine ls` or a space on it): a 26px borderless button with a 20px tinted tile (monitor for "This computer", server for a machine), the name (12.5px), the state text when a remote is not connected, a 6px dot (`t.ansi2` connected, `t.dim` otherwise) and a chevron. With nothing added there is no dropdown and the header shows "Spaces".
+- **Profile switch (row 2, hidden in the rail):** a `segmented` control of look.js, one option per profile, the selected one raised. An option of a profile that is not selected shows a 5px dot when a space under it is blocked (`t.blocked`) or done (`t.done`); right-click opens its menu. Too many profiles scroll sideways. With zero profiles a single "All" option shows. New profiles are made in Settings > Git (the gear in the header).
 - **Scrolling list**, 8px side padding, always-on scrollbar:
-  - **Only the picked machine's spaces** (the one the dropdown shows) and its folders. A machine with no spaces shows a "New space there" row, or its state text, dim, when it is not connected.
-  - **Folder header** (30px, 8px radius): an 18px rounded tile in the folder's color with a white folder icon (grey `t.dim` when uncolored), the name (medium weight, truncated), then optional badges, a "+" button, the count of spaces (11.5px dim) and a down/right chevron. Colors: ansi6 `#22a99a`, ansi3 `#e3814f`, ansi4 `#5b8def`, ansi5 `#8b7cf6`, ansi2 `#3fae6a`, ansi1 `#d9649a`.
+  - **Only the picked machine's spaces** (the one the dropdown shows) and its folders. A machine with no spaces shows an empty state with a New space button, or "<name> is <state>" when it is not connected.
+  - **Folder header** (30px, 8px radius): an 18px rounded tile in the folder's color with a white folder icon (grey `t.dim` when uncolored), the name (medium weight, truncated), then optional badges, a 20px "+" icon button, the count of spaces (11.5px dim) and a down/right chevron. Colors: ansi6 `#22a99a`, ansi3 `#e3814f`, ansi4 `#5b8def`, ansi5 `#8b7cf6`, ansi2 `#3fae6a`, ansi1 `#d9649a`.
   - **Spaces under a folder**, indented 18px more than loose ones (8px base). A checkout's own tabs sit directly under the folder with no row of their own; each worktree has a header row (28px) with a branch icon, tree lines "├─"/"└─", and its branch name, listed before the checkout's tabs. A tab whose folder is not its space's own place (git top, else folder; a subfolder of a non-git place is the same) gets a virtual row of its own, named after its branch, or after the folder when it is not in git. Only a worktree's tabs join a space already on it; a plain folder always gets its own row. Tabs whose git is not known yet stay put.
-  - **Space row** (30px): name (only if the person named it; unnamed checkouts hide the row), a git tail on the right: "repo · branch" only where unusual (master/main and names equal to the space or folder name are omitted), a PR chip `#123` (10px) tinted by state, green `↑n` ahead and red `↓n` behind, a chevron to open or close its tab list.
-  - **Tab rows** (24px, 11.5px) under a space, joined by "├─"/"└─": a 12px program icon (or 6px dot), the tab label, a "!" badge when blocked. A split tab becomes one block (raised background) with one line per terminal pane and a "┃" connector.
+  - **Space row** (30px): name (only if the person named it; unnamed checkouts hide the row), a git tail on the right: "repo · branch" only where unusual (master/main and names equal to the space or folder name are omitted), a PR chip `#123` (10px) tinted by state, green `↑n` ahead and red `↓n` behind, a chevron icon button to open or close its tab list.
+  - **Tab rows** (24px, 11.5px) under a space, joined by "├─"/"└─": a 12px program icon (or 6px dot), the tab label, a "!" badge when blocked. A split tab becomes one block (`t.selected` background when it is the current tab) with one line per terminal pane and a "┃" connector.
   - **Compact style:** no worktree headers; one 24px line per space or worktree with a 12px icon per tab (agent, chat, shell, dg-file-view tab) and the branch (branch icon, max 110px) on the right.
-  - Loose spaces (in no folder) follow all folders.
-- **Rail (sidebar < 160px wide):** each space is a 26px line with its 1-based number and a glyph (`●` blocked or done, `·` otherwise, colored by status); each folder is just its tile.
+  - Loose spaces (in no folder) follow all folders. Each folder, and each loose space with its worktrees, is one card (`cardRow` of look.js: `t.surface`, 9px radius, 1px `t.border`); the card of the shown space has an accent border and only its current tab row is highlighted. A list left empty shows an empty state with a New space button.
+- **Rail (sidebar < 160px wide):** no header, no profile switch, no cards; each space is a 26px line with its 1-based number and a glyph (`●` blocked or done, `·` otherwise, colored by status); each folder is just its tile.
 
 ## How it behaves
 
@@ -32,12 +32,12 @@ Status (per space, per folder, per tab):
 
 Clicks, keys, hovers:
 - Click a space row: `space.select`. Click a tab: `space.select` if needed, `tab.select`, and `pane.focus` for a pane of a split tab. Click a virtual worktree row: selects its first tab.
-- Click the machine dropdown: a popup (230px, one 28px row per machine, a check on the shown one). Picking one shows only its spaces, folders and profile chips and selects its last shown space (else its first); focus landing on a space of another machine switches the dropdown too (unless shared `space-folders.follow` is `false`). The header's new-folder and new-space buttons act on the picked machine.
+- Click the machine dropdown: a popup (230px, one 30px row per machine with a tile, a state tag when not connected, and a check and `t.selected` background on the shown one). Picking one shows only its spaces, folders and profiles and selects its last shown space (else its first); focus landing on a space of another machine switches the dropdown too (unless shared `space-folders.follow` is `false`). The header's folder-plus button and the empty state's New space button act on the picked machine.
 - Click a folder header toggles fold; "+" on it creates a space (`space.new`, in the folder's start path); right-click opens a popup: color swatches (grey + six), profile chips, "New space here", "Edit folder...", "Delete folder".
 - "Edit folder" dialog (460px): Name, Profile chips, "Start new spaces in" (path, "Choose..." folder picker on this computer only), "Collect spaces from" (comma-separated rules). Rules mirror the start path until edited; the name follows the path's last part until typed over. Enter saves, Escape closes.
 - Rules: `~` is any home (`/home/*`, `/Users/*`, `/root`), `*` is any one folder name, a rule starting with neither `/` nor `~` is a folder name at any depth; a rule matches the folder and everything under it. The folder whose rule reaches deepest wins; ties go to the first.
-- Drag a space onto another space: moves it there (`space.move`); its folder, and so its profile, does not change. A space joins a folder only by the folder's "+" or its rules. Drag a folder over another to reorder. Dragging only works within one machine. Profile chips are not drop targets; a folder's profile changes only from its right-click menu or its edit dialog.
-- Profile chip click: filters the list to that profile and selects its last shown space (or the first). Right-click a chip: "Configure GitHub / Bitbucket...", "Rename profile...", "Delete profile". Each machine has its own profiles, and its own selected one, kept per machine; one without a list of its own shows this computer's. On a remote that is not connected the "+" chip and Rename/Delete are dimmed. The selected profile follows focus: when the focused pane or shown space lands in another profile, the chip switches (unless shared `space-folders.follow` is `false`).
+- Drag a space onto another space: moves it there (`space.move`); its folder, and so its profile, does not change. A space joins a folder only by the folder's "+" or its rules. Drag a folder over another to reorder. Dragging only works within one machine. Profile switch options are not drop targets; a folder's profile changes only from its right-click menu or its edit dialog.
+- Profile switch click: filters the list to that profile and selects its last shown space (or the first). Right-click an option: "Configure GitHub / Bitbucket...", "Rename profile...", "Delete profile". Each machine has its own profiles, and its own selected one, kept per machine; one without a list of its own shows this computer's. On a remote that is not connected Rename/Delete are dimmed. The selected profile follows focus: when the focused pane or shown space lands in another profile, the switch moves (unless shared `space-folders.follow` is `false`).
 - A space made from a folder's "+" goes into that folder; one made from the space in front (Herdr's own new-space keys) lands right under it, in its folder, within 3 seconds. Closing the front space selects the one above it in the list.
 - PR chip click: sets shared `forge.focusPrKey`, then `layout.select {stack: panel-body, child: prs}` and `layout.show {id: panel}`.
 - Keys: commands `dg-spaces.next` / `dg-spaces.prev` (bound by the person in `keys.json`, not shipped) step through spaces in the list's visual order, skipping folded ones, wrapping.
@@ -49,7 +49,8 @@ Clicks, keys, hovers:
 Files (all in `mods/dg-spaces/`):
 - `mod.json`: `{ "place": "none", "title": "Space folders", "cloned_from": { "name": "spaces", "version": "0.1.10" } }`. No `props` roles; the mod is placed by a layout (sidebar slot) and opens itself as overlays via its own props: `folderMenu`, `edit`, `profileMenu`, `editProfile` (with `freshProfile`, `fresh`), `machineNames` / `machineStates` / `machine` for the dropdown's popup, and `machine` (plus `connected`, the connected machines as one string) on `profileMenu` and `editProfile`.
 - `machines.js`: pure helpers `machineChoices`, `showMachinePicker`, `pickMachine`, `profilesFor` (tests in `tests/machines.test.mjs`).
-- `main.js` (~1700 lines): the `Spaces` view, folder and profile state, git cache, drag and drop, dialogs. Exports `rule`, `glyph`, `tone`.
+- `look.js`: byte copy of dg-changes' shared look (`tile`, `iconButton`, `segmented`, `cardRow`, `emptyState`, `button`, `tag`), checked by `tests/look-copy.test.mjs`; never edit it here.
+- `main.js` (~1800 lines): the `Spaces` view, folder and profile state, git cache, drag and drop, dialogs. Exports `rule`, `glyph`, `tone`.
 - `groups.js`: pure helpers `groupTabs`, `worktreesFirst`, `tabKey`, `leadCwd`; places a tab under the place of its own cwd (a git top, else the folder).
 - `icon-for.js`: picks a Material Icon Theme icon for a file name; `iconPath` returns `mods/dg-files/icons/<icon>.svg`.
 - `icon-map.js`: generated lookup tables (extension, file name, folder name -> icon), MIT, from material-extensions/vscode-material-icon-theme. Do not hand-write it.
@@ -59,7 +60,7 @@ Imports: `gpui-kit` (View, div, svg, image), `gpui-base` (v_flex, h_flex, InputS
 
 Herdr commands via `run`: `space.new {machine?, folder?}`, `space.select`, `space.move {id, index}`, `tab.select`, `pane.focus`, `layout.select`, `layout.show`. Overlays: `openOverlay` of this mod (popup/dialog), of shipped `menu` (`{tab: "space", target}` for a space's right-click), and of `dg-settings` (`{section: "git", selectProfile}`).
 
-Shipped mods whose assets it draws: `workspace-chrome` (`folder.svg`, `folder-plus.svg`, `plus.svg`, `spinner.svg`, `chevron-down/right.svg`, `server.svg`, `monitor.svg`, `branch.svg`, `settings.svg`, `terminal.svg`), `files` (`file.svg`), `changes` (`changes.svg`), `dg-files` (`icons/*.svg`, via sibling mod `dg-files`).
+Shipped mods whose assets it draws: `workspace-chrome` (`folder.svg`, `folder-plus.svg`, `plus.svg`, `layers.svg`, `check.svg`, `spinner.svg`, `chevron-down/right.svg`, `server.svg`, `monitor.svg`, `branch.svg`, `settings.svg`, `terminal.svg`), `files` (`file.svg`), `changes` (`changes.svg`), `dg-files` (`icons/*.svg`, via sibling mod `dg-files`).
 
 Programs run: `git` (`rev-parse --show-toplevel`, `rev-parse --git-common-dir`, `symbolic-ref -q HEAD`, `rev-list --left-right --count HEAD...@{upstream}`, `config --get remote.origin.url`; at most 6 places at once; `exec` with `on: <machine>` for other machines), `sh` (read/write the folders file, `printf $HOME`), `hc machine ls --json` every 15s, and `python3 <appHome>/mods/dg-prs/forge-helper.py delete-profile --id <id>` when a profile is deleted (skipped during `herdr-app check`).
 
@@ -96,18 +97,21 @@ Derived from Herdr's spaces mod (Apache-2.0), see ../NOTICE.
 - A folder deleted while its edit dialog is open is not recreated, a new one is created only on Save.
 - Needs the `herdr` API names above; on a Herdr release where `nextCommand`, `readTextFile` or `watchFolder` differ, the build must be adapted.
 
+- Every `exec` goes through `exec-limit.js` (copy of dg-changes'): at most 4 at once per machine, and Herdr's "execs are running already" refusal is retried 4 times (200 ms doubling). A view lends its timer in `init` and takes it back in `close()`.
+
 ## Done when
 
 - `herdr-app check mods/dg-spaces` passes.
-- The sidebar lists spaces under a "Spaces" header with new-folder and new-space buttons and a chip row of profiles.
+- The sidebar lists spaces under a header (the machine dropdown or "Spaces", a new-folder and a settings button), a segmented profile switch, and one card per folder or loose space.
 - Creating a folder through the header button and Save adds a header row with a colored tile, name and count, and the file `~/.config/herdr-space-folders.json` contains it.
-- Dragging a space onto the folder header puts it in the folder; dropping it on the empty list takes it out.
+- Dragging a space onto another space moves it there; dropping it anywhere else only ends the drag, and a space joins a folder only by the folder's "+" or its rules.
 - A folder with rule `~/code/*` collects a space whose terminal is in `~/code/x`.
 - A folder's "+" opens a space in its start path.
 - A space in a linked git worktree appears under its checkout with a branch row; a tab whose cwd is in a worktree, or in any other folder than its space's, is listed under a row for that place (below its checkout when listed, else below its space).
 - A blocked agent shows a `t.blocked` "!" badge, a finished one a "✓" badge, a working one a spinner; a folded folder sums them.
 - Clicking a tab row selects its space, tab and (for a split) pane.
-- With no machine added there is no dropdown. With one added, the dropdown lists both and picking one shows only its spaces and chips.
-- Clicking a profile chip hides spaces of other profiles; moving focus into another profile's space switches the chip.
+- With no machine added there is no dropdown. With one added, the dropdown lists both and picking one shows only its spaces and profiles.
+- Clicking a profile option hides spaces of other profiles; moving focus into another profile's space switches the option.
 - Setting `space-folders.settings` to `{ "style": "compact" }` switches to icon lines.
-- Narrowing the sidebar under 160px shows numbers and glyphs only.
+- Narrowing the sidebar under 160px shows numbers and glyphs only, and no header row.
+- A list left empty shows an empty state with a New space button.
