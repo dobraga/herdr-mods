@@ -1,9 +1,10 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
 import { iconFor, iconPath } from "./icon-for.js";
-import { spaces, agents, panes, run, openOverlay, theme, window, shared, setShared, layout, settings, nextCommand, checking, exec, hc, notify } from "herdr";
+import { spaces, agents, panes, run, openOverlay, theme, window, shared, setShared, layout, settings, props as blockProps, nextCommand, checking, exec, hc, notify } from "herdr";
 import { randomBytes } from "crypto";
 import { dropPlace, mergeTab, terminalsOf, findTab } from "./move.js";
+import { pageTabs, pageShown, pageClickAction, closeAction, tabDrawnActive } from "./pages.js";
 
 // One request to the core over `hc connect` (as herdr-chat's hostpane.js): its
 // result, or a thrown error with the core's `kind` ("conflict" on a stale doc.set).
@@ -46,18 +47,18 @@ function label(tab, lead) {
 
 export default class TabsFolders extends View {
   init(_props, cx) {
+    this.winControls = (blockProps() ?? _props ?? {}).window !== false; // the right-panel layout draws them in its own block (dg-nav part "window")
     this.pressed = null;
     this.scroll = ScrollHandle.new();
     this.swipe = { acc: 0, at: 0 };
     this.w = []; this.barW = 0; this.off = 0;
-    try { this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}"); } catch { this.panels = {}; }
-    if (!this.panels || typeof this.panels !== "object" || Array.isArray(this.panels)) this.panels = {};
     if (!checking()) {
       cx.spawn(async (cx) => {
         for (;;) {
           const cmd = String(await nextCommand()).split(".").pop();
           if (cmd === "next" || cmd === "prev") this.step(cmd === "next" ? 1 : -1);
-          if (cmd === "search") { const body = find(layout(), "panel-body"); if (body?.children?.some((c) => c.id === "changes")) { run("layout.select", { stack: "panel-body", child: "changes" }); run("layout.show", { id: "panel" }); setShared("dg-changes.ask", { mode: "search", at: Date.now() }); } }
+          if (cmd === "search") { setShared("dg-changes.ask", { mode: "search", at: Date.now() }); run("dg-nav.view:files"); }
+          if (cmd === "quickopen") { setShared("dg-changes.ask", { mode: "files", find: true, at: Date.now() }); run("dg-nav.view:files"); }
           cx.notify();
         }
       });
@@ -170,36 +171,6 @@ export default class TabsFolders extends View {
     if (x < this.off) this.off = x; else if (r > this.off + this.barW) this.off = r - this.barW;
   }
 
-  // The side panel is remembered per space: switching shows that space's choice
-  // (closed if it never had one), and opening or closing it records it.
-  syncPanel(space, panel, body, enabled) {
-    if (!space || !panel) return;
-    const now = panel.hidden ? null : body?.active ?? null;
-    if (space.id !== this.space) {
-      const first = this.space === undefined;
-      this.space = space.id; this.pending = null;
-      if (!(first && !(space.id in this.panels))) {
-        // A "files" panel was merged into "changes"; map an old stored choice before comparing.
-        const saved = this.panels[space.id] ?? null, stored = saved === "files" ? "changes" : saved;
-        const want = enabled.includes(stored) ? stored : null;
-        if (want !== now) {
-          this.pending = { want, until: Date.now() + 1000 };
-          if (want) { run("layout.select", { stack: "panel-body", child: want }); run("layout.show", { id: "panel" }); }
-          else run("layout.hide", { id: "panel" });
-          return;
-        }
-      }
-    }
-    // Until the restore lands (or something else won), the old state isn't a choice.
-    if (this.pending) {
-      if (this.pending.want !== now && Date.now() < this.pending.until) return;
-      this.pending = null;
-    }
-    if (this.panels[space.id] === now) return;
-    this.panels[space.id] = now;
-    localStorage.setItem("panels", JSON.stringify(this.panels));
-  }
-
   render() {
     const t = theme();
     const { activeSpace: space, allSpaces, ps, groupSpaces, shown } = this.computeShown();
@@ -224,6 +195,8 @@ export default class TabsFolders extends View {
     const button = (id, label, action) => div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", stop).on_click(action).child(label);
     const fileSlots = Object.entries(shared("file-view.slots") ?? {});
+    const navView = shared("nav.view");
+    const pageIsShown = pageShown(navView);
     const blockedByTab = new Map();
     const doneByTab = new Map();
     for (const a of agents()) {
@@ -232,7 +205,7 @@ export default class TabsFolders extends View {
     }
     const item = (entry, i) => {
       const { space: sp, tab: c, indexInSpace } = entry;
-      const isActive = sp.active && c.active;
+      const isActive = tabDrawnActive(sp.active && c.active, pageIsShown);
       const blockedCount = blockedByTab.get(c.id) ?? (c.status === "blocked" ? 1 : 0);
       const doneCount = doneByTab.get(c.id) ?? (c.status === "done" ? 1 : 0);
       const lead = ps.find(p => p.tab === c.id && p.program?.agent) ?? ps.find(p => p.tab === c.id);
@@ -295,6 +268,7 @@ export default class TabsFolders extends View {
           } else {
             if (space && sp.id !== space.id) run("space.select", { id: sp.id });
             if (!c.active) run("tab.select", { id: c.id });
+            if (pageClickAction({ kind: isFileTab ? "file" : "terminal", id: c.id, active: c.active }, pageIsShown) === "terminals") run("dg-nav.view:terminals");
           }
         })
         .on_mouse_down("right", (_e, cx) => {
@@ -313,7 +287,22 @@ export default class TabsFolders extends View {
         .child(div().max_w(Number(shared("files-tabs.settings")?.tabMaxWidth) || 170).truncate().when(isPreview, el => el.italic()).child(c.zoomed ? `${name} Z` : name))
         // Every tab has its ✕, so switching tabs doesn't change their widths.
         .child(div().id(`close-${c.id}`).size(12).flex_none().rounded(3).text_color(t.dim).hover(s => s.text_color(t.foreground))
-          .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id, confirmed: true }); })
+          .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); if (closeAction({ kind: isFileTab ? "file" : "terminal", id: c.id }) === "tab.close") run("tab.close", { id: c.id, confirmed: true }); })
+          .child(svg("mods/pane/close.svg").size(12)));
+    };
+    // Page tabs (Usage, Skills, ...) from dg-nav: same look as a file tab; no drag, rename or menu.
+    const pageItem = (pt) => {
+      const tab = { kind: "page", id: pt.id, active: pt.active };
+      return h_flex().id(`page-${pt.id}`).h(29).px(10).gap(7).rounded(7).items_center().flex_none().text_size(12.8)
+        .border(1).border_color(pt.active ? t.border : t.chrome).bg(pt.active ? t.raised : t.chrome).text_color(pt.preview ? (pt.active ? t.muted : t.dim) : (pt.active ? t.foreground : t.muted))
+        .hover(s => s.bg(t.hover))
+        // A preview page (italic) is replaced by the next page; a double click pins it.
+        .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); if (e.click_count === 2 && pt.preview) run(`dg-nav.pin-page:${pt.id}`); })
+        .on_mouse_up("left", () => { if (pageClickAction(tab, pageIsShown) === "focus-page") run(`dg-nav.view:${pt.id}`); })
+        .when(Boolean(pt.icon), el => el.child(svg(pt.icon).size(13).flex_none().text_color(pt.active ? t.foreground : t.muted)))
+        .child(div().max_w(Number(shared("files-tabs.settings")?.tabMaxWidth) || 170).truncate().when(Boolean(pt.preview), el => el.italic()).child(pt.label))
+        .child(div().id(`close-page-${pt.id}`).size(12).flex_none().rounded(3).text_color(t.dim).hover(s => s.text_color(t.foreground))
+          .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); if (closeAction(tab) === "close-page") run(`dg-nav.close-page:${pt.id}`); })
           .child(svg("mods/pane/close.svg").size(12)));
     };
     const root = layout(), sidebar = find(root, "sidebar"), w = window();
@@ -321,57 +310,6 @@ export default class TabsFolders extends View {
     const lightsPadding = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen && root?.traffic_lights
       ? Math.max(10, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
       : 10;
-    const panel = find(root, "panel"), body = find(root, "panel-body");
-    // The welcome flow saves [] before any panel is picked; treat that as the default.
-    const picked = shared("workspace.panels");
-    // "files" was merged into "changes": map it, then drop the duplicate.
-    const basePanels = (Array.isArray(picked) && picked.length ? picked : ["files", "changes"])
-      .map((id) => (id === "files" ? "changes" : id))
-      .filter((id, i, all) => all.indexOf(id) === i);
-    const enabled = ["prs", "loadout", "tasks", "inbox"].reduce((acc, id) => (acc.includes(id) ? acc : [...acc, id]), basePanels);
-    this.syncPanel(space, panel, body, enabled);
-    const forgeState = shared("forge.state");
-    const activeProf = shared("space-folders.profile") || null;
-    const prSummary = (() => {
-      const byProf = forgeState?.summaryByProfile;
-      if (!byProf) return { total: 0, review: 0, alert: false };
-      if (activeProf && byProf[activeProf]) {
-        const s = byProf[activeProf];
-        return { total: s.total ?? 0, review: s.review ?? 0, alert: (s.failingCi ?? 0) > 0 || (s.changesRequested ?? 0) > 0 };
-      }
-      let total = 0, review = 0, alert = false;
-      for (const s of Object.values(byProf)) {
-        total += s.total ?? 0;
-        review += s.review ?? 0;
-        if ((s.failingCi ?? 0) > 0 || (s.changesRequested ?? 0) > 0) alert = true;
-      }
-      return { total, review, alert };
-    })();
-    const panelButton = (id, label, icon, extra = null) => {
-      const on = panel && !panel.hidden && body?.active === id;
-      return h_flex().id(`panel-${id}`).h(26).px(8).gap(5).flex_none().items_center().rounded(6)
-        .text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
-        .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
-        .on_click(() => {
-          if (on) run("layout.hide", { id: "panel" });
-          else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
-        }).child(svg(icon).size(14)).child(label).when(Boolean(extra), (el) => el.child(extra));
-    };
-    const inboxCount = shared("inbox.count") ?? { needsYou: 0 };
-    const inboxBadge = inboxCount.needsYou > 0
-      ? div().px(4).rounded(4).bg(t.ansi1).text_size(10).text_color(t.background).child(String(inboxCount.needsYou))
-      : null;
-    const prBadge = prSummary.total > 0 || prSummary.alert
-      ? h_flex()
-          .gap(4)
-          .items_center()
-          .when(prSummary.total > 0, (el) =>
-            el.child(div().px(4).rounded(4).bg(t.raised).text_size(10).text_color(t.muted).child(String(prSummary.total))),
-          )
-          .when(prSummary.alert || prSummary.review > 0, (el) =>
-            el.child(div().size(5).rounded(3).bg(prSummary.alert ? t.ansi1 : t.blocked)),
-          )
-      : null;
     return h_flex().size_full().min_w(0).px(10).pl(lightsPadding).gap(3).items_center().bg(t.chrome).border_b(1).border_color(t.border)
       .on_mouse_up("left", () => { this.pressed = null; this.dragOut = false; })
       // A pressed tab released below the bar joins the active tab as a split: right, or down
@@ -400,14 +338,9 @@ export default class TabsFolders extends View {
       .on_scroll_wheel((e, cx) => { this.wheel(e); cx?.notify?.(); })
       .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scrollbar().track_scroll(this.scroll)
         .on_size_change((size, cx) => { this.barW = size.width; if (active >= 0) { this.scroll.scroll_to_item(active); this.reveal(active); cx.notify(); } })
-        .children(shown.map(item)))
+        .children([...shown.map(item), ...pageTabs(navView).map(pageItem)]))
       .child(button("tab-new", "+", () => openOverlay({ mod: "dg-new-menu", kind: "popup", width: 250, height: 512 })))
-      .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Explorer", "mods/dg-files/folder.svg")))
-      .when(enabled.includes("prs"), el => el.child(panelButton("prs", "PRs", "mods/dg-prs/pull-request.svg", prBadge)))
-      .when(enabled.includes("loadout"), el => el.child(panelButton("loadout", "Skills", "mods/dg-skills/loadout.svg")))
-      .when(enabled.includes("tasks"), el => el.child(panelButton("tasks", "Tasks", "mods/dg-tasks/tasks.svg")))
-      .when(enabled.includes("inbox"), el => el.child(panelButton("inbox", "Inbox", "mods/dg-inbox/inbox.svg", inboxBadge)))
-      .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/dg-tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
+      .when(w?.buttons && this.winControls, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/dg-tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/dg-tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
         .child(button("close-window", w.platform === "windows" ? svg("mods/dg-tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));
   }

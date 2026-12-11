@@ -39,7 +39,6 @@ REGIONS: dict[str, Region | list[Region]] = {
     "dg-tabs": (0.155, 0.0, 1.0, 0.046),
     "dg-status-bar": (0.155, 0.968, 0.84, 1.0),
     "dg-file-view": (0.158, 0.05, 0.78, 0.96),
-    "dg-file-picker": (0.32, 0.05, 0.68, 0.58),
     "dg-new-tab": (0.40, 0.34, 0.60, 0.66),
     "dg-new-menu": (0.47, 0.052, 0.78, 0.405),
     "dg-settings": (0.24, 0.158, 0.76, 0.842),

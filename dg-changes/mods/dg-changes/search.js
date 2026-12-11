@@ -13,10 +13,10 @@
 
 export const MAX_MATCHES = 500;
 
-// keep in sync with dg-file-picker/mods/dg-file-picker/main.js ignoreFilter
+// keep in sync with quick-open.js ignoreFilter
 export const DEFAULT_IGNORE = ["*.pyc", "__pycache__", ".venv", "venv", "node_modules", ".git", ".DS_Store", ".mypy_cache", ".pytest_cache", ".ruff_cache"];
 
-// keep in sync with dg-file-picker/mods/dg-file-picker/main.js ignoreFilter
+// keep in sync with quick-open.js ignoreFilter
 // Entry: trimmed, trailing "/" removed. Without "*" it matches a path segment exactly; with "*"
 // (e.g. "*.ext") it is a glob over one segment. A path is hidden if any segment matches.
 function cleanList(list) {
@@ -24,7 +24,7 @@ function cleanList(list) {
   return src.map((x) => String(x).trim().replace(/\/+$/, "")).filter(Boolean);
 }
 
-// keep in sync with dg-file-picker/mods/dg-file-picker/main.js ignoreFilter
+// keep in sync with quick-open.js ignoreFilter
 export function ignoreMatcher(list) {
   const names = new Set(), globs = [];
   for (const x of cleanList(list)) {

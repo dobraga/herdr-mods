@@ -25,64 +25,70 @@
       "id": "sidebar",
       "type": "column",
       "size": {
-        "px": 268
+        "px": 280
       },
-      "min": 44,
+      "min": 220,
       "max": 480,
       "background": "chrome",
-      "resizable": false,
+      "resizable": true,
       "children": [
         {
-          "id": "brand",
-          "type": "block",
-          "size": {
-            "px": 46
-          },
-          "window_drag": true,
-          "content": {
-            "mod": "workspace-chrome"
-          }
-        },
-        {
-          "id": "sidebar-lists",
+          "id": "spaces",
           "type": "column",
           "children": [
             {
-              "id": "spaces",
+              "id": "brand",
               "type": "block",
               "size": {
-                "weight": 1
+                "px": 46
               },
-              "min": 90,
+              "window_drag": true,
               "content": {
-                "mod": "dg-spaces"
+                "mod": "dg-workspace-chrome"
               }
             },
             {
-              "id": "agents",
+              "id": "sidebar-lists",
+              "type": "column",
+              "children": [
+                {
+                  "id": "spaces",
+                  "type": "block",
+                  "size": {
+                    "weight": 1
+                  },
+                  "min": 90,
+                  "content": {
+                    "mod": "dg-spaces"
+                  }
+                },
+                {
+                  "id": "agents",
+                  "type": "block",
+                  "size": {
+                    "weight": 1
+                  },
+                  "min": 90,
+                  "content": {
+                    "mod": "dg-agents"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "sidebar-foot",
               "type": "block",
               "size": {
-                "weight": 1
+                "px": 36
               },
-              "min": 90,
               "content": {
-                "mod": "dg-agents"
+                "mod": "dg-nav",
+                "props": {
+                  "part": "foot"
+                }
               }
             }
           ]
-        },
-        {
-          "id": "sidebar-footer",
-          "type": "block",
-          "size": {
-            "px": 69
-          },
-          "content": {
-            "mod": "dg-workspace-chrome",
-            "props": {
-              "footer": true
-            }
-          }
         }
       ]
     },
@@ -92,50 +98,126 @@
       "resizable": false,
       "children": [
         {
-          "id": "tabs",
-          "type": "block",
+          "id": "topbar",
+          "type": "row",
           "size": {
             "px": 42
           },
-          "window_drag": true,
-          "content": {
-            "mod": "dg-tabs"
-          }
-        },
-        {
-          "id": "work-body",
-          "type": "row",
-          "padding": 8,
-          "gap": 8,
           "children": [
             {
-              "id": "main",
+              "id": "tabs",
               "type": "block",
+              "size": {
+                "weight": 1
+              },
+              "window_drag": true,
               "content": {
-                "tab": "active",
-                "pane": {
-                  "gap": 8,
-                  "radius": 10,
-                  "background": "background",
-                  "lone": true,
-                  "border": {
-                    "width": 1,
-                    "color": "border"
-                  },
-                  "focus": {
-                    "width": 1,
-                    "color": "accent"
-                  },
-                  "header": {
-                    "content": {
-                      "mod": "pane"
-                    },
-                    "height": 30,
-                    "position": "top",
-                    "reveal": "always"
-                  }
+                "mod": "dg-tabs",
+                "props": {
+                  "window": false
                 }
               }
+            },
+            {
+              "id": "nav",
+              "type": "block",
+              "size": {
+                "px": 264
+              },
+              "window_drag": true,
+              "content": {
+                "mod": "dg-nav"
+              }
+            },
+            {
+              "id": "winctl",
+              "type": "block",
+              "size": {
+                "px": 88
+              },
+              "window_drag": true,
+              "content": {
+                "mod": "dg-nav",
+                "props": {
+                  "part": "window"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "body",
+          "type": "row",
+          "size": {
+            "weight": 1
+          },
+          "children": [
+            {
+              "id": "views",
+              "type": "stack",
+              "active": "terminals",
+              "size": {
+                "weight": 1
+              },
+              "children": [
+                {
+                  "id": "terminals",
+                  "type": "column",
+                  "children": [
+                    {
+                      "id": "work-body",
+                      "type": "row",
+                      "padding": 8,
+                      "gap": 8,
+                      "children": [
+                        {
+                          "id": "main",
+                          "type": "block",
+                          "content": {
+                            "tab": "active",
+                            "pane": {
+                              "gap": 8,
+                              "radius": 10,
+                              "background": "background",
+                              "lone": true,
+                              "border": {
+                                "width": 1,
+                                "color": "border"
+                              },
+                              "focus": {
+                                "width": 1,
+                                "color": "accent"
+                              },
+                              "header": {
+                                "content": {
+                                  "mod": "pane"
+                                },
+                                "height": 30,
+                                "position": "top",
+                                "reveal": "always"
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "dashboard",
+                  "type": "block",
+                  "content": {
+                    "mod": "dg-dashboard"
+                  }
+                },
+                {
+                  "id": "usage",
+                  "type": "block",
+                  "content": {
+                    "mod": "dg-usage"
+                  }
+                }
+              ]
             },
             {
               "id": "panel",
@@ -146,6 +228,7 @@
               },
               "min": 280,
               "max": 900,
+              "resizable": true,
               "children": [
                 {
                   "id": "panel-body",
@@ -167,13 +250,6 @@
                       }
                     },
                     {
-                      "id": "loadout",
-                      "type": "block",
-                      "content": {
-                        "mod": "dg-skills"
-                      }
-                    },
-                    {
                       "id": "tasks",
                       "type": "block",
                       "content": {
@@ -185,6 +261,13 @@
                       "type": "block",
                       "content": {
                         "mod": "dg-inbox"
+                      }
+                    },
+                    {
+                      "id": "skills",
+                      "type": "block",
+                      "content": {
+                        "mod": "dg-skills"
                       }
                     }
                   ]

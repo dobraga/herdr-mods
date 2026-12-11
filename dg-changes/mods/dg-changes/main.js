@@ -7,11 +7,13 @@ import { normalizeRemoteSlug, discoverRepoRoots, repoName } from "./repos.js";
 import { sameTarget, retarget } from "./slots.js";
 import { newHistory, sync, loadMore, detail, resolve, FILES } from "./history.js";
 import { historyBody } from "./history-view.js";
-import { parseMode, revealTarget, repoFor, folderName, takeAsk } from "./files-model.js";
+import { parseMode, revealTarget, repoFor, folderName, takeAsk, modeForSide, chipsForSide } from "./files-model.js";
+import { gitChipOptions } from "./git-chips.js";
 import { FileTree } from "./files-tree.js";
+import { QuickOpen } from "./quick-open-panel.js";
 import { rgArgs, gitGrepArgs, parseOutput, groupByFile, highlightRanges } from "./search.js";
 import { searchBody } from "./search-view.js";
-import { WC, header, iconButton, segmented, pill, meta, statusLetter, caption, emptyState, button } from "./look.js";
+import { WC, panel, header, iconButton, segmented, pill, meta, statusLetter, caption, emptyState, button } from "./look.js";
 import { limited, isBusy } from "./exec-limit.js";
 
 const exec = limited(hostExec, { max: 4 });
@@ -102,7 +104,13 @@ const BUSY_RETRY_MS = 2000; // after a refresh refused as busy (exec-limit.js)
 const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
 
 // `line` (with `query`) also writes slot.jump {path, line, query, seq} so dg-file-view scrolls to the match; a reused slot is always rewritten.
-function openFileTab({ spaceId, kind, path, root, on, name, pin, stage = null, commit = null, line = null, query = "" }) {
+// A file always opens as a tab in the main area, so Terminals is shown (a page may be open beside the side bar).
+function openFileTab(args) {
+  openFileTabIn(args);
+  if (args.spaceId && args.root && args.path) run("dg-nav.view:terminals");
+}
+
+function openFileTabIn({ spaceId, kind, path, root, on, name, pin, stage = null, commit = null, line = null, query = "" }) {
   if (!spaceId || !root || !path) return;
   const slots = { ...(shared("file-view.slots") ?? {}) };
   const allSpaces = spaces();
@@ -177,6 +185,7 @@ function activeOpenDiff(spaceId, root, on) {
 export default class ChangesTabs extends View {
   init(_props, cx) {
     const p = props() ?? {};
+    this.navSide = null; // the rail's side-bar panel (shared "nav.view".side): files or changes
     if (p.contextMenu) {
       this.contextMenu = { ...p.contextMenu, overlay: p.overlay };
       return;
@@ -210,11 +219,31 @@ export default class ChangesTabs extends View {
       const pin = Boolean(e?.shift || e?.secondary || e?.modifiers?.shift || e?.modifiers?.control || e?.modifiers?.platform);
       this.chooseSearch(this.search.cursor, pin);
     });
+    // Enter in the query field runs through submit alone; the key handler's Enter branch only runs while the field is not focused.
+    this.searchFocused = false;
+    this.searchInput.on("focus", () => { this.searchFocused = true; });
+    this.searchInput.on("blur", () => { this.searchFocused = false; });
     this.askAt = 0; // the dg-changes.ask already applied (takeAsk)
     this.askPane = null; // the pane that had the keyboard when Search was asked for; Esc gives it back
     this.handle = cx.focus_handle();
     // The Files tab's tree (files-tree.js): one per panel copy, never in popups.
     this.tree = new FileTree({ location, key, repoStatus, openFileTab, openMenu: (entry) => this.openMenu(entry) });
+    // Quick Open in the Files tab (quick-open-panel.js): the "Go to file" field and its list, shown instead of the tree.
+    this.quick = new QuickOpen({
+      exec,
+      location,
+      openFileTab,
+      reveal: (dir, root) => {
+        const loc = location(), spaceId = loc.space ?? spaces().find((s) => s.active)?.id;
+        const r = revealTarget({ spaceId, root, dir, seq: Date.now() }, { spaceId, root: loc.cwd });
+        if (r) this.tree.applyReveal(r, loc.cwd);
+      },
+      giveBack: () => {
+        if (!this.askPane) return false;
+        run("pane.focus", { pane: this.askPane });
+        return true;
+      },
+    });
     // files-tabs.reveal records written before this copy started are stale (kept in shared.json).
     this.revealSince = Date.now();
     this.revealApplied = 0;
@@ -492,9 +521,11 @@ export default class ChangesTabs extends View {
     });
   }
 
+  openTab(args) { openFileTab(args); }
+
   pick(r, path, pin, stage) {
     const name = (path.split("/").pop() || path) + (stage === "staged" ? " (staged)" : "");
-    openFileTab({
+    this.openTab({
       spaceId: this.spaceId ?? spaces().find((s) => s.active)?.id,
       kind: "diff",
       path,
@@ -506,10 +537,17 @@ export default class ChangesTabs extends View {
     });
   }
 
+  // A click on the Git chip row: Changes and History are this panel's modes, PRs is the rail's other Git panel.
+  pickGitChip(value, cx) {
+    if (value === "prs") run("dg-nav.view:prs");
+    else this.setMode(value, cx);
+  }
+
   setMode(mode, cx) {
     if (this.mode === mode) return;
     this.mode = mode;
     this.askPane = null; // a chip click ends any ask: a later Esc must not return to a stale pane
+    if (mode !== "files") this.quick.close();
     if (mode !== "search") { try { localStorage.setItem(MODE_KEY, mode); } catch {} }
     this.syncHistory(cx);
     if (mode === "search") this.enterSearch(cx);
@@ -660,8 +698,13 @@ export default class ChangesTabs extends View {
     else if (which === "r") s.regex = !s.regex;
     else s.word = !s.word;
     this.scheduleSearch(cx);
-    this.searchInput.focus();
+    this.focusSearch();
     cx.notify();
+  }
+
+  focusSearch() {
+    this.searchFocused = true;
+    this.searchInput.focus();
   }
 
   foldSearch(path, version) {
@@ -693,7 +736,7 @@ export default class ChangesTabs extends View {
       const full = joinPath(root, path);
       if (full.startsWith(cwd + "/")) { root = cwd; path = full.slice(cwd.length + 1); }
     }
-    openFileTab({ spaceId: res.space ?? spaces().find((x) => x.active)?.id, kind: "file", path, root, on: res.on, name: path.split("/").pop() || path, pin, line: m.line, query });
+    this.openTab({ spaceId: res.space ?? spaces().find((x) => x.active)?.id, kind: "file", path, root, on: res.on, name: path.split("/").pop() || path, pin, line: m.line, query });
   }
 
   // Esc in Search: clears the query; with none, gives the keyboard back to the pane that was asked from (nothing after a chip click).
@@ -707,6 +750,7 @@ export default class ChangesTabs extends View {
     }
     if (this.askPane) {
       run("pane.focus", { pane: this.askPane });
+      this.searchFocused = false;
       this.searchInput.blur();
     }
   }
@@ -768,7 +812,7 @@ export default class ChangesTabs extends View {
       if (!target) return;
       const now = Date.now(), pin = lastFileClick.key === key && now - lastFileClick.at <= 400;
       lastFileClick = { key, at: now };
-      openFileTab({
+      this.openTab({
         spaceId: this.spaceId ?? spaces().find((s) => s.active)?.id,
         kind: "diff",
         stage: "commit",
@@ -1024,7 +1068,18 @@ export default class ChangesTabs extends View {
     if (key() !== this.context) this.refresh(cx);
     else this.refreshIfDue(cx);
     const loc = location();
-    // A files-tabs.reveal for this space and folder (dg-file-picker Shift+Enter) switches to Files, in this same render
+    // The rail's Files or Changes picks the mode (and its chips); a dg-changes.ask or a reveal below still wins for its own mode.
+    const navSide = shared("nav.view")?.side ?? null;
+    if (navSide !== this.navSide) {
+      this.navSide = navSide;
+      const next = modeForSide(navSide, this.mode);
+      if (next !== this.mode) {
+        this.mode = next;
+        if (next !== "search") { try { localStorage.setItem(MODE_KEY, next); } catch {} }
+        this.syncHistory(cx);
+      }
+    }
+    // A files-tabs.reveal for this space and folder (a Quick Open Shift+Enter) switches to Files, in this same render
     // (no notify from render); the tree applies it in body() below, after any re-root.
     const reveal = revealTarget(shared("files-tabs.reveal"), {
       spaceId: loc.space ?? spaces().find((s) => s.active)?.id,
@@ -1040,17 +1095,24 @@ export default class ChangesTabs extends View {
       }
       this.tree.applyReveal(reveal, loc.cwd);
     }
-    // A dg-changes.ask {mode: "search", at} (Ctrl+Shift+F through dg-tabs) shows Search and puts the keyboard in the query field, in this same
-    // render. The mode is set in memory only: the stored mode stays the last of files/changes/history. The panel may not be drawn yet, so the focus is retried.
+    // A dg-changes.ask {mode, at, find?} (Ctrl+Shift+F and Ctrl+P through dg-tabs) shows Search, or Files (find: Quick Open), and puts the keyboard
+    // in that field, in this same render. The mode is set in memory only: the stored mode stays the last of files/changes/history. The panel may
+    // not be drawn yet, so the focus is retried.
     const ask = takeAsk(shared("dg-changes.ask"), { lastAt: this.askAt });
     if (ask) {
       this.askAt = ask.at;
       this.askPane = focused()?.pane ?? null;
       this.mode = ask.mode;
+      if (ask.mode !== "files") this.quick.close();
       if (ask.mode === "search") {
         this.enterSearch(cx);
-        cx.timer.after(150, () => this.searchInput.focus());
-        cx.timer.after(450, () => this.searchInput.focus());
+        cx.timer.after(150, () => this.focusSearch());
+        cx.timer.after(450, () => this.focusSearch());
+      }
+      if (ask.find) {
+        this.quick.start(loc, cx);
+        cx.timer.after(150, () => this.quick.focusField());
+        cx.timer.after(450, () => this.quick.focusField());
       }
     }
     const repos = this.repos, multi = repos.length > 1;
@@ -1114,19 +1176,19 @@ export default class ChangesTabs extends View {
               .font_medium()
               .text_color(branchPrColor)
               .cursor_pointer()
-              .tooltip(`${branchPr.title} — click to open in PRs panel`)
+              .tooltip(`${branchPr.title} — click to open in the PRs view`)
               .hover((s) => s.opacity(0.85))
               .on_click(() => {
                 setShared("forge.focusPrKey", { key: branchPr.key, seq: Date.now() });
-                run("layout.select", { stack: "panel-body", child: "prs" });
-                run("layout.show", { id: "panel" });
+                run("dg-nav.view:prs");
               })
               .child(`PR #${branchPr.number}${branchPr.ciState === "failure" ? " ✕" : branchPr.ciState === "success" ? " ✓" : ""}`),
           ),
         )
-        .child(button(t, `git-fetch-${r.root}`, syncing === "fetch" ? "Fetching…" : "Fetch", (cx) => this.syncGit(r, "fetch", cx), { h: 24, kind: "plain", off: !canSync }))
-        .child(button(t, `git-pull-${r.root}`, syncing === "pull" ? "Pulling…" : r.behind > 0 ? `↓${r.behind} Pull` : "Pull", (cx) => this.syncGit(r, "pull", cx), { h: 24, kind: r.behind > 0 ? "accent" : "plain", off: !canSync }))
-        .child(button(t, `git-push-${r.root}`, syncing === "push" ? "Pushing…" : r.ahead > 0 ? `↑${r.ahead} Push` : "Push", (cx) => this.syncGit(r, "push", cx), { h: 24, kind: r.ahead > 0 || !r.hasUpstream ? "accent" : "plain", off: !canSync }));
+        // Icon-only so the branch name and the PR pill keep the room; a count rides along when there is one.
+        .child(button(t, `git-fetch-${r.root}`, syncing === "fetch" ? "…" : "↻", (cx) => this.syncGit(r, "fetch", cx), { h: 24, kind: "plain", tip: "Fetch", off: !canSync }))
+        .child(button(t, `git-pull-${r.root}`, syncing === "pull" ? "…" : r.behind > 0 ? `↓${r.behind}` : "↓", (cx) => this.syncGit(r, "pull", cx), { h: 24, kind: r.behind > 0 ? "accent" : "plain", tip: r.behind > 0 ? `Pull ${r.behind} commit(s)` : "Pull", off: !canSync }))
+        .child(button(t, `git-push-${r.root}`, syncing === "push" ? "…" : r.ahead > 0 ? `↑${r.ahead}` : "↑", (cx) => this.syncGit(r, "push", cx), { h: 24, kind: r.ahead > 0 || !r.hasUpstream ? "accent" : "plain", tip: r.ahead > 0 ? `Push ${r.ahead} commit(s)` : !r.hasUpstream ? "Push (publish branch)" : "Push", off: !canSync }));
     };
 
     const sections = (r) => {
@@ -1319,35 +1381,39 @@ export default class ChangesTabs extends View {
         );
     };
 
-    return v_flex()
-      .id("changes-tabs")
-      .size_full()
-      .min_h(0)
-      .rounded(10)
-      .overflow_hidden()
-      .bg(t.background)
-      .border_1()
-      .border_color(t.border)
+    // Git (rail side "changes"): the Changes · History · PRs chip row is the first row and replaces the changes-mode row.
+    const gitChips = this.navSide === "changes";
+
+    return panel(t, { id: "changes-tabs" })
       .text_color(t.foreground)
       .text_size(13)
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         if (e.key === "escape" && this.typing) { this.typing = null; this.handle.focus(); cx.stop_propagation(); cx.notify(); return; }
+        if (filesMode && this.quick.open) {
+          if (this.quick.key(e, cx)) { cx.stop_propagation(); cx.notify(); }
+          return;
+        }
         if (!searchMode) return;
         const k = e.key;
         if (k === "escape") this.escapeSearch(cx);
         else if (e.modifiers?.alt && (k === "c" || k === "r" || k === "w")) this.toggleSearch(k, cx);
         else if (k === "down" || (k === "n" && e.modifiers?.control)) { this.moveSearch(1); cx.notify(); }
         else if (k === "up" || (k === "p" && e.modifiers?.control)) { this.moveSearch(-1); cx.notify(); }
-        else if (k === "enter") { this.chooseSearch(this.search.cursor, Boolean(e.modifiers?.shift || e.modifiers?.control || e.modifiers?.platform)); return; }
+        else if (k === "enter" && !this.searchFocused) { this.chooseSearch(this.search.cursor, Boolean(e.modifiers?.shift || e.modifiers?.control || e.modifiers?.platform)); return; }
         else return;
         cx.stop_propagation();
       })
+      .when(gitChips, (el) => el.child(
+        h_flex().flex_none().flex_wrap().px(14).pt(10).pb(10).child(
+          segmented(t, "git-chips", gitChipOptions({ changes: fileCount, prs: shared("prs.count")?.attention ?? 0 }), this.mode, (v, cx) => this.pickGitChip(v, cx)),
+        ),
+      ))
       .child(header(t, {
         icon: "mods/dg-changes/changes.svg",
         title: "Explorer",
         subtitle: `${this.on ?? "This computer"} · ${folderName(loc.cwd)}`,
-        border: false,
+        border: gitChips,
         right: [
           multi && changesMode
             ? iconButton(t, "changes-toggle-all", WC + (allCollapsed ? "chevron-right.svg" : "chevron-down.svg"), allCollapsed ? "Expand all repos" : "Collapse all repos", (cx) => {
@@ -1366,19 +1432,19 @@ export default class ChangesTabs extends View {
           div().text_size(11).text_color(t.ansi1).child(`−${del}`),
         ],
       }))
-      .child(
-        h_flex().flex_none().px(14).pb(10).border_b(1).border_color(t.border).child(
+      .when(!gitChips, (el) => el.child(
+        h_flex().flex_none().flex_wrap().px(14).pb(10).border_b(1).border_color(t.border).child(
           segmented(t, "changes-mode", [
             { value: "files", label: "Files", id: "changes-mode-files" },
             { value: "changes", label: "Changes", id: "changes-mode-changes", count: fileCount },
             { value: "history", label: "History", id: "changes-mode-history" },
             { value: "search", label: "Search", id: "changes-mode-search" },
-          ], this.mode, (v, cx) => this.setMode(v, cx)),
+          ].filter((o) => chipsForSide(this.navSide).includes(o.value)), this.mode, (v, cx) => this.setMode(v, cx)),
         ),
-      )
+      ))
       .when(changesMode && Boolean(single) && !single.error, (el) => el.child(branchBar(single)))
       .when(filesMode && Boolean(fileRepo) && !fileRepo?.error, (el) => el.child(branchBar(fileRepo)))
-      .when(filesMode, (el) => el.child(this.tree.body(t, cx)))
+      .when(filesMode, (el) => el.child(this.quick.field(t)).child(this.quick.open ? this.quick.body(t, cx) : this.tree.body(t, cx)))
       .when(historyMode, (el) => el.child(historyPane()))
       .when(searchMode, (el) => el.child(searchBody({
         s: this.search,

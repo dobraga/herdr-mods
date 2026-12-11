@@ -1,12 +1,12 @@
 # Files Tabs
 
-A side panel that lists the folder you are working in as a lazy file tree. Single-click a file and it opens as a preview tab in the main area (VS Code style: the next single click reuses that tab); double-click pins it. Files get Material-style icons, git status letters, and the tree follows whichever file tab is active. The workbench layout shows this tree through the Files tab of `dg-changes`, a copy of this code; this mod keeps the icons and the tab popup.
+A lazy file tree of the folder you are working in. In the workbench it opens from the rail (`dg-nav`'s Files item), through the Files tab of `dg-changes`; mounted in your own layout it is a side panel. Single-click a file and it opens as a preview tab in the main area (VS Code style: the next single click reuses that tab); double-click pins it. Files get Material-style icons, git status letters, and the tree follows whichever file tab is active. The workbench layout shows this tree through the Files tab of `dg-changes`, a copy of this code; this mod keeps the icons and the tab popup.
 
 ![Files Tabs](preview.png)
 
 ## What you see
 
-- One rounded (10px) panel filling its slot: theme `background`, 1px `border`, `foreground` text at 13px.
+- One rounded (10px) box filling its slot: theme `background`, 1px `border`, `foreground` text at 13px.
 - Header, 42px tall, 14px side padding, bottom border: "Files" in semibold on the left; on the right the current folder's base name, 12px, `dim`, truncated, right-aligned.
 - Below it a vertically scrolling tree (6px padding). Rows are 28px high, 7px gap, 7px radius. Indent is 8px + 18px per depth level.
   - Folders: a 12px chevron (right when closed, down when open, `dim`), then an icon, then the name.
@@ -43,15 +43,14 @@ Files (all in `mods/dg-files/`):
 - `scripts/gen-icons.mjs`: Node script that regenerates `icon-map.js` and `icons/` from a checkout of the icon theme (`node gen-icons.mjs <checkout>`); not needed at runtime.
 - `chevron-right.svg`, `chevron-down.svg`, `file.svg`, `folder.svg` (14-line stroke icons used for the chevrons and the plain-icon fallback).
 
-Mod props: the same module serves two roles. With no props it is the panel. With a `contextMenu` prop (`{path, fullPath, spaceId, root, on, name, isDir, tabTarget?}` plus `overlay`) it renders the right-click popup (`openOverlay({mod: "dg-files", kind: "popup", ...})`).
+Mod props: the same module serves two roles. With no props it is the tree. With a `contextMenu` prop (`{path, fullPath, spaceId, root, on, name, isDir, tabTarget?}` plus `overlay`) it renders the right-click popup (`openOverlay({mod: "dg-files", kind: "popup", ...})`).
 
 Shipped mods used: `menu` (only via `tabTarget`).
 
 Sibling mods it depends on or provides for (in this repo):
 - Requires `dg-file-view` (the mod it opens: `tab.new` with `mod: "dg-file-view"`, props `{slotId, spaceId, tabId, kind, path, root, on, name, preview, updatedAt, beforeTabs}`). It reads and writes the `file-view.slots` shared map together with `dg-file-view`.
 - `dg-changes` (Files tab) copies this mod's tree code into `files-tree.js` and `files-model.js`, copies `ignore.js`, `icon-for.js` and `icon-map.js` byte for byte, and loads this mod's `icons/`, `chevron-*.svg`, `folder.svg` and `file.svg` by path.
-- Provides `files-tabs.settings` consumers: `dg-settings` writes it; `dg-file-picker` and `dg-files` read `quickOpenIgnore` (`dg-files` also `ignoreEverywhere`); `dg-tabs`, `dg-spaces` read `materialIcons` (and `dg-tabs` `closePreview`, `tabMaxWidth`); `dg-file-view` reads `diffTint`. `dg-spaces` and `dg-tabs` also copy `icon-for.js` and the icons.
-- `dg-file-picker` writes `files-tabs.reveal`.
+- Provides `files-tabs.settings` consumers: `dg-settings` writes it; `dg-changes` and `dg-files` read `quickOpenIgnore` (`dg-files` also `ignoreEverywhere`); `dg-tabs`, `dg-spaces` read `materialIcons` (and `dg-tabs` `closePreview`, `tabMaxWidth`); `dg-file-view` reads `diffTint`. `dg-spaces` and `dg-tabs` also copy `icon-for.js` and the icons.
 - Settings seed file read: `<appHome>/data/files-tabs/settings.json` (JSON object). It lives in the person's own data folder, not in this mod, and is optional.
 
 herdr functions and commands: `spaces`, `panes`, `focused`, `exec`, `watchFolder`, `theme`, `window`, `run`, `shared`, `setShared`, `props`, `openOverlay`, `closeOverlay`, `appHome`, `readTextFile`; `gpui-kit` (`View`, `div`, `svg`, `image`) and `gpui-base` (`v_flex`, `h_flex`, `ScrollHandle`); `cx.write_to_clipboard`, `cx.spawn`, `cx.timer.every(500)`. Commands: `tab.new`, `tab.select`, `tab.rename`.
@@ -95,7 +94,7 @@ Derived from Herdr's files mod (Apache-2.0), see ../NOTICE.
 ## Done when
 
 - `herdr-app check mods/dg-files` passes.
-- The panel shows "Files" and the current folder's base name, and a lazily loaded tree with folders first.
+- The tree shows "Files" and the current folder's base name, and a lazily loaded tree with folders first.
 - Clicking a folder expands it and loads children; with `accordion` on, siblings close.
 - Clicking a file opens a preview tab via `dg-file-view`; clicking another file retargets the same tab; double-click pins it.
 - Files show `A`/`M`/`D`/`U` marks inside a git repo, and no marks outside one.

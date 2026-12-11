@@ -2,7 +2,7 @@
 
 ![Workspace Chrome Custom in Herdr](preview.png)
 
-The header and footer of the Herdr sidebar: the logo and name with a search button and a sidebar toggle at the top, and Settings and Add machine rows at the bottom. The toggle shrinks the sidebar to a narrow icon rail and back. An accent dot on Settings shows when an app update is ready.
+The header and footer of the Herdr sidebar: the Spaces header (layers tile, title and space count) with a search button and a sidebar toggle at the top, and Settings and Add machine rows at the bottom. The toggle shrinks the sidebar to a narrow icon rail and back. An accent dot on Settings shows when an app update is ready.
 
 It is a one-line fork of Herdr's shipped `workspace-chrome` mod: the Settings row opens the `dg-settings` mod instead of the stock settings.
 
@@ -48,17 +48,17 @@ For the header, use the same block without `props` (the author's layout keeps th
 
 ## Usage
 
-- Header: Herdr logo and name, a search button (opens `picker`) and a sidebar toggle.
+- Header: the shared look.js header (layers tile, "Spaces", "N spaces"), a search button (opens `picker`) and a sidebar toggle. Its height follows the Style page's density and the `brand` layout block is resized to match.
 - Toggle: collapses the sidebar to a 44px rail (76px on macOS) and restores the previous width on the next click (268px if none was saved).
 - Dragging the sidebar under 160px wide also switches to the rail: icon-only rows with tooltips, and the header keeps just the toggle.
 - Footer: Settings opens `dg-settings`, Add machine opens `machine-add`.
 - An accent dot appears on Settings when an update is ready.
-- The last expanded width is kept in the shared keys `sidebar.width` and `sidebar.collapsed`. There are no other settings.
+- The last expanded width is kept in the shared keys `sidebar.width` and `sidebar.collapsed`. There are no other settings. When the layout has the icon `rail` (`dg-nav`), the brand click runs `dg-nav.toggle-side` instead, which collapses or restores the side bar.
 
 ## Requirements
 
 - The `dg-settings` mod from this repo (without it the Settings row does nothing useful), plus Herdr's shipped `picker` and `machine-add` mods.
-- Herdr's shipped `workspace-chrome` mod stays installed: the icons and logo are loaded from it and from the app assets.
+- Herdr's shipped `workspace-chrome` mod stays installed: the icons are loaded from it.
 - It runs no programs and makes no network calls.
 - Checked only with `herdr-app check` and by reading the code, not tested in a live window.
 

@@ -2,7 +2,7 @@
 
 ![Files Tabs in Herdr](preview.png)
 
-A side panel that lists the folder you are working in as a lazy file tree. Single-click a file and it opens as a preview tab in the main area (the next single click reuses that tab); double-click pins it. Files get Material-style icons and git status letters, and the tree follows whichever file tab is active.
+A lazy file tree of the folder you are working in. In the workbench it opens from the rail (`dg-nav`'s Files item), through the Files tab of [`dg-changes`](../dg-changes/README.md); mounted in your own layout it is a side panel. Single-click a file and it opens as a preview tab in the main area (the next single click reuses that tab); double-click pins it. Files get Material-style icons and git status letters, and the tree follows whichever file tab is active.
 
 ## Quick start
 
@@ -40,11 +40,11 @@ The mod has `"place": "none"`, so it does not appear by itself. Add it to a bloc
 
 </details>
 
-> The workbench layout no longer mounts this panel: it shows the same tree through the Files tab of [`dg-changes`](../dg-changes/README.md). `dg-files` stays installed, because it hosts the icons that `dg-changes` loads and the tab right-click popup that `dg-tabs` opens. You can still mount it in your own layout.
+> The workbench layout no longer mounts this mod as a panel: it shows the same tree through the Files tab of [`dg-changes`](../dg-changes/README.md), which opens from the rail (`dg-nav`). `dg-files` stays installed, because it hosts the icons that `dg-changes` loads and the tab right-click popup that `dg-tabs` opens. You can still mount it in your own layout.
 
 ## Usage
 
-- The panel shows "Files" and the base name of the current folder. The folder is the focused pane's working directory; switching pane or space re-roots the tree.
+- The tree shows "Files" and the base name of the current folder. The folder is the focused pane's working directory; switching pane or space re-roots the tree.
 - Click a folder to expand or collapse it. With `accordion` on (default), opening a folder closes the open folders that are not on its path.
 - Click a file to open it as a preview tab; double-click to pin it.
 - Right-click a row for "Open with…" (local files only), "Copy relative path" and "Copy full path".

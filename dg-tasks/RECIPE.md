@@ -1,12 +1,12 @@
 # Tasks
 
-A side panel for the folder you are working in. It lists the scripts it finds there (npm/bun/pnpm/yarn, make, just, pyproject), lets you save your own shell commands, agent prompts and chained "sets" of those, run them now or on a cron schedule, and shows what ran, what failed and what is coming next. Scheduling and background runs are done by a separate program, `herdr-tasks`; the panel is its front end.
+A view for the folder you are working in, the Tasks panel of the side bar, opened from the rail (`dg-nav`). It lists the scripts it finds there (npm/bun/pnpm/yarn, make, just, pyproject), lets you save your own shell commands, agent prompts and chained "sets" of those, run them now or on a cron schedule, and shows what ran, what failed and what is coming next. Scheduling and background runs are done by a separate program, `herdr-tasks`; the view is its front end.
 
 ![Tasks](preview.png)
 
 ## What you see
 
-A single rounded panel (10px radius, 1px theme border, theme background, 13px text) filling its pane, with three stacked parts:
+A single rounded box (10px radius, 1px theme border, theme background, 13px text) filling its pane, with three stacked parts:
 
 - **Header (46px):** a 26px tile (`tasks.svg`, accent at ~12% alpha), bold "Tasks" over a dim 11px subtitle `<machine or "This computer"> · <folder name>`, a `+` button on the right (new task). In the form and detail views a quiet `chevron-left` icon button (tooltip "Back") appears on the left and `+` is hidden.
 - **Banner (only when the scheduler is not running):** a strip tinted with the theme "blocked" color at ~13% alpha, reading "Scheduler stopped: scheduled tasks will not run on time." with a solid "Start" button.
@@ -28,7 +28,7 @@ Colors come only from the theme (the icon tile tint is the color plus an alpha s
 ## How it behaves
 
 - **Context:** follows the active space and its machine (`space?.machine ?? null`, passed as `on` to the git and script-detection `exec`, and part of the cache key). The folder is the focused pane's cwd, else the focus cwd, else the cwd of any pane in the space, else the space folder. Checked every second; on change it clears the old folder's data and reloads. Full refresh also every 30 s and whenever `~/.local/state/herdr/tasks` changes.
-- **Statuses:** running (yellow row title, `◌` instead of `▶`, button "Running..."), done (green), failed (red), missed (red/warning toast), cancelled (dim), paused task (dim icon, "(paused)"), scheduled (green clock). Failed/missed runs and late catch-up runs raise toasts depending on the setting `notify` (`failures` default, `late`, `all`, `off`), only for runs that finished after the panel started, and only for tasks whose folder belongs to the selected space profile.
+- **Statuses:** running (yellow row title, `◌` instead of `▶`, button "Running..."), done (green), failed (red), missed (red/warning toast), cancelled (dim), paused task (dim icon, "(paused)"), scheduled (green clock). Failed/missed runs and late catch-up runs raise toasts depending on the setting `notify` (`failures` default, `late`, `all`, `off`), only for runs that finished after the view started, and only for tasks whose folder belongs to the selected space profile.
 - **Run:** a saved task (command, prompt or set) is sent to `herdr-tasks run <id>`: it shows Running… and lands in History like a scheduled run; a "Started" toast shows. A command also has a ▾ "Run in new tab" that opens a tab named after it (32 chars max) in its folder, running `sh -c <command>`, right after the current tab (not in History). A detected script's ▶ always opens the tab. Prompt and set output is a Markdown file per run, opened by clicking a run (reusing a dg-file-view tab if it already shows it, else the preview slot, else a new tab).
 - **Click a run in Inbox/History:** marks it seen (`herdr-tasks seen <run>`) and opens its output file, or the task detail when it has none.
 - **Retry:** a failed set offers "Retry from <step>"; earlier results are kept.
@@ -37,7 +37,7 @@ Colors come only from the theme (the icon tile tint is the color plus an alpha s
 - **Sets:** steps are references to saved tasks (live: editing the task changes the set, deleting it makes the set fail) or a detected script copied in as a read-only command step. A set cannot include itself (cycle check). Results flow to later prompt steps via `{{steps.<id>.<field>}}` and to command steps only as `$HERDR_<ID>_<FIELD>` environment variables (never text-substituted).
 - **Remote space:** the store (`tasks.json`), settings and `herdr-tasks` scheduler are the active space's machine's, read and written through `machine-io.js` (`readOn`, `writeOn`, `tasksOn`; store under `~/.config/herdr-app/data/tasks`). Without `herdr-tasks` there the banner gives the install hint (`tasksNote`). Agent probes run there too. `watchFolder` is local only, so a remote refreshes on the 30 s timer and after each action.
 - **Profiles:** a task saved with "All <profile> spaces" is stored under the key `@<profile>` and shows in every folder of that profile.
-- Delete asks for a second click. Nothing runs when the panel opens.
+- Delete asks for a second click. Nothing runs when the view opens.
 
 ## Built from
 
@@ -45,7 +45,7 @@ Folder `mods/dg-tasks/` (`mod.json`: `{"place":"none","title":"Tasks"}`, so it i
 - `main.js` (~1000 lines): the `Tasks` view class, imports `View, div, svg, image` from `gpui-kit`; `v_flex, h_flex, InputState, Input, TextareaState, Textarea` from `gpui-base`.
 - `detect.js`: pure parsers plus a shell snippet (`DETECT_SCRIPT`) that finds `package.json` (walking up 8 levels, with lockfile to pick npm/pnpm/yarn/bun), `Makefile`, `justfile`, `pyproject.toml` (`[project.scripts]`, `[tool.poe.tasks]`), reading at most 200 KB each.
 - `store.js`: pure store helpers for `{version:1, folders:{<folder>:[task]}, pins:{<folder>:[key]}}`.
-- `sets.js`: pure set validation, id assignment, templating, env-var naming and a `runSet` runner (the panel uses validation and variables only).
+- `sets.js`: pure set validation, id assignment, templating, env-var naming and a `runSet` runner (the view uses validation and variables only).
 - `scope.js` + `scope.test.mjs`: `taskVisible(folder, spaces, spaceFolders, activeProfile)`; the test runs with `node --test`.
 - `clock.svg`, `tasks.svg`: identical 24x24 stroke clock icons (`currentColor`); `tasks.svg` is the Settings entry icon, `clock.svg` the schedule button.
 
@@ -66,7 +66,7 @@ Sibling mods: `dg-file-view` (must exist and use the `file-view.slots` contract)
 - **Each machine has its own tasks.** Saved and scheduled tasks live on the machine of the active space; switching space switches the store, so nothing is shared across machines.
 - **Runs programs.** It executes `herdr-tasks`, `git`, `sh`, `mkdir` and each agent's CLI (`--help`, `models`) on its own. Clicking Run executes whatever command is stored, and scheduled prompts run an AI agent unattended; permission "Full access" disables all safety prompts.
 - **Reads and writes outside its folder:** `<appHome>/data/tasks/`, `~/.local/state/herdr/tasks`, `~/.local/bin/herdr-tasks` (fallback path), and project files in whichever folder is active. It makes no network calls itself, but the agents and commands it launches may.
-- **Needs `herdr-tasks`** (not part of Herdr; it lives in this repo at `tools/tasks`, and `./install.sh` links it and installs its login service; needs bun). Without it the panel shows "herdr-tasks is not installed: scheduling and background runs are off. "Run in new tab" and the ▶ on detected scripts still work." Command/script tabs and the script list still work. `herdr-tasks` also owns the crontab/history and the prompt-agent run logic; `claude` or `agy` must be on PATH for prompt tasks.
+- **Needs `herdr-tasks`** (not part of Herdr; it lives in this repo at `tools/tasks`, and `./install.sh` links it and installs its login service; needs bun). Without it the view shows "herdr-tasks is not installed: scheduling and background runs are off. "Run in new tab" and the ▶ on detected scripts still work." Command/script tabs and the script list still work. `herdr-tasks` also owns the crontab/history and the prompt-agent run logic; `claude` or `agy` must be on PATH for prompt tasks.
 - The mod folder has no `icons/` directory: agent logos resolve from the app's own icons folder. Without them prompt rows lose the logo.
 - Command steps must never get `{{...}}` text substitution; `validateSet` rejects it and points to `$HERDR_<ID>_<FIELD>`. Env values are trimmed and capped at 100 KB (last bytes kept). Step ids match `[a-z][a-z0-9_]{0,31}`.
 - Folders that start with `@` are profile keys, not paths; running a command from one uses the active folder (or home).
@@ -80,7 +80,7 @@ Sibling mods: `dg-file-view` (must exist and use the `file-view.slots` contract)
 - In a folder with a `package.json` `scripts` entry, a Makefile target or a justfile recipe, it appears under SCRIPTS with the right source badge; `▶` opens a tab with that name running it in that folder.
 - `+` opens the form; saving a command task adds it under TASKS and writes `<appHome>/data/tasks/tasks.json`.
 - Picking "On a schedule" shows "Next: ..." from `herdr-tasks next`, and an invalid cron blocks Save with the message.
-- With `herdr-tasks` missing, the panel still opens, shows the "not installed" note, and "Run in new tab" works.
+- With `herdr-tasks` missing, the view still opens, shows the "not installed" note, and "Run in new tab" works.
 - Switching to a space in another folder swaps the task and script lists within about a second.
 - A failed run produces an error toast (setting `failures`), appears in Inbox in red, and "Mark all read" empties the unread count.
 - A set with a command step referencing `{{steps.s1.stdout}}` is rejected on Save; a prompt step may use it.

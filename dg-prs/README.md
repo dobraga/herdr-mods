@@ -36,6 +36,7 @@ The mod has `"place": "none"`, so it is not placed by itself. Dock it in a layou
 ## Usage
 
 - Open it from the layout block above (or from another mod that docks it, such as `dg-tabs`).
+- Git chip row: with the rail (`dg-nav`) the first row is the chips `Changes | History | PRs` (PRs chosen). Changes and History go to the Git panel of `dg-changes` in that mode; the PRs chip shows the red count of PRs that need you (a review asked, failing CI or changes requested; `prs.count` from `dg-status-bar`).
 - Header: refresh (`↻`, spins while syncing) and settings (opens the `dg-settings` dialog on the "git" section).
 - Chips `All`, `Mine` and `Review` filter by role; when the workspace has several git repos, extra chips filter by repo. The search box matches title, repo, branch, author and `#number`.
 - The profile shown follows the active profile of `dg-spaces`; the panel has no switcher of its own.

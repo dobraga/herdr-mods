@@ -2,15 +2,15 @@
 
 ![dg-workbench-layout in Herdr](preview.png)
 
-A Herdr layout for working with several projects and agents at once. A sidebar groups your spaces in colored folders and lists every running agent by urgency. A tab bar sits over the terminals and carries five tool panels (Explorer, with its Files, Changes and History tabs; PRs, Loadout, Tasks and Inbox), and a status bar at the bottom shows the branch, PR and CI state, agent count, usage and system load.
+A Herdr layout for working with several projects and agents at once. This README describes the left-rail layout, `dg-workbench-layout-rail`: an icon rail at the left edge picks what the side bar beside it shows (Spaces, Files, Git, Tasks or Inbox; Git holds Changes, History and PRs) and opens a page (Dashboard, Usage or Skills) as a page tab in the tab bar when asked; otherwise the main area holds your terminals. The Spaces panel groups your spaces in colored folders and lists every running agent by urgency, and a status bar at the bottom shows the branch, PR and CI state, agent count, usage and system load.
 
 It is built from the `dg-*` mods of this repo, each installed from its own folder.
 
 ## Quick start
 
 1. Install the layout and its mods (see below).
-2. Pick `dg-workbench-layout` in Herdr's own Settings (Ctrl+, then Native settings, Look page).
-3. Open a project in a space, and click Explorer, PRs, Loadout, Tasks or Inbox in the tab bar to open a panel. In the Explorer panel, the Files, Changes and History chips switch its mode.
+2. Pick `dg-workbench-layout-rail` (or `dg-workbench-layout` for the right panel) in Herdr's own Settings (Ctrl+, then Native settings, Look page). `dg-workbench-layout` is the default: Spaces on the left and the tools (Skills included) in a right panel. `dg-workbench-layout-rail` is the icon-rail layout described here; Settings > Style > Layout (dg-settings) switches between them. Coming from the old names? `dg-workbench-layout` (the rail) is now the right panel and the rail is `dg-workbench-layout-rail`; `dg-workbench-layout-panel` is gone, so pick `dg-workbench-layout`. `./install.sh --setup` drops the old `-panel` link; nothing else is migrated.
+3. Open a project in a space, and click Files, Git, Tasks or Inbox on the rail to show that panel in the side bar beside the terminals; click the picked icon again to fold the side bar. Click Dashboard, Usage or Skills to open that page as a page tab under the tab bar; a terminal tab or any side icon brings the terminals back, and × or `ctrl-w` closes the page tab.
 
 ## Install
 
@@ -34,18 +34,18 @@ cd ~/src/herdr-mods
 This links every `dg-*` mod into `~/.config/herdr-app/mods/`, links the layout as `~/.config/herdr-app/layouts/dg-workbench-layout.json`, and links `keys.json` if you have none. `git pull` updates all of it. If you already have a `keys.json`, merge [keys.json](keys.json) into it:
 
 ```json
-{ "global": { "ctrl-p": "mod.open:dg-file-picker", "ctrl-t": "mod.open:dg-new-tab", "ctrl-,": "mod.open:dg-settings" } }
+{ "global": { "ctrl-p": "dg-tabs.quickopen", "ctrl-t": "mod.open:dg-new-tab", "ctrl-,": "mod.open:dg-settings" } }
 ```
 
 </details>
 
 ## Usage
 
-- **Sidebar:** spaces in folders on top (`dg-spaces`), agents by urgency below (`dg-agents`), Settings and Add machine at the bottom (`dg-workspace-chrome`).
-- **Tab bar:** the tabs of the active space, the `+` button, and one button per panel with live badges (`dg-tabs`).
-- **Panels:** one at a time on the right. The Explorer panel (`dg-changes`) holds the Files tree, the changes and the history, and each panel follows the focused terminal's folder, so every space shows its own files, changes and pull requests.
+- **Rail** (`dg-nav`): five side icons (Spaces, Files, Git, Tasks, Inbox), three page icons, then Settings and Add machine at the bottom. Spaces shows a red count of the agents that need you, Git of the PRs that need you, Inbox of its items; Usage a red dot when a plan limit is critical.
+- **Side bar** (280 px, drag its edge from 220 to 480): one panel at a time. Spaces is the brand row (`dg-workspace-chrome`) over spaces in folders (`dg-spaces`) and agents by urgency (`dg-agents`); Files and Git's Changes and History are one `dg-changes` in its Files, Changes or History mode, Git's PRs is `dg-prs`; Tasks (`dg-tasks`) and Inbox (`dg-inbox`) fill it. Each panel follows the focused terminal's folder, so every space shows its own files, changes and pull requests.
+- **Main area:** the tab bar (`dg-tabs`) on top, then the terminal panes or a page (`dg-dashboard`, `dg-usage`, `dg-skills`) edge to edge under it. An open page has a page tab after the terminal tabs; switching tab or space returns to the terminals and the page tabs stay open.
 - **Status bar:** branch, PR chip and CI state, agent count, Claude and Antigravity usage, and CPU, memory, disk and network (`dg-status-bar`).
-- **Keys:** `ctrl-p` Quick Open, `ctrl-t` new tab, `ctrl-,` Settings, `alt-up` and `alt-down` previous and next space.
+- **Keys:** `ctrl-space 1` to `ctrl-space 8` the rail's icons in order (Spaces, Files, Git, Tasks, Inbox, Dashboard, Usage, Skills), `ctrl-space 9` Git on PRs, `ctrl-space 0` folds the side bar, `ctrl-w` closes the shown page tab, else the terminal tab (`dg-nav.close`), `ctrl-p` Quick Open, `ctrl-t` new tab, `ctrl-,` Settings, `alt-up` and `alt-down` previous and next space.
 
 ## Requirements
 

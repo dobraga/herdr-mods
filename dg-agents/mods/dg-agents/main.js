@@ -2,9 +2,11 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, readTextFile, home, hc, exec, openOverlay, closeOverlay, props, window, layout } from "herdr";
+import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, readTextFile, home, hc, exec, openOverlay, closeOverlay, props, window, layout, nextCommand, checking } from "herdr";
+import { panel, surface } from "./look.js";
 import { onMachine, nativeOn } from "./machine.js";
 import { readOn } from "./machine-io.js";
+import { liveAlerts, attentionOf } from "./alerts.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -20,6 +22,7 @@ const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 
 // To the rail (on macOS wide enough for the traffic lights), or back to the width it had.
 function toggleSidebar() {
+  if (find(layout(), "rail")) { run("dg-nav.toggle-side"); return; }
   const width = find(layout(), "sidebar")?.size?.px;
   if (!narrow()) setShared("sidebar.width", width);
   // Mods edited before the rail went by width still read the flag.
@@ -51,6 +54,12 @@ function title(tab, l) {
   const path = /^[~/]|^[A-Za-z]:\\/.test((l?.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
   const telling = live && live !== (l?.terminal ?? l?.address) && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== l?.program?.key;
   return (tab.name === prog || !tab.named) && telling ? live : tab.name;
+}
+// An agent's row label: its tab's name, or the lead terminal's title when the tab has none of its own.
+function labelOf(a, tabs, leads, tabCounts) {
+  const tab = tabs.get(a.tab);
+  const many = tabCounts.get(a.tab) > 1;
+  return tab ? title(many ? { ...tab, named: false } : tab, many ? a : leads.get(a.tab)) : (a.title || a.program?.name || "");
 }
 const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
 // A sub-agent without a pane isn't in agents(): its raw word, error counting as
@@ -101,6 +110,7 @@ export default class Agents extends View {
     // Each agent's last state and when it changed (ms), kept across restarts.
     try { this.changed = JSON.parse(localStorage.getItem("changed") ?? "{}"); } catch { this.changed = {}; }
     if (!this.changed || typeof this.changed !== "object" || Array.isArray(this.changed)) this.changed = {};
+    try { this.dismissed = new Set(JSON.parse(localStorage.getItem("alerts.dismissed") ?? "[]")); } catch { this.dismissed = new Set(); }
     try { this.pendingPins = JSON.parse(localStorage.getItem("pins") ?? "[]"); } catch { this.pendingPins = []; }
     if (!Array.isArray(this.pendingPins)) this.pendingPins = [];
     if (!this.pendingPins.length) localStorage.removeItem("pins");
@@ -112,6 +122,22 @@ export default class Agents extends View {
     this.desc = {};
     this.readNative(cx);
     cx.timer.every(2000, (cx) => this.readNative(cx));
+    // The alert cards are published for the Inbox, which draws them: this timer runs while another side panel hides this one.
+    cx.timer.every(1000, () => this.publishAlerts(Date.now()));
+    // The Inbox's x sends "dismiss-alert:<id>": this mod owns the dismissals.
+    if (!checking()) {
+      cx.spawn(async (cx) => {
+        for (;;) {
+          const cmd = String(await nextCommand());
+          const at = cmd.indexOf("dismiss-alert:");
+          if (at < 0) continue;
+          this.dismissed.add(cmd.slice(at + "dismiss-alert:".length));
+          localStorage.setItem("alerts.dismissed", JSON.stringify([...this.dismissed]));
+          this.publishAlerts(Date.now());
+          cx.notify();
+        }
+      });
+    }
   }
 
   readNative(cx) {
@@ -200,6 +226,44 @@ export default class Agents extends View {
     else localStorage.removeItem("pins");
   }
 
+  // Publishes every undismissed alert card as shared("agents.alerts") = {cards, more: 0} for the Inbox to draw, from
+  // shared("status.signals") and the agents' state ages. Called by render and by a timer, so it also runs while hidden.
+  publishAlerts(now) {
+    const all = agents();
+    this.track(all, now);
+    const sel = shared("space-folders.machine");
+    const onList = onMachine(all, sel);
+    const raw = shared("status.signals");
+    // Usage and disk belong to the machine the status bar shows: skip them when the picked machine differs.
+    const signals = raw && !(typeof sel === "string" && (raw.machine ?? "") !== sel) ? raw : null;
+    // The label (a host read of the panes and spaces) is only needed for an agent whose space has no name.
+    let label = () => undefined;
+    if (onList.some((a) => !a.space_name)) {
+      const leads = leadPanes(panes());
+      const tabs = new Map(spaces().flatMap((sp) => sp.tabs).map((tab) => [tab.id, tab]));
+      const tabCounts = new Map();
+      for (const a of onList) tabCounts.set(a.tab, (tabCounts.get(a.tab) ?? 0) + 1);
+      label = (a) => labelOf(a, tabs, leads, tabCounts);
+    }
+    const rows = onList.map((a) => ({ address: a.address, name: a.space_name || label(a) || a.address, status: a.status, since: this.since(a) }));
+    // Published before the alert-list early return below: an unchanged card list must not freeze the Spaces pin.
+    const attention = attentionOf(rows);
+    const attJson = JSON.stringify(attention);
+    if (attJson !== this.attentionJson) {
+      this.attentionJson = attJson;
+      setShared("agents.attention", attention);
+    }
+    const { cards, kept } = liveAlerts(signals, rows, now, this.dismissed);
+    if (kept.length !== this.dismissed.size) {
+      this.dismissed = new Set(kept);
+      localStorage.setItem("alerts.dismissed", JSON.stringify(kept));
+    }
+    const json = JSON.stringify(cards);
+    if (json === this.alertsJson) return;
+    this.alertsJson = json;
+    setShared("agents.alerts", { cards, more: 0 });
+  }
+
   since(a) {
     return this.changed[a.address]?.at ?? 0;
   }
@@ -271,7 +335,7 @@ export default class Agents extends View {
       .children(s.lines.map((l) => treeGuide(t, l)))
       .when(Boolean(pic), el => el.child(div().relative().flex_none().mr(8).child(pic)
         .when(st === "working", el => el.child(div().absolute().right(-4).bottom(-4).child(svg("mods/workspace-chrome/spinner.svg").size(10).flex_none().text_color(t.working).spin(900))))
-        .when(st === "done", el => el.child(div().absolute().right(-2).bottom(-2).size(7).rounded(4).bg(t.done).border(1).border_color(on ? t.raised : t.chrome)))))
+        .when(st === "done", el => el.child(div().absolute().right(-2).bottom(-2).size(7).rounded(4).bg(t.done).border(1).border_color(on ? t.raised : surface(t))))))
       .child(div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address))
       .when(st === "blocked" || st === "idle" || !pic, el => el.child(this.status(t, { status: st }, compact)));
   }
@@ -309,7 +373,7 @@ export default class Agents extends View {
           .on_click(() => this.openSub(k))
           .child(pic)
           .when(st === "working", (el) => el.child(div().absolute().right(-2).bottom(-2).child(svg("mods/workspace-chrome/spinner.svg").size(9).flex_none().text_color(t.working).spin(900))))
-          .when(st === "done", (el) => el.child(div().absolute().right(-1).bottom(-1).size(7).rounded(4).bg(t.done).border(1).border_color(on ? t.selected : t.chrome)))
+          .when(st === "done", (el) => el.child(div().absolute().right(-1).bottom(-1).size(7).rounded(4).bg(t.done).border(1).border_color(on ? t.selected : surface(t))))
           .when(st === "blocked", (el) => el.child(div().absolute().right(-2).bottom(-2).size(11).rounded(4).bg(t.blocked).text_size(8.5).font_bold().text_color(t.background).flex().items_center().justify_center().child("!")));
       })));
   }
@@ -408,9 +472,7 @@ export default class Agents extends View {
     const leads = leadPanes(panes());
     const tabs = new Map(spaces().flatMap(s => s.tabs).map(tab => [tab.id, tab]));
     const labels = new Map(list.map(a => {
-      const tab = tabs.get(a.tab);
-      const many = tabCounts.get(a.tab) > 1;
-      return [a.address, tab ? title(many ? { ...tab, named: false } : tab, many ? a : leads.get(a.tab)) : (a.title || a.program?.name || "")];
+      return [a.address, labelOf(a, tabs, leads, tabCounts)];
     }));
     const label = (a) => labels.get(a.address);
     const detail = new Map(list.map(a => [a.address, /^\d+$/.test(label(a)) ? null : label(a)]));
@@ -487,7 +549,7 @@ export default class Agents extends View {
             cx.notify();
           })).child(pic)
           .when(a.status === "working", el => el.child(div().absolute().right(-4).bottom(-4).child(svg("mods/workspace-chrome/spinner.svg").size(10).flex_none().text_color(t.working).spin(900))))
-          .when(a.status === "done", el => el.child(div().absolute().right(-2).bottom(-2).size(7).rounded(4).bg(t.done).border(1).border_color(a.focused ? t.selected : t.chrome)))))
+          .when(a.status === "done", el => el.child(div().absolute().right(-2).bottom(-2).size(7).rounded(4).bg(t.done).border(1).border_color(a.focused ? t.selected : surface(t))))))
         .child(h_flex().flex_1().min_w(0).gap(5).items_center()
           .child(div().min_w(0).max_w(full && more ? 120 : 200).truncate().text_color(idle ? t.muted : t.foreground).child(name))
           .when(full && Boolean(more), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`\u00b7 ${more}`))))
@@ -532,14 +594,12 @@ export default class Agents extends View {
           .when(worst && worst !== "idle", (el) => el.child(this.status(t, { status: worst }, true)))
           .child(svg("mods/workspace-chrome/chevron-right.svg").size(11).flex_none().text_color(t.dim)));
     };
+    this.publishAlerts(now);
     const rows = collapsed
       ? list.flatMap(withKids)
       : groups.flatMap((g) => [header(g), ...(this.folded.has(g.id) ? [] : g.members.flatMap(withKids))]);
 
-    return v_flex()
-      .size_full()
-      .min_h(0)
-      .bg(t.chrome)
+    return panel(t, { part: "bottom" })
       .border_t(1)
       .border_color(t.border)
       .text_size(13)

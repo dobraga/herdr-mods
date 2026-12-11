@@ -1,5 +1,6 @@
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
+import { run } from "herdr";
 import { cfg, usageColor } from "./usage-settings.js";
 import { formatReset, paceOf, WINDOW_MS } from "./segments/usage.js";
 
@@ -259,5 +260,26 @@ function card({ t, data, claude, agy, opencode, pinned, loading, onRefresh, onDi
         .text_color(t.dim)
         .child(div().flex_1().child(`Updated ${formatAge(data?.updatedAt)}`))
         .child("Click status bar to pin"),
+    )
+    .child(
+      // The full page (tokens, cost, plan limits) is dg-usage's view, opened through dg-nav.
+      h_flex()
+        .id("usage-page-link")
+        .px(12)
+        .py(8)
+        .items_center()
+        .border_t(1)
+        .border_color(t.border)
+        .text_size(11.5)
+        .text_color(t.muted)
+        .cursor_pointer()
+        .hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_mouse_down("left", stop)
+        .on_click((_e, cx) => {
+          cx.stop_propagation();
+          run("dg-nav.view:usage");
+          onDismiss?.(_e, cx);
+        })
+        .child(div().flex_1().child("Usage page →")),
     );
 }

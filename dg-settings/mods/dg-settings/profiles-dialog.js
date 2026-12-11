@@ -4,7 +4,7 @@ import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
 import { appHome, closeOverlay, exec, home, props, readTextFile, setShared, shared, theme, checking } from "herdr";
 import * as fs from "fs/promises";
 import { onOf, pythonRunner, sh, writeOn, STAGE_DIR } from "./machine-io.js";
-import { profilesOn, machineLabel } from "./machine.js";
+import { profilesOn, machineLabel, mergeSpaceFolders } from "./machine.js";
 
 const SPACE_FOLDERS_FILE = "~/.config/herdr-space-folders.json";
 const DEFAULT_PROFILES = [
@@ -332,30 +332,13 @@ export class ProfilesDialogController {
   async writeSpaceFoldersProfiles(nextProfiles, cleanDeletedId = null) {
     const sfAll = shared("space-folders") ?? {};
     let current = sfAll[this.machine ?? ""] ?? null;
-    if (!current) {
-      const r = await exec("sh", ["-c", `cat ${SPACE_FOLDERS_FILE} 2>/dev/null`], { on: this.machine }).catch(() => null);
-      if (r?.code === 0 && r.stdout.trim()) {
-        try { current = JSON.parse(r.stdout); } catch {}
-      }
+    // Always read the file too: keys Settings does not own (pins, sections) must survive the save.
+    let onDisk = null;
+    const r = await exec("sh", ["-c", `cat ${SPACE_FOLDERS_FILE} 2>/dev/null`], { on: this.machine }).catch(() => null);
+    if (r?.code === 0 && r.stdout.trim()) {
+      try { onDisk = JSON.parse(r.stdout); } catch {}
     }
-    const base = {
-      list: current?.list ?? [],
-      of: current?.of ?? {},
-      spaceProfiles: current?.spaceProfiles ?? {},
-    };
-    const nextList = cleanDeletedId
-      ? base.list.map((f) => (f.profile === cleanDeletedId ? { ...f, profile: null } : f))
-      : base.list;
-    const nextSpaceProfs = cleanDeletedId
-      ? Object.fromEntries(Object.entries(base.spaceProfiles).filter(([, v]) => v !== cleanDeletedId))
-      : base.spaceProfiles;
-    const next = {
-      ...base,
-      list: nextList,
-      spaceProfiles: nextSpaceProfs,
-      profiles: nextProfiles,
-      at: Date.now(),
-    };
+    const next = mergeSpaceFolders(onDisk, current, nextProfiles, cleanDeletedId);
     setShared("space-folders", { ...sfAll, [this.machine ?? ""]: next });
     await exec("sh", [
       "-c",

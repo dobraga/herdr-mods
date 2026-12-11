@@ -13,7 +13,8 @@
 import { groupTabs, tabKey, worktreesFirst } from "./groups.js";
 import { iconFor, iconPath } from "./icon-for.js"; // copy of files-tabs' (as tabs-folders keeps one)
 import { foldedView, machineChoices, showMachinePicker, pickMachine, profilesFor, machineSwitch, chipLabel } from "./machines.js";
-import { WC, tint, tile, iconButton, segmented, cardRow, emptyState, button, tag } from "./look.js";
+import { WC, panel, tint, tile, iconButton, segmented, cardRow, emptyState, button, tag } from "./look.js";
+import { readExtras, isPinned, pin, unpin, addSection, renameSection, toggleSection, moveSection, deleteSection, setFolderSection, sidebarOrder } from "./pins.js";
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { spaces, focused, agents, machines, panes, run, openOverlay, closeOverlay, props, exec as hostExec, hc, theme, shared, setShared, watchFolder, window, layout, pickFolder, home, appHome, checking, nextCommand, readTextFile } from "herdr";
@@ -54,8 +55,8 @@ function normalizeRemoteSlug(url) {
 }
 
 // A machine's folders live in a file in its home, so every screen showing its
-// spaces shows the same folders: { list: [{ id, name, folded }], of: { spaceId:
-// folderId }, at }, with space ids as that machine knows them. While this runs,
+// spaces shows the same folders: { list: [{ id, name, folded, section? }], of: { spaceId:
+// folderId }, pinnedSpaces?, sections?, at }, with space ids as that machine knows them (pins.js). While this runs,
 // shared state holds them per machine ("" is this computer), so the sidebar, a
 // folder's menu and its edit dialog see a change at once.
 const FILE = "~/.config/herdr-space-folders.json";
@@ -72,6 +73,7 @@ const folders = (machine) => {
     of: f.of ?? {},
     profiles: f.profiles ?? null,
     spaceProfiles: f.spaceProfiles ?? {},
+    ...readExtras(f),
     at: f.at ?? 0,
   };
 };
@@ -100,6 +102,8 @@ async function readFolders(machine) {
       of: d.of ?? {},
       ...(d.profiles ? { profiles: d.profiles } : {}),
       ...(d.spaceProfiles ? { spaceProfiles: d.spaceProfiles } : {}),
+      ...(d.pinnedSpaces ? { pinnedSpaces: d.pinnedSpaces } : {}),
+      ...(d.sections ? { sections: d.sections } : {}),
       at: d.at ?? 0,
     };
   } catch { return null; }
@@ -177,6 +181,11 @@ function folderOf(s, { list, of }, ps) {
   return deepest(list, (f) => reach(f, place(s, ps)));
 }
 
+const extraKey = (k, data, prev) => {
+  const v = data[k] !== undefined ? data[k] : prev[k];
+  return v?.length ? { [k]: v } : {};
+};
+
 function saveFolders(machine, data) {
   const prev = folders(machine);
   const next = {
@@ -184,6 +193,9 @@ function saveFolders(machine, data) {
     of: data.of ?? prev.of,
     ...(data.profiles !== undefined ? { profiles: data.profiles } : prev.profiles !== null ? { profiles: prev.profiles } : {}),
     ...(data.spaceProfiles !== undefined ? { spaceProfiles: data.spaceProfiles } : Object.keys(prev.spaceProfiles).length ? { spaceProfiles: prev.spaceProfiles } : {}),
+    // Pins and sections (pins.js): written only when there are some, so a file without them stays as it was.
+    ...extraKey("pinnedSpaces", data, prev),
+    ...extraKey("sections", data, prev),
     at: Date.now(),
   };
   setShared("space-folders", { ...all(), [key(machine)]: next });
@@ -312,7 +324,7 @@ function tabLabel(tab, lead) {
 export default class Spaces extends View {
   init(_props, cx) {
     // As an overlay of the sidebar: a folder's menu, profile menu, or edit dialog.
-    const { folderMenu, edit, profileMenu, editProfile, freshProfile = false, machine = null, connected, machineNames, machineStates, fresh = false, overlay } = props() ?? {};
+    const { folderMenu, edit, profileMenu, editProfile, freshProfile = false, machine = null, connected, machineNames, machineStates, fresh = false, overlay, spaceMenu, git = "", sectionMenu, editSection, forFolder = null } = props() ?? {};
     // Overlays get the connected machines as a flat string: they don't run refreshMachines.
     if (connected !== undefined) this.overConnected = connected.split("\n").filter(Boolean);
     if (machineNames !== undefined) {
@@ -320,7 +332,20 @@ export default class Spaces extends View {
       this.machineMenu = { list: names.map((name, i) => ({ name, state: states[i] ?? "connected" })), current: machine ?? "", overlay };
       return;
     }
-    if (folderMenu) { this.folderMenu = { id: folderMenu, machine, overlay }; return; }
+    if (folderMenu) { this.folderMenu = { id: folderMenu, machine, overlay, pickSection: false }; return; }
+    if (spaceMenu) { this.spaceMenu = { id: spaceMenu, machine, git, overlay }; return; }
+    if (sectionMenu) { this.sectionMenu = { id: sectionMenu, machine, overlay }; return; }
+    if (editSection) {
+      // A section's name: the folder dialog's Name field on its own. Fresh: made on Save, with `forFolder` in it.
+      const sec = readExtras(folders(machine)).sections.find((x) => x.id === editSection);
+      this.editingSection = { id: editSection, fresh, forFolder, machine, overlay };
+      this.sectionName = InputState.new({ value: sec?.name ?? "", placeholder: "e.g. Client work" });
+      this.sectionName.on("submit", () => this.saveSection());
+      this.sectionName.set_selected_range({ start: 0, end: this.sectionName.value().length });
+      this.sectionName.focus();
+      cx.timer.after(300, () => this.sectionName.focus());
+      return;
+    }
     if (profileMenu) { this.profileMenu = { id: profileMenu, machine, overlay }; return; }
     if (editProfile !== undefined) {
       const existing = editProfile ? getProfiles(machine).find((p) => p.id === editProfile) : null;
@@ -598,9 +623,10 @@ export default class Spaces extends View {
     });
   }
 
-  menu(w) {
-    // A popup is as tall as its items; height is only the most.
-    openOverlay({ mod: "menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: w.id } } });
+  // A space's right-click: this mod's own popup (Pin/Unpin, then the shipped menu's space items, which has no
+  // way to add one). `g`: its git, for the worktree items. A popup is as tall as its items; height is only the most.
+  menu(w, g) {
+    openOverlay({ mod: "dg-spaces", kind: "popup", width: 200, height: 260, props: { spaceMenu: w.id, machine: w.machine ?? null, git: g ? (g.linked ? "linked" : "main") : "" } });
   }
 
   // ---- folders ----
@@ -857,7 +883,7 @@ export default class Spaces extends View {
     const draw = (r, away, bare = false, bar = false) => {
       // A worktree listed only through its tabs has no space of its own to step to or show in the rail.
       if (r.virtual && collapsed) return [];
-      if (!r.virtual) seen.push({ id: r.w.id, shown: !away, folder: r.folder });
+      if (!r.virtual) seen.push({ id: r.w.id, shown: !away, folder: r.home !== undefined ? r.home : r.folder });
       if (away) return [];
       if (bare && !collapsed && r.emptied) return []; // every tab of this space is under a worktree
       // Compact: no worktree header; its tabs sit with the checkout's, its branch on the right of each.
@@ -879,37 +905,95 @@ export default class Spaces extends View {
     };
     const compact = sidebarStyle() === "compact";
     const f = folders(machine), { list, spaceProfiles } = f, ps = panes(), prof = activeProfile();
-    let parent = null, looseProf = null;
+    // Pinned spaces (pins.js) leave their folder or loose group for the Pinned block; a checkout's worktree
+    // rows go with it. `of` is untouched: unpinned, a space is back where it was.
+    const extras = readExtras(f), pins = new Set(extras.pinnedSpaces);
+    let parent = null, looseProf = null, root = null, rootPinned = false;
     const placed = rows.map((r) => {
       if (!r.tree) {
         parent = folderOf(r.w, f, ps);
         looseProf = spaceProfiles[localId(r.w)] ?? null;
+        root = r.w.id;
+        rootPinned = !r.virtual && pins.has(localId(r.w));
       }
-      return { ...r, folder: parent, spaceProfile: looseProf };
+      const own = !r.virtual && pins.has(localId(r.w));
+      return { ...r, folder: parent, spaceProfile: looseProf, pinned: rootPinned || own, pinGroup: rootPinned ? root : r.w.id };
     });
     // Loose rows in groups: a new one at each row that is not a worktree of the one above (its tree rows join it).
     const loose = [];
     // The active bar only tells spaces apart: it shows in a card holding 2+ spaces (not tabs, panes or placeholders).
-    for (const r of placed.filter((r) => !r.folder)) { if (!r.tree || !loose.length) loose.push([r]); else loose.at(-1).push(r); }
-    return [
-      ...list.flatMap((f, n) => {
-        const inside = placed.filter((r) => r.folder === f.id);
-        const counted = inside.filter((r) => !r.virtual);
-        const profHidden = Boolean(prof) && f.profile !== prof;
-        // The folder holding the shown space is never folded (its stored state stays as it is).
-        const away = profHidden || this.foldedNow(f, machine, inside.some((r) => r.w.active));
-        return this.card(`folder-card-${f.id}`, [
-          ...(profHidden ? [] : [this.folderHead(f, n, machine, counted, t, collapsed)]),
-          // Worktrees first, each with its header; then the checkout's own tabs with no header of theirs.
-          // Compact keeps the order: the checkout's own tabs, then its worktrees'.
-          ...this.joinCompact((compact && !collapsed ? inside : worktreesFirst(inside)).flatMap((r) => draw(r, away, !r.tree, counted.length > 1)), t, counted.length > 1),
-        ], t, collapsed);
-      }),
-      ...loose.flatMap((g) => {
-        const bar = g.filter((r) => !r.virtual).length > 1;
-        return this.card(`space-card-${g[0].w.id}`, this.joinCompact(g.flatMap((r) => draw(r, Boolean(prof) && r.spaceProfile !== prof, false, bar)), t, bar), t, collapsed);
-      }),
-    ];
+    for (const r of placed.filter((r) => !r.folder && !r.pinned)) { if (!r.tree || !loose.length) loose.push([r]); else loose.at(-1).push(r); }
+    const folderCard = (f, hidden) => {
+      const n = list.indexOf(f);
+      const inside = placed.filter((r) => r.folder === f.id && !r.pinned);
+      const counted = inside.filter((r) => !r.virtual);
+      const profHidden = Boolean(prof) && f.profile !== prof;
+      // The folder holding the shown space is never folded (its stored state stays as it is).
+      const away = hidden || profHidden || this.foldedNow(f, machine, inside.some((r) => r.w.active));
+      const els = [
+        ...(profHidden || hidden ? [] : [this.folderHead(f, n, machine, counted, t, collapsed)]),
+        // Worktrees first, each with its header; then the checkout's own tabs with no header of theirs.
+        // Compact keeps the order: the checkout's own tabs, then its worktrees'.
+        ...this.joinCompact((compact && !collapsed ? inside : worktreesFirst(inside)).flatMap((r) => draw(r, away, !r.tree, counted.length > 1)), t, counted.length > 1),
+      ];
+      return this.card(`folder-card-${f.id}`, els, t, collapsed);
+    };
+    const rowProfile = (r) => (r.folder ? (list.find((x) => x.id === r.folder)?.profile ?? null) : r.spaceProfile);
+    return sidebarOrder(list, extras, placed.filter((r) => !r.virtual).map((r) => localId(r.w))).flatMap((block) => {
+      if (block.kind === "pinned") {
+        // One card, in pin order; each pinned space with the worktree rows that follow it.
+        const groups = [];
+        for (const id of block.ids) {
+          const at = placed.find((r) => !r.virtual && localId(r.w) === id);
+          if (!at || groups.includes(at.pinGroup)) continue;
+          groups.push(at.pinGroup);
+        }
+        // Drawn as loose rows; `home` keeps the real folder for `seen` (a space made from it joins that folder).
+        const pinnedRows = groups.flatMap((g) => placed.filter((r) => r.pinned && r.pinGroup === g)).map((r) => ({ ...r, folder: null, home: r.folder, away: Boolean(prof) && rowProfile(r) !== prof }));
+        const shown = pinnedRows.filter((r) => !r.away);
+        const bar = shown.filter((r) => !r.virtual).length > 1;
+        const els = this.card("pinned-card", this.joinCompact(pinnedRows.flatMap((r) => draw(r, r.away, false, bar)), t, bar), t, collapsed);
+        return [...(!collapsed && shown.length ? [this.pinnedHead(t)] : []), ...els];
+      }
+      if (block.kind === "section") {
+        const sec = block.section;
+        // Folded by hand only, and not in the rail (it has no header there to unfold it).
+        const hidden = !collapsed && sec.folded;
+        const visible = block.folders.filter((x) => !prof || x.profile === prof);
+        const inside = placed.filter((r) => !r.pinned && !r.virtual && visible.some((x) => x.id === r.folder));
+        const head = !collapsed && (visible.length || !block.folders.length) ? [this.sectionHead(sec, machine, visible.length, inside, t)] : [];
+        return [...head, ...block.folders.flatMap((x) => folderCard(x, hidden))];
+      }
+      return [
+        ...block.folders.flatMap((x) => folderCard(x, false)),
+        ...loose.flatMap((g) => {
+          const bar = g.filter((r) => !r.virtual).length > 1;
+          return this.card(`space-card-${g[0].w.id}`, this.joinCompact(g.flatMap((r) => draw(r, Boolean(prof) && r.spaceProfile !== prof, false, bar)), t, bar), t, collapsed);
+        }),
+      ];
+    });
+  }
+
+  // The "★ Pinned" line above the pinned spaces' card (not in the rail).
+  pinnedHead(t) {
+    return h_flex().id("pinned-head").h(24).flex_none().pl(indent(null)).pr(8).items_center().text_size(11).font_medium().text_color(t.accent).child("★ Pinned");
+  }
+
+  // A section's header: click folds it (by hand only), right-click for Rename, Move up/down, Delete. Folded, it
+  // sums what needs you in its folders, as a folded folder does. `inside`: its folders' rows (not pinned).
+  sectionHead(sec, machine, count, inside, t) {
+    const folded = Boolean(sec.folded);
+    const blockedCount = folded ? inside.reduce((sum, r) => sum + (this.blocked?.get(r.w.id) ?? (r.w.status === "blocked" ? 1 : 0)), 0) : 0;
+    const doneCount = folded ? inside.reduce((sum, r) => sum + (this.done?.get(r.w.id) ?? (r.w.status === "done" ? 1 : 0)), 0) : 0;
+    return h_flex().id(`section-${sec.id}`).h(26).flex_none().pl(indent(null)).pr(8).gap(6).items_center().rounded(6).cursor_pointer()
+      .text_size(11.5).font_medium().text_color(t.muted).hover((s) => s.bg(t.hover))
+      .on_click((_e, cx) => { saveFolders(machine, toggleSection(folders(machine), sec.id)); cx.notify(); })
+      .on_mouse_down("right", () => openOverlay({ mod: "dg-spaces", kind: "popup", width: 200, height: 140, props: { sectionMenu: sec.id, machine } }))
+      .child(svg(WC + `chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none().text_color(t.dim))
+      .child(div().flex_1().min_w(0).truncate().child(sec.name || "Section"))
+      .when(blockedCount > 0, (el) => el.child(blockedBadge(t, blockedCount)))
+      .when(doneCount > 0, (el) => el.child(doneBadge(t, doneCount)))
+      .child(div().flex_none().text_size(11).text_color(t.dim).child(String(count)));
   }
 
   // Runs of compact placeholders ({ compact: row }) become one tree of lines: ├─ on all, └─ on the last.
@@ -975,7 +1059,7 @@ export default class Spaces extends View {
         if (mine.length || !start) setShared("space-folders.preview", null);
         else expand(machine, start).then((path) => setShared("space-folders.preview", { folder: f.id, path, on: machine ?? null, space: spaces().find((x) => x.active)?.id ?? null, pane: focused()?.pane ?? null })).catch(() => {});
       })
-      .on_mouse_down("right", () => openOverlay({ mod: "dg-spaces", kind: "popup", width: 230, height: 210, props: { folderMenu: f.id, machine } }));
+      .on_mouse_down("right", () => openOverlay({ mod: "dg-spaces", kind: "popup", width: 230, height: 240, props: { folderMenu: f.id, machine } }));
     // Built like a space's avatar: a filled 18px tile in the folder's color, its mark in white.
     const mark = h_flex().size(18).flex_none().rounded(5).items_center().justify_center().bg(f.color ? (MARK[f.color] ?? f.color) : t.dim)
       .child(svg("mods/workspace-chrome/folder.svg").size(13).text_color("#ffffff"));
@@ -1010,6 +1094,7 @@ export default class Spaces extends View {
     const item = (key, label, action) => div().id(key).h(30).px(10).flex().items_center().rounded(6).cursor_pointer()
       .hover((s) => s.bg(t.hover)).on_click(() => { closeOverlay(overlay); action(); }).child(label);
     const folder = folders(machine).list.find((x) => x.id === id);
+    if (this.folderMenu.pickSection) return this.sectionPickView(t, folder, item);
     const current = folder?.color ?? null;
     const curProf = folder?.profile ?? null;
     const swatch = (color) => div().id(`folder-color-${color ?? "grey"}`).size(20).flex_none().rounded(10).cursor_pointer()
@@ -1025,11 +1110,70 @@ export default class Spaces extends View {
         .child(profChip(null, "None"))
         .children(getProfiles(machine).map((p) => profChip(p.id, p.name))))
       .child(item("folder-space", "New space here", () => newSpaceIn(machine, id)))
+      .child(div().id("folder-section").h(30).px(10).flex().items_center().justify_between().rounded(6).cursor_pointer()
+        .hover((s) => s.bg(t.hover)).on_click((_e, cx) => { this.folderMenu.pickSection = true; cx.notify(); })
+        .child("Move to section").child(svg(WC + "chevron-right.svg").size(11).flex_none().text_color(t.dim)))
       .child(item("folder-edit", "Edit folder…", () => openOverlay({ mod: "dg-spaces", kind: "dialog", width: 460, props: { edit: id, machine } })))
       .child(item("folder-delete", "Delete folder", () => {
         const f = folders(machine);
         saveFolders(machine, { list: f.list.filter((x) => x.id !== id), of: Object.fromEntries(Object.entries(f.of).filter(([, v]) => v !== id)) });
       }));
+  }
+
+  // The folder menu's "Move to section" list, in the same popup: each section (the current one checked), New section…, None.
+  sectionPickView(t, folder, item) {
+    const { id, machine } = this.folderMenu;
+    const current = folder?.section ?? null;
+    const check = (on) => (el) => el.justify_between().when(on, (e) => e.child(svg(WC + "check.svg").size(12).flex_none().text_color(t.foreground)));
+    const sections = readExtras(folders(machine)).sections;
+    return v_flex().id("folder-section-menu").size_full().p(5).gap(1).bg(t.popover).text_color(t.foreground).text_size(12.5).overflow_y_scroll()
+      .children(sections.map((sec) => check(current === sec.id)(item(`folder-section-${sec.id}`, sec.name || "Section", () => saveFolders(machine, setFolderSection(folders(machine), id, sec.id))))))
+      .child(item("folder-section-new", "New section…", () => openOverlay({ mod: "dg-spaces", kind: "dialog", width: 380, props: { editSection: `s${Date.now().toString(36)}`, fresh: true, forFolder: id, machine } })))
+      .child(check(!current)(item("folder-section-none", "None", () => saveFolders(machine, setFolderSection(folders(machine), id, null)))));
+  }
+
+  // A space's right-click: Pin/Unpin, then Herdr's own space items (as the shipped menu lists them).
+  spaceMenuView(t) {
+    const { id, machine, git, overlay } = this.spaceMenu;
+    const item = (key, label, action, sep = false) => v_flex()
+      .when(sep, (el) => el.child(div().mx(7).my(4).h(1).bg(t.border)))
+      .child(div().id(key).h(30).px(10).flex().items_center().rounded(6).cursor_pointer()
+        .hover((s) => s.bg(t.hover)).on_click(() => { closeOverlay(overlay); action(); }).child(label));
+    const s = spaces().find((x) => x.id === id);
+    const local = s ? localId(s) : id;
+    const pinned = isPinned(folders(machine), local);
+    const worktree = (action) => () => openOverlay({ mod: "worktree", kind: "dialog", ...(action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }), props: { space: id, action } });
+    return v_flex().id("space-menu").size_full().p(5).bg(t.popover).text_color(t.foreground).text_size(12.5)
+      .child(item("space-pin", pinned ? "Unpin" : "Pin to top", () => saveFolders(machine, (pinned ? unpin : pin)(folders(machine), local))))
+      .child(item("space-rename", "Rename", () => run("space.rename", { id }), true))
+      .when(Boolean(git), (el) => el
+        .child(item("space-wt-new", "New worktree", worktree("new")))
+        .child(item("space-wt-open", "Open worktree", worktree("open"))))
+      .when(git === "linked", (el) => el.child(item("space-wt-remove", "Remove worktree", worktree("remove"))))
+      .child(item("space-close", "Close", () => run("space.close", { id }), true));
+  }
+
+  // A section header's right-click.
+  sectionMenuView(t) {
+    const { id, machine, overlay } = this.sectionMenu;
+    const item = (key, label, action) => div().id(key).h(30).px(10).flex().items_center().rounded(6).cursor_pointer()
+      .hover((s) => s.bg(t.hover)).on_click(() => { closeOverlay(overlay); action(); }).child(label);
+    return v_flex().id("section-menu").size_full().p(5).gap(1).bg(t.popover).text_color(t.foreground).text_size(12.5)
+      .child(item("section-rename", "Rename…", () => openOverlay({ mod: "dg-spaces", kind: "dialog", width: 380, props: { editSection: id, machine } })))
+      .child(item("section-up", "Move up", () => saveFolders(machine, moveSection(folders(machine), id, -1))))
+      .child(item("section-down", "Move down", () => saveFolders(machine, moveSection(folders(machine), id, 1))))
+      .child(item("section-delete", "Delete section", () => saveFolders(machine, deleteSection(folders(machine), id))));
+  }
+
+  saveSection() {
+    const { id, fresh, forFolder, machine, overlay } = this.editingSection;
+    const name = this.sectionName.value().trim();
+    if (name) {
+      const f = folders(machine);
+      const known = readExtras(f).sections.some((x) => x.id === id);
+      saveFolders(machine, fresh && !known ? addSection(f, id, name, forFolder) : renameSection(f, id, name));
+    }
+    closeOverlay(overlay);
   }
 
   profileMenuView(t) {
@@ -1066,19 +1210,29 @@ export default class Spaces extends View {
 
   editProfileView(t) {
     const { fresh, overlay } = this.editingProfile;
+    return this.nameDialog(t, { id: "profile-edit", key: "prof", title: fresh ? "New profile" : "Rename profile", input: this.profileName, save: () => this.saveProfile(), overlay });
+  }
+
+  editSectionView(t) {
+    const { fresh, overlay } = this.editingSection;
+    return this.nameDialog(t, { id: "section-edit", key: "section", title: fresh ? "New section" : "Rename section", input: this.sectionName, save: () => this.saveSection(), overlay });
+  }
+
+  // A dialog with one Name field (profiles, sections): Enter or Save saves, Escape closes.
+  nameDialog(t, { id, key, title, input, save, overlay }) {
     const button = (key, label, primary, action) => h_flex().id(key).h(32).px(14).flex_none().items_center().rounded(8).border_1()
       .border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised).text_color(primary ? t.solid_foreground : t.foreground)
       .text_size(12.5).font_medium().cursor_pointer().hover((s) => s.opacity(0.88)).on_click(action).child(label);
-    return v_flex().id("profile-edit").w_full().p(20).gap(16).bg(t.popover).text_color(t.foreground)
+    return v_flex().id(id).w_full().p(20).gap(16).bg(t.popover).text_color(t.foreground)
       .on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(overlay); cx.stop_propagation(); } })
-      .child(div().text_size(15).font_semibold().child(fresh ? "New profile" : "Rename profile"))
+      .child(div().text_size(15).font_semibold().child(title))
       .child(v_flex().gap(6)
         .child(div().text_size(12).font_medium().text_color(t.muted).child("Name"))
         .child(div().h(34).px(10).flex().items_center().rounded(8).border_1().border_color(t.input).bg(t.background)
-          .child(Input.new(this.profileName).w_full().text_size(13).text_color(t.foreground))))
+          .child(Input.new(input).w_full().text_size(13).text_color(t.foreground))))
       .child(h_flex().pt(4).gap(8).justify_end()
-        .child(button("prof-cancel", "Cancel", false, () => closeOverlay(overlay)))
-        .child(button("prof-save", "Save", true, () => this.saveProfile())));
+        .child(button(`${key}-cancel`, "Cancel", false, () => closeOverlay(overlay)))
+        .child(button(`${key}-save`, "Save", true, save)));
   }
 
   editView(t) {
@@ -1316,8 +1470,7 @@ export default class Spaces extends View {
             .on_click((_e, cx) => {
               cx.stop_propagation();
               setShared("forge.focusPrKey", { key: branchPr.key, seq: Date.now() });
-              run("layout.select", { stack: "panel-body", child: "prs" });
-              run("layout.show", { id: "panel" });
+              run("dg-nav.view:prs");
             })
             .child(`#${branchPr.number}`),
         ),
@@ -1555,7 +1708,7 @@ export default class Spaces extends View {
           else if (from === i) { endPreview(); run("space.select", { id: w.id }); }
           cx.notify();
         })
-        .on_mouse_down("right", () => this.menu(w)))
+        .on_mouse_down("right", () => this.menu(w, g)))
       .when(Boolean(virtual), (el) => el.cursor_pointer().on_click((_e, cx) => {
         const first = items?.[0];
         if (!first) return;
@@ -1613,6 +1766,9 @@ export default class Spaces extends View {
     if (this.profileMenu) return this.profileMenuView(t);
     if (this.machineMenu) return this.machineMenuView(t);
     if (this.editingProfile) return this.editProfileView(t);
+    if (this.spaceMenu) return this.spaceMenuView(t);
+    if (this.sectionMenu) return this.sectionMenuView(t);
+    if (this.editingSection) return this.editSectionView(t);
     if (this.editing) return this.editView(t);
     const collapsed = narrow();
     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
@@ -1705,7 +1861,7 @@ export default class Spaces extends View {
         action: button(t, "spaces-empty-new", "New space", () => newSpaceIn(picker ? selMachine() : null, null), { icon: WC + "plus.svg" }),
       }));
     }
-    return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
+    return panel(t, { part: "middle" }).text_size(13)
       .when(!collapsed, (el) => el.child(h_flex().id("spaces-header").h(34).flex_none().pl(12).pr(8).gap(4).items_center()
         .child(picker ? (chips ? this.machineChips(t, choices) : this.machineRow(t, choices)) : div().text_size(11.5).font_medium().text_color(t.dim).child("Spaces"))
         .child(div().flex_1())
