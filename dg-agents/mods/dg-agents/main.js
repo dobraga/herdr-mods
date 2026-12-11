@@ -76,6 +76,25 @@ function icon(p, size, color) {
   return p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).w(size).h(size).flex_none();
 }
 
+// One tree-connector cell in a sub-agent row (or a multi-row icon matrix when `stretch` is true).
+// Leading columns ("│" / "") are 22px wide (= 15px branch + 7px half of the 14px sub-agent icon),
+// so each nested level's vertical stem aligns directly under its parent's icon center.
+function treeGuide(t, l, stretch = false) {
+  const branch = l === "└" || l === "├";
+  return div()
+    .flex_none()
+    .relative()
+    .when(!stretch, (el) => el.h(26))
+    .w(branch ? 15 : 22)
+    .when(Boolean(l), (el) => el.child(
+      div().absolute().left(0).top(0).w(1)
+        .when(l === "└", (v) => v.h(14))
+        .when(l !== "└", (v) => (stretch ? v.bottom(0) : v.h(26)))
+        .bg(t.dim),
+    ))
+    .when(branch, (el) => el.child(div().absolute().left(1).top(13).w(9).h(1).bg(t.dim)));
+}
+
 export default class Agents extends View {
   init(_props, cx) {
     this.folded = new Set();
@@ -225,6 +244,12 @@ export default class Agents extends View {
       .catch(() => {});
   }
 
+  openSub(k) {
+    if (k.native) this.openDetail(k);
+    else if (this.listed.has(k.address)) run("pane.focus", { terminal: k.address });
+    else this.peek(k.address);
+  }
+
   subRow(t, s, shown, compact) {
     const k = s.t;
     const st = kidStatus(k, this.listed);
@@ -232,7 +257,7 @@ export default class Agents extends View {
     const on = k.address === shown;
     return h_flex()
       .id(`sub-${k.address}`)
-      .pl(14)
+      .pl(16)
       .pr(8)
       .rounded(8)
       .h(26)
@@ -242,14 +267,51 @@ export default class Agents extends View {
       .text_size(12.5)
       .when(on, (el) => el.bg(t.raised))
       .hover((s) => s.bg(t.hover))
-      .on_click(() => (k.native ? this.openDetail(k) : this.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : this.peek(k.address)))
-      .children(s.lines.map(l => div().flex_none().w(l === "└" || l === "├" ? 18 : 12).text_color(t.dim).child(l === "└" ? "\u2514\u2500" : l === "├" ? "\u251c\u2500" : l ? "\u2503" : "")))
-      .child(div().w(4).flex_none())
+      .on_click(() => this.openSub(k))
+      .children(s.lines.map((l) => treeGuide(t, l)))
       .when(Boolean(pic), el => el.child(div().relative().flex_none().mr(8).child(pic)
         .when(st === "working", el => el.child(div().absolute().right(-4).bottom(-4).child(svg("mods/workspace-chrome/spinner.svg").size(10).flex_none().text_color(t.working).spin(900))))
         .when(st === "done", el => el.child(div().absolute().right(-2).bottom(-2).size(7).rounded(4).bg(t.done).border(1).border_color(on ? t.raised : t.chrome)))))
-      .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address))
+      .child(div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address))
       .when(st === "blocked" || st === "idle" || !pic, el => el.child(this.status(t, { status: st }, compact)));
+  }
+
+  subMatrix(t, parentAddr, items, lines, shown) {
+    return h_flex()
+      .id(`sub-matrix-${parentAddr}`)
+      .pl(16)
+      .pr(8)
+      .flex_none()
+      .gap(0)
+      .items_stretch()
+      .children(lines.map((l) => treeGuide(t, l, true)))
+      .child(h_flex().flex_1().min_w(0).flex_wrap().items_center().gap(4).py(3).children(items.map((s) => {
+        const k = s.t;
+        const st = kidStatus(k, this.listed);
+        const on = k.address === shown;
+        const label = k.name || k.template || k.program?.name || k.address;
+        const pic = k.shell
+          ? svg("mods/workspace-chrome/terminal.svg").size(13).flex_none().text_color(on ? t.foreground : t.dim)
+          : icon(k.program, 13, on || st === "working" ? t.foreground : t.muted) ?? div().size(7).rounded(4).bg(t[st] ?? t.dim);
+        return div()
+          .id(`sub-${k.address}`)
+          .relative()
+          .flex_none()
+          .size(20)
+          .flex()
+          .items_center()
+          .justify_center()
+          .rounded(5)
+          .cursor_pointer()
+          .when(on, (el) => el.bg(t.selected))
+          .when(!on, (el) => el.hover((h) => h.bg(t.hover)))
+          .tooltip(st === "blocked" ? `${label} — Needs you` : label)
+          .on_click(() => this.openSub(k))
+          .child(pic)
+          .when(st === "working", (el) => el.child(div().absolute().right(-2).bottom(-2).child(svg("mods/workspace-chrome/spinner.svg").size(9).flex_none().text_color(t.working).spin(900))))
+          .when(st === "done", (el) => el.child(div().absolute().right(-1).bottom(-1).size(7).rounded(4).bg(t.done).border(1).border_color(on ? t.selected : t.chrome)))
+          .when(st === "blocked", (el) => el.child(div().absolute().right(-2).bottom(-2).size(11).rounded(4).bg(t.blocked).text_size(8.5).font_bold().text_color(t.background).flex().items_center().justify_center().child("!")));
+      })));
   }
 
   // compact: a ! for blocked where a header already says "Needs you".
@@ -302,7 +364,15 @@ export default class Agents extends View {
       const subs = collapsed ? [] : this.tree(all, a.address);
       const r = row(a, i, subs);
       if (this.folded.has(a.address)) return [r];
-      return [r, ...subs.map((s) => this.subRow(t, s, shown, false))];
+      const out = [r];
+      for (let j = 0; j < subs.length; ) {
+        const s = subs[j++];
+        out.push(this.subRow(t, s, shown, false));
+        const nested = [];
+        while (j < subs.length && subs[j].lines.length > 1) nested.push(subs[j++]);
+        if (nested.length) out.push(this.subMatrix(t, s.t.address, nested, [nested[0].lines[0], "└"], shown));
+      }
+      return out;
     };
 
     // The fold chevron; folded, the count too, colored by the most urgent one.
