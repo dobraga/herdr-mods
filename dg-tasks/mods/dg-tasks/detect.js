@@ -100,6 +100,3 @@ export function detect(records) {
   }
   return out;
 }
-
-// What a `run-scripts` style control would choose by default.
-export const defaultScript = (scripts) => scripts.find((s) => s.name === "dev") ?? scripts.find((s) => s.name === "start") ?? scripts[0] ?? null;

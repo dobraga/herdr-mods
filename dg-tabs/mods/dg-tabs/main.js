@@ -19,32 +19,6 @@ async function rpc(method, params) {
   return res.result;
 }
 
-function tabStatusBadge(t, kind, count) {
-  const isBlocked = kind === "blocked";
-  const color = isBlocked ? t.blocked : t.done;
-  const mark = isBlocked ? "!" : "✓";
-  const text = count > 1 ? `${count}${mark}` : mark;
-  return div()
-    .h(15)
-    .min_w(15)
-    .px(count > 1 ? 4 : 0)
-    .flex_none()
-    .rounded(4)
-    .bg(color + "26")
-    .text_size(10)
-    .font_bold()
-    .text_color(color)
-    .flex()
-    .items_center()
-    .justify_center()
-    .tooltip(
-      isBlocked
-        ? (count > 1 ? `${count} agents need you` : "Needs you")
-        : (count > 1 ? `${count} agents finished` : "Finished"),
-    )
-    .child(text);
-}
-
 function find(node, id) {
   if (node?.id === id) return node;
   for (const child of node?.children ?? []) {
@@ -52,43 +26,6 @@ function find(node, id) {
     if (found) return found;
   }
   return null;
-}
-
-const folderKey = (machine) => machine ?? "";
-const localId = (s) => (s.machine ? s.id.slice(s.machine.length + 1) : s.id);
-
-function place(s, ps) {
-  const tabs = new Set((s.tabs ?? []).map((c) => c.id));
-  return ps.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder;
-}
-
-function rule(pattern) {
-  const p = pattern.trim().replace(/\/+$/, "");
-  if (!p) return null;
-  const body = p.replace(/^~/, "\u0000").split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[^/]*")
-    .replace("\u0000", "(?:/home/[^/]+|/Users/[^/]+|/root)");
-  return new RegExp(`${/^[/~]/.test(p) ? "^" : "(?:^|/)"}${body}(?:/|$)`);
-}
-
-function reach(f, path) {
-  if (!path) return 0;
-  return Math.max(0, ...(f.match ?? "").split(",").map((p) => {
-    const m = rule(p)?.exec(path);
-    return m ? 1 + m.index + m[0].replace(/\/$/, "").length : 0;
-  }));
-}
-
-function deepest(list, score) {
-  let best = null, most = 0;
-  for (const f of list) { const n = score(f); if (n > most) { best = f; most = n; } }
-  return best?.id ?? null;
-}
-
-function folderOf(s, data, ps) {
-  const list = data?.list ?? [], of = data?.of ?? {};
-  const id = of[localId(s)];
-  if (id !== undefined) return list.some((f) => f.id === id) ? id : null;
-  return deepest(list, (f) => reach(f, place(s, ps)));
 }
 
 // Same as the agents mod: drops a status glyph, keeps a leading bracket or quote.

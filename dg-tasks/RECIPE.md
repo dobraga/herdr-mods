@@ -46,7 +46,6 @@ Folder `mods/dg-tasks/` (`mod.json`: `{"place":"none","title":"Tasks"}`, so it i
 - `detect.js`: pure parsers plus a shell snippet (`DETECT_SCRIPT`) that finds `package.json` (walking up 8 levels, with lockfile to pick npm/pnpm/yarn/bun), `Makefile`, `justfile`, `pyproject.toml` (`[project.scripts]`, `[tool.poe.tasks]`), reading at most 200 KB each.
 - `store.js`: pure store helpers for `{version:1, folders:{<folder>:[task]}, pins:{<folder>:[key]}}`.
 - `sets.js`: pure set validation, id assignment, templating, env-var naming and a `runSet` runner (the panel uses validation and variables only).
-- `match.js`: pure folder/automation matching helpers (not imported by `main.js`).
 - `scope.js` + `scope.test.mjs`: `taskVisible(folder, spaces, spaceFolders, activeProfile)`; the test runs with `node --test`.
 - `clock.svg`, `tasks.svg`: identical 24x24 stroke clock icons (`currentColor`); `tasks.svg` is the Settings entry icon, `clock.svg` the schedule button.
 
@@ -73,7 +72,6 @@ Sibling mods: `dg-file-view` (must exist and use the `file-view.slots` contract)
 - Folders that start with `@` are profile keys, not paths; running a command from one uses the active folder (or home).
 - Refreshes are serialized (`busy`/`again`): a space switch during a refresh queues another. Use the `cx` from `cx.spawn` after an `await`, not the render/timer `cx`.
 - The dropdowns are hand-drawn (list opens inline below the trigger) because the toolkit Select did not open from a custom trigger.
-- `match.js` is currently unused. `sets.js` comments mention a sync script that copies it into the mod; in this repo the file is simply present.
 
 ## Done when
 

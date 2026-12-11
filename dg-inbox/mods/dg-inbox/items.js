@@ -133,7 +133,6 @@ export function rank(items, { filter = "all", showSeen = false, profile = null }
     .sort((a, b) => a.section - b.section || b.time - a.time || a.key.localeCompare(b.key));
 }
 
-export const unseenCount = (items, profile = null) => items.filter((i) => inProfile(i, profile) && !i.dismissed && !i.seen).length;
 export const needsYouCount = (items, profile = null) => items.filter((i) => inProfile(i, profile) && !i.dismissed && i.section === 0 && (i.group === "asks" || !i.seen)).length;
 /** Unseen rows that belong to another profile: shown as a hint, as the PR panel does. */
 export const hiddenElsewhere = (items, profile) => (profile ? items.filter((i) => !inProfile(i, profile) && !i.dismissed && !i.seen).length : 0);

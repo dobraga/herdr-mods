@@ -70,7 +70,6 @@ Differences from upstream tabs:
 - Drag and drop: join as split (middle half of a tab, below the bar, Shift for down), cross-space `space.move`; implemented in `move.js` plus `rpc`/`moveTabToSplit`.
 - Panel buttons: added PRs (with badge from `forge.state`), Loadout, Tasks, Inbox (with badge); per-space remembered panel via `localStorage`.
 - "+" opens `dg-new-menu` popup (250x512); window buttons use `window.buttons`/`platform`, mac traffic-lights padding.
-- Present but unused in `main.js`: `tabStatusBadge`, `folderKey`, `folderOf` and helpers (`place`, `rule`, `reach`, `deepest`), `clean` is used. Safe to omit.
 
 Derived from Herdr's tabs mod (Apache-2.0), see ../NOTICE.
 
