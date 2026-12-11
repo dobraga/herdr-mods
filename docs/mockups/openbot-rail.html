@@ -80,20 +80,37 @@ td.r,th.r{text-align:right}.na{color:var(--mut);font-style:italic}
 .rows>div.hov:hover{background:#171b24}
 filt{display:block}
 #filter{width:100%;background:#0b0e13;border:1px solid var(--line);border-radius:6px;color:var(--text);padding:4px 8px;font:inherit;margin-bottom:8px}
+
+#rail .bd{position:absolute;top:3px;right:4px;min-width:14px;height:14px;border-radius:7px;background:var(--red);color:#fff;font-size:9.5px;font-weight:600;display:grid;place-items:center;padding:0 3px}
+.gseg{display:flex;border:1px solid var(--line);border-radius:8px;padding:2px;gap:2px;margin-bottom:8px}
+.gseg button{flex:1;border:0;background:none;color:var(--mut);padding:4px 6px;border-radius:6px;white-space:nowrap}
+.gseg button.on{background:#232834;color:var(--text)}.gseg i{font-style:normal;color:var(--mut);margin-left:3px}
+.bd2{display:inline-grid;place-items:center;min-width:14px;height:14px;border-radius:7px;background:var(--red);color:#fff;font-size:9.5px;font-weight:600;padding:0 3px;margin-left:3px}
+.grow{display:flex;gap:6px;align-items:center;margin-bottom:6px}.gbr{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gchip{border:1px solid var(--line);border-radius:6px;padding:1px 6px;color:var(--mut)}
+.gsync{display:flex;gap:6px;margin-bottom:6px}.gsb{flex:1;border:1px solid var(--line);border-radius:6px;height:24px;display:flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap;cursor:pointer}
+.gsb i{font-style:normal;color:var(--mut);font-size:11px}.gsb.hot i{color:var(--blu)}.gsb:hover{border-color:#39404e}
+.gsum{display:flex;gap:8px;color:var(--mut);margin-bottom:8px}
+.gf{display:flex;gap:7px;padding:3px 2px;border-radius:5px;min-width:0}.gf:hover{background:#171b24}
+.gm{flex:none;width:16px;height:16px;border-radius:4px;background:#1b2029;display:grid;place-items:center;font-size:9px;font-weight:700;margin-top:1px}
+.gt{flex:1;min-width:0}.gn{display:flex;gap:6px}.gn b{font-weight:500;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gp{color:var(--mut);font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gd{flex:none;font-size:11px}
+.ga{display:none;color:var(--mut)}.gf:hover .ga{display:block}.gf:hover .gd{display:none}
+.tab .x{margin-left:6px;color:var(--mut);cursor:pointer}.tab .x:hover{color:var(--text)}
+.tab.pg{display:flex;align-items:center;gap:5px}.tab.pg svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 </style></head><body>
 <div id="app"><div id="body">
 <nav id="rail">
 <svg class="logo" viewBox="0 0 30 30"><path d="M15 2l11 6.5v13L15 28 4 21.5v-13z" fill="#e8a13a"/><path d="M10 10v10M20 10v10M10 15h10" stroke="#090b10" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg>
-<div class="ri" data-side="spaces" data-tip="Spaces (Ctrl+Space 1)" title=""><svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 10v10h14V10"/></svg></div>
+<div class="ri" data-side="spaces" data-tip="Spaces (Ctrl+Space 1)" title=""><svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 10v10h14V10"/></svg><span class="bd" id="sp-pin">1</span></div>
 <div class="ri" data-side="files" data-tip="Files (Ctrl+Space 2)" title=""><svg viewBox="0 0 24 24"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4"/></svg></div>
-<div class="ri" data-side="changes" data-tip="Changes (Ctrl+Space 3)" title=""><svg viewBox="0 0 24 24"><path d="M6 3v12"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v3a6 6 0 0 1-6 6H9"/></svg></div>
-<div class="ri" data-side="prs" data-tip="PRs (Ctrl+Space 4)" title=""><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7M18 15.5V10a3 3 0 0 0-3-3h-3"/><path d="M14 4l-2 3 2 3"/></svg></div>
-<div class="ri" data-side="tasks" data-tip="Tasks (Ctrl+Space 5)" title=""><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
-<div class="ri" data-side="inbox" data-tip="Inbox (Ctrl+Space 6)" title=""><svg viewBox="0 0 24 24"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 3h6l1-3h5"/></svg><span class="bd">2</span></div>
+<div class="ri" data-side="changes" data-tip="Git: Changes, History, PRs (Ctrl+Space 3)" title=""><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7M18 15.5V10a3 3 0 0 0-3-3h-3"/><path d="M14 4l-2 3 2 3"/></svg><span class="bd">1</span></div>
+<div class="ri" data-side="tasks" data-tip="Tasks (Ctrl+Space 4)" title=""><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
+<div class="ri" data-side="inbox" data-tip="Inbox (Ctrl+Space 5)" title=""><svg viewBox="0 0 24 24"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 3h6l1-3h5"/></svg><span class="bd">2</span></div>
 <div class="sep"></div>
-<div class="ri" data-page="dashboard" data-tip="Dashboard (Ctrl+Space 7)" title=""><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="5" rx="1.5"/><rect x="13" y="10" width="8" height="11" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/></svg></div>
-<div class="ri" data-page="usage" data-tip="Usage (Ctrl+Space 8)" title=""><svg viewBox="0 0 24 24"><path d="M5 20v-8M12 20V5M19 20V9"/></svg><span class="rd" title="usage critical"></span></div>
-<div class="ri" data-page="skills" data-tip="Skills (Ctrl+Space 9)" title=""><svg viewBox="0 0 24 24"><path d="M12 3l2.6 5.9 6.4.6-4.8 4.3 1.4 6.3L12 16.8 6.4 20.1l1.4-6.3L3 9.5l6.4-.6z"/></svg></div>
+<div class="ri" data-page="dashboard" data-tip="Dashboard (Ctrl+Space 6)" title=""><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="5" rx="1.5"/><rect x="13" y="10" width="8" height="11" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/></svg></div>
+<div class="ri" data-page="usage" data-tip="Usage (Ctrl+Space 7)" title=""><svg viewBox="0 0 24 24"><path d="M5 20v-8M12 20V5M19 20V9"/></svg><span class="rd" title="usage critical"></span></div>
+<div class="ri" data-page="skills" data-tip="Skills (Ctrl+Space 8)" title=""><svg viewBox="0 0 24 24"><path d="M12 7v14M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></div>
 <div class="fill"></div>
 <div class="ri"  data-tip="Settings (Ctrl+,)" title=""><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></div>
 <div class="ri"  data-tip="Add machine" title=""><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M12 7v6M9 10h6"/></svg></div>
@@ -120,11 +137,21 @@ filt{display:block}
  <div class="grp lbl">Idle 2</div></div>
 <div class="pane" id="side-files"><div class="ph">Explorer · demo-api</div><input id="filter" placeholder="Filter files" aria-label="filter files">
  <div class="tree mono" id="tree"><div class="d">▾ src</div><div>&nbsp;&nbsp;sample.js</div><div>&nbsp;&nbsp;greeting.js</div><div class="d">&nbsp;&nbsp;▸ utils</div><div class="d">▾ docs</div><div>&nbsp;&nbsp;demo.md</div><div>&nbsp;&nbsp;plan.md</div><div class="d">▸ tests</div><div>package.json</div><div>README.md</div></div></div>
-<div class="pane" id="side-changes"><div class="sub"><button class="on" data-sub="cl">Changes</button><button data-sub="hi">History</button></div>
- <div id="sub-cl"><div class="ph">Staged · 1</div><div class="rows"><div class="hov"><span class="add">A</span>docs/demo.md<span class="m">+40</span></div></div>
- <div class="ph" style="margin-top:10px">Unstaged · 2</div><div class="rows"><div class="hov"><span class="add">M</span>src/sample.js<span class="m">+12 -3</span></div><div class="hov"><span class="del">D</span>old.txt<span class="m">-8</span></div></div></div>
- <div id="sub-hi" style="display:none"><div class="rows"><div class="hov">feat: greeting<span class="m">a1b2c3 · 2h</span></div><div class="hov">fix: sample typo<span class="m">d4e5f6 · 1d</span></div><div class="hov">chore: deps<span class="m">0a9b8c · 3d</span></div></div></div></div>
-<div class="pane" id="side-prs"><div class="ph">Pull requests · 2 open</div><div class="rows"><div class="hov">#42 feat: greeting<span class="m">CI passing</span></div><div class="hov">#43 fix: sample typo<span class="m">1 review</span></div></div></div>
+<div class="pane" id="side-changes">
+ <div class="gseg" id="gseg"><button class="on" data-sub="cl">Changes <i>3</i></button><button data-sub="hi">History</button><button data-sub="pr">PRs <span class="bd2">1</span></button></div>
+ <div id="sub-cl">
+  <div class="grow"><span class="lbl">⑂</span><span class="gbr">feat/greeting</span><span class="gchip">#42</span></div>
+  <div class="gsync"><span class="gsb">↻ Fetch</span><span class="gsb hot">↓ Pull <i>2</i></span><span class="gsb hot">↑ Push <i>1</i></span></div>
+  <div class="gsum"><span>3 files</span><span class="add">+52</span><span class="del">−11</span></div>
+  <div class="ph">Staged · 1</div>
+  <div class="gf"><span class="gm add">A</span><span class="gt"><div class="gn"><b>demo.md</b><span class="gd"><span class="add">+40</span></span><span class="ga">⤾ +</span></div><div class="gp">docs/</div></span></div>
+  <div class="ph" style="margin-top:8px">Unstaged · 2</div>
+  <div class="gf"><span class="gm" style="color:var(--yel)">M</span><span class="gt"><div class="gn"><b>sample.js</b><span class="gd"><span class="add">+12</span> <span class="del">−3</span></span><span class="ga">⤾ +</span></div><div class="gp">src/</div></span></div>
+  <div class="gf"><span class="gm del">D</span><span class="gt"><div class="gn"><b>old.txt</b><span class="gd"><span class="del">−8</span></span><span class="ga">⤾ +</span></div><div class="gp">./</div></span></div>
+ </div>
+ <div id="sub-hi" style="display:none"><div class="rows"><div class="hov">feat: greeting<span class="m">a1b2c3 · 2h</span></div><div class="hov">fix: sample typo<span class="m">d4e5f6 · 1d</span></div><div class="hov">chore: deps<span class="m">0a9b8c · 3d</span></div></div></div>
+ <div id="sub-pr" style="display:none"><div class="rows"><div class="hov">#42 feat: greeting<span class="m">CI passing</span></div><div class="hov">#43 fix: sample typo<span class="m">1 review</span></div></div></div>
+</div>
 <div class="pane" id="side-tasks"><div class="ph">Tasks</div><div class="rows"><div>nightly-backup<span class="m">cron 02:00 · ok</span><button class="mini">▶ Run</button></div><div>sample-lint<span class="m">manual</span><button class="mini">▶ Run</button></div><div>build-docs<span class="m">script</span><button class="mini">▶ Run</button></div></div></div>
 <div class="pane" id="side-inbox"><div class="ph">Alerts</div>
  <div id="alerts">
@@ -139,9 +166,9 @@ filt{display:block}
 </aside>
 <div id="drag" title="Drag to resize (220-480 px)"></div>
 <div id="main">
+<div class="tabs" id="tabs"></div>
 <section id="main-terminals" class="on">
- <div class="tabs"><span class="tab on mono">pi</span><span class="tab">claude</span><span class="tab">shell</span><span class="lbl">+</span></div>
- <div id="work-body"><div class="term mono">demo pi agent (idle)
+  <div id="work-body"><div class="term mono">demo pi agent (idle)
 $ npm test
  PASS  sample.test.js
 $ ▌</div></div></section>
@@ -175,28 +202,35 @@ $ ▌</div></div></section>
 <div id="statusbar"><span>This computer</span><span>⎇ feat/greeting</span><span>#42 ✓ CI</span><span>4 agents · <span style="color:var(--red)">1 needs you</span></span><span>Claude 5h 94% 7d 38%</span><span>AGY 5h 62% W 20%</span><span>CPU 5%</span><span>MEM 63%</span><span style="color:var(--red)">disk 99%</span><span style="margin-left:auto">Ctrl+Shift+P commands</span></div></div>
 <script>
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
-let sel='spaces',page=null;
+let sel='spaces',page=null,termSel='pi',pages=[];
+const PG={dashboard:['Dashboard','<svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="5" rx="1.5"/><rect x="13" y="10" width="8" height="11" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/></svg>'],usage:['Usage','<svg viewBox="0 0 24 24"><path d="M5 20v-8M12 20V5M19 20V9"/></svg>'],skills:['Skills','<svg viewBox="0 0 24 24"><path d="M12 7v14M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg>']};
 const sb=$('#sidebar'),drag=$('#drag');
 function render(){
  $$('.pane').forEach(p=>p.classList.toggle('on',p.id==='side-'+sel));
  $$('.ri[data-side]').forEach(e=>{e.classList.toggle('on',!page&&e.dataset.side===sel&&!sb.classList.contains('collapsed'));e.classList.toggle('sel',e.dataset.side===sel&&!e.classList.contains('on'))});
  $$('.ri[data-page]').forEach(e=>e.classList.toggle('on',e.dataset.page===page));
  $('#main-terminals').classList.toggle('on',!page);
+ tabsRender();
+ $('#sp-pin').style.display=(sel==='spaces'&&!page&&!sb.classList.contains('collapsed'))?'none':'';
  $$('.view').forEach(v=>v.classList.toggle('on',v.id==='view-'+page));
  drag.classList.toggle('hid',sb.classList.contains('collapsed'));
 }
+function tabsRender(){const h=$('#tabs');h.innerHTML='';
+ ['pi','claude','shell'].forEach(n=>{const e=document.createElement('span');e.className='tab'+(!page&&termSel===n?' on':'')+(n==='pi'?' mono':'');e.textContent=n;e.onclick=()=>{termSel=n;page=null;render()};h.append(e)});
+ pages.forEach(id=>{const e=document.createElement('span');e.className='tab pg'+(page===id?' on':'');e.innerHTML=PG[id][1]+'<span>'+PG[id][0]+'</span><span class="x" title="Close">×</span>';
+  e.onclick=ev=>{if(ev.target.classList.contains('x')){const i=pages.indexOf(id);pages.splice(i,1);if(page===id)page=pages[i-1]||pages[i]||null;render()}else{page=id;render()}};h.append(e)});
+ const p=document.createElement('span');p.className='lbl';p.textContent='+';h.append(p)}
 function terminals(){page=null;render()}
 $$('.ri[data-side]').forEach(e=>e.onclick=()=>{const id=e.dataset.side;
  if(page){page=null;sel=id;sb.classList.remove('collapsed')}
  else if(id===sel)sb.classList.toggle('collapsed');
  else{sel=id;sb.classList.remove('collapsed')}
  render()});
-$$('.ri[data-page]').forEach(e=>e.onclick=()=>{page=e.dataset.page;render()});
+$$('.ri[data-page]').forEach(e=>e.onclick=()=>{const id=e.dataset.page;if(!pages.includes(id))pages.push(id);page=id;render()});
 $$('[data-go]').forEach(e=>e.onclick=()=>{if(e.dataset.go==='usage'){page='usage';render()}else terminals()});
 $$('.sp-item').forEach(e=>e.onclick=()=>{$$('.sp-item').forEach(x=>x.classList.remove('act'));e.classList.add('act');terminals()});
-$$('.tab').forEach(e=>e.onclick=()=>{$$('.tab').forEach(x=>x.classList.remove('on'));e.classList.add('on');terminals()});
 $$('.chips').forEach(g=>$$('.chip',g).forEach(c=>c.onclick=()=>{$$('.chip',g).forEach(x=>x.classList.remove('on'));c.classList.add('on')}));
-$$('[data-sub]').forEach(b=>b.onclick=()=>{$$('[data-sub]').forEach(x=>x.classList.toggle('on',x===b));$('#sub-cl').style.display=b.dataset.sub==='cl'?'':'none';$('#sub-hi').style.display=b.dataset.sub==='hi'?'':'none'});
+$$('[data-sub]').forEach(b=>b.onclick=()=>{$$('[data-sub]').forEach(x=>x.classList.toggle('on',x===b));['cl','hi','pr'].forEach(k=>$('#sub-'+k).style.display=b.dataset.sub===k?'':'none')});
 $('#filter').oninput=e=>{const q=e.target.value.toLowerCase();$$('#tree div').forEach(d=>d.style.display=d.textContent.toLowerCase().includes(q)?'':'none')};
 drag.onmousedown=ev=>{ev.preventDefault();drag.classList.add('act');const x0=ev.clientX,w0=sb.offsetWidth;
  const mv=e=>{sb.style.width=Math.max(220,Math.min(480,w0+e.clientX-x0))+'px'};
@@ -209,4 +243,6 @@ const cards=[['demo-api','Summarize open work','Migration pending; 2 tests faili
 const g=$('#cards');cards.forEach((c,i)=>{const e=document.createElement('div');e.className='dc';
 e.innerHTML='<div class="row" style="margin:0"><b>'+c[0]+'</b><span style="flex:1"></span><button class="mini" data-a="l">◀</button><button class="mini" data-a="r">▶</button><button class="mini" data-s="">S</button><button class="mini" data-s="m">M</button><button class="mini" data-s="l">L</button><button class="mini" data-a="x">×</button></div><div class="body">'+c[2]+'</div><input value="'+c[1]+'" aria-label="request"><div><button>Ask update</button></div>';
 e.onclick=ev=>{const t=ev.target;if(t.dataset.s!==undefined)e.className='dc '+t.dataset.s;else if(t.dataset.a==='x')e.remove();else if(t.dataset.a==='l'&&e.previousElementSibling)g.insertBefore(e,e.previousElementSibling);else if(t.dataset.a==='r'&&e.nextElementSibling)g.insertBefore(e.nextElementSibling,e)};g.append(e)});
+
+render();
 </script></body></html>
