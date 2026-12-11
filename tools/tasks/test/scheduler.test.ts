@@ -151,3 +151,19 @@ describe("Scheduler", () => {
     await s.idle();
   });
 });
+
+describe("Scheduler with an at trigger", () => {
+  test("runs a one-off task once at its time", async () => {
+    const task: Task = { id: "o", name: "o", kind: "workflow", folder: "/p", steps: [{ id: "s1", kind: "command", command: "true" }], schedule: { at: t(2026, 8, 10, 15, 0).toISOString() } };
+    const r = rig([task], t(2026, 8, 10, 14, 0));
+    const s = new Scheduler(r.deps);
+    s.tick();
+    expect(r.executed).toEqual([]);
+    r.set(t(2026, 8, 10, 15, 0));
+    s.tick();
+    r.set(t(2026, 8, 10, 15, 1));
+    s.tick();
+    await s.idle();
+    expect(r.executed).toEqual(["o"]);
+  });
+});

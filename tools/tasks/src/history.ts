@@ -5,7 +5,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-export type Status = "running" | "done" | "failed" | "skipped" | "missed" | "cancelled";
+export type Status = "running" | "done" | "failed" | "skipped" | "missed" | "cancelled" | "waiting";
 export type Trigger = "cron" | "catchup" | "manual";
 
 export interface Run {

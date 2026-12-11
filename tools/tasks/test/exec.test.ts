@@ -221,3 +221,42 @@ describe("one run path", () => {
     expect(r.steps?.map((x) => x.id)).toEqual(["s1", "s2"]);
   });
 });
+
+describe("approval steps", () => {
+  const wf = (folder = dir()) => ({ id: "w", name: "w", kind: "workflow", folder, steps: [
+    { id: "s1", kind: "command", command: "echo a" }, { id: "s2", kind: "approval", message: "go on?" }, { id: "s3", kind: "command", command: 'echo "b after $HERDR_S1_STDOUT"' },
+  ] }) as unknown as Task;
+
+  test("a waiting workflow resumes with approve", async () => {
+    const task = wf();
+    const first = await executeTask(task);
+    expect(first.status).toBe("waiting");
+    expect(first.error).toBeUndefined();
+    expect(first.steps?.map((s) => s.status)).toEqual(["done", "waiting", "skipped"]);
+    expect(Object.keys(first.results ?? {})).toEqual(["s1"]);
+    const second = await executeTask(task, { from: "s2", approve: "s2", seed: first.results });
+    expect(second.status).toBe("done");
+    expect(second.steps?.map((s) => s.status)).toEqual(["done", "done", "done"]);
+    expect(second.steps?.[2].tail).toBe("b after a");
+    expect(second.output).toContain("b after a");
+  });
+
+  test("a nested workflow with an approval step is refused", async () => {
+    const inner = wf();
+    const outer = { id: "o", name: "outer", kind: "workflow", folder: dir(), steps: [{ id: "s1", kind: "task", ref: "w" }] } as unknown as Task;
+    const r = await executeTask(outer, { tasks: [inner, outer] });
+    expect(r.status).toBe("failed");
+    expect(r.error).toContain("has an approval step");
+    expect(r.error).toContain("approvals work only in the workflow you run");
+  });
+
+  test("steps in a layer run side by side and the run document keeps step order", async () => {
+    const task = { id: "p", name: "p", kind: "workflow", folder: dir(), steps: [
+      { id: "s1", kind: "command", command: "sleep 0.2; echo slow" }, { id: "s2", kind: "command", command: "echo fast", parallel: true }, { id: "s3", kind: "command", command: 'echo "$HERDR_S1_STDOUT $HERDR_S2_STDOUT"' },
+    ] } as unknown as Task;
+    const r = await executeTask(task);
+    expect(r.status).toBe("done");
+    expect(r.steps?.[2].tail).toBe("slow fast");
+    expect(r.output!.indexOf("## s1")).toBeLessThan(r.output!.indexOf("## s2"));
+  });
+});

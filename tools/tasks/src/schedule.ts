@@ -9,7 +9,9 @@ import { parseCron, type Cron } from "./cron.ts";
 
 export interface SchedTask {
   id: string;
-  cron: string;
+  /** Repeats on this cron; `at` (an ISO time) runs once instead. */
+  cron?: string;
+  at?: string;
   paused?: boolean;
   /** How late a missed occurrence may still run. Unset or 0 means 120; negative means only on time. */
   catchUpMinutes?: number;
@@ -57,14 +59,40 @@ export function due(cron: Cron, last: Date, now: Date): { occ: Date; skipped: nu
   return { occ, skipped };
 }
 
+/** A one-off `at` trigger: fires once when its time has come (`state.last[id]` holds the `at` it consumed, so editing `at` fires again). */
+function planAt(t: SchedTask, atIso: string, res: Plan, now: Date, opts: { paused?: boolean }): void {
+  const at = new Date(atIso);
+  if (Number.isNaN(at.getTime())) return; // a broken time is reported elsewhere
+  const seen = res.state.last[t.id];
+  if (seen === atIso) return;
+  if (seen === undefined && at > now) {
+    res.state.last[t.id] = now.toISOString();
+    res.changed = true;
+    res.decisions.push({ kind: "register", id: t.id, at });
+    return;
+  }
+  if (at > now) return; // known, and still in the future (also after an edit to a later time)
+  res.state.last[t.id] = atIso;
+  res.changed = true;
+  if (opts.paused) { res.decisions.push({ kind: "paused", id: t.id, at, count: 1 }); return; }
+  const lateMs = now.getTime() - at.getTime();
+  if (lateMs > catchUpMs(t)) {
+    const window = catchUpMs(t) === 0 ? "catch-up disabled" : `past the ${catchUpMs(t) / 60_000}m catch-up window`;
+    res.decisions.push({ kind: "missed", id: t.id, at, count: 1, reason: `due ${Math.round(lateMs / 60_000)}m ago, ${window}` });
+    return;
+  }
+  res.decisions.push({ kind: "fire", id: t.id, at, trigger: lateMs > 60_000 ? "catchup" : "cron", lateSeconds: Math.round(lateMs / 1000) });
+}
+
 export function plan(tasks: SchedTask[], state: State, now: Date, opts: { paused?: boolean } = {}): Plan {
   const res: Plan = { decisions: [], state: { last: { ...state.last } }, changed: false };
   const live = new Set<string>();
   for (const t of tasks) {
     live.add(t.id);
     if (t.paused) continue;
+    if (t.at !== undefined) { planAt(t, t.at, res, now, opts); continue; }
     let cron: Cron;
-    try { cron = parseCron(t.cron); } catch { continue; } // a broken schedule is reported elsewhere; skipping beats guessing
+    try { cron = parseCron(t.cron ?? ""); } catch { continue; } // a broken schedule is reported elsewhere; skipping beats guessing
 
     const seen = res.state.last[t.id];
     if (seen === undefined) {
@@ -102,7 +130,11 @@ export function plan(tasks: SchedTask[], state: State, now: Date, opts: { paused
   return res;
 }
 
-/** When a task comes due next, or null when its cron cannot be parsed. */
-export function nextRun(cron: string, from: Date): Date | null {
-  try { return parseCron(cron).next(from); } catch { return null; }
+/** When a task comes due next, or null when its cron cannot be parsed. An `at` trigger is due at its time until it fired (`last` is the `at` it consumed), then never. */
+export function nextRun(trigger: string | { at: string; last?: string }, from: Date): Date | null {
+  if (typeof trigger !== "string") {
+    const at = new Date(trigger.at);
+    return Number.isNaN(at.getTime()) || trigger.last === trigger.at ? null : at;
+  }
+  try { return parseCron(trigger).next(from); } catch { return null; }
 }

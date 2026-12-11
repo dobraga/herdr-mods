@@ -8,9 +8,11 @@
 //     exported as environment variables instead, $HERDR_<ID>_<FIELD> (HERDR_S1_STDOUT, HERDR_S2_RESPONSE, ...), so the
 //     shell treats them as data: `echo "$HERDR_S1_STDOUT"`.
 //
-// Step:   { id, kind: "command" | "prompt" | "task" | "workflow", command?, prompt?, agent?, model?, effort?, cwd?,
-//           when: "always" | "prev_ok" | "prev_output", onFailure: "stop" | "continue" }
+// Step:   { id, kind: "command" | "prompt" | "task" | "workflow" | "approval", command?, prompt?, message?, agent?, model?, effort?, cwd?,
+//           when: "always" | "prev_ok" | "prev_output", onFailure: "stop" | "continue", parallel?: boolean }
+//         `parallel: true` runs the step alongside the step above it (a layer of up to 3); see `levelsOf`.
 // Result: command -> { stdout, stderr, exit_code, failed }   prompt -> { response, exit_code, failed }
+//         approval -> { response: "approved", exit_code, failed }
 
 export const ID_RE = /^[a-z][a-z0-9_]{0,31}$/;
 export const FIELDS = {
@@ -18,7 +20,10 @@ export const FIELDS = {
   prompt: ["response", "exit_code", "failed"],
   // A nested workflow answers with its last step's output.
   workflow: ["response", "stdout", "exit_code", "failed"],
+  // An approval step only records that a person let the run go on.
+  approval: ["response", "exit_code", "failed"],
 };
+export const MAX_LAYER = 3;
 const REF_RE = /\{\{\s*steps\.([a-z][a-z0-9_]{0,31})\.([a-z_]+)\s*\}\}/g;
 
 // A task step has no text of its own; its optional `input` (extra context for a referenced prompt) is what can use results.
@@ -26,6 +31,20 @@ export const textOf = (s) => (s.kind === "prompt" ? s.prompt : s.kind === "task"
 
 /** The step of a workflow whose only step is a command or prompt step (a one-step workflow), else null. */
 export const soleStep = (task) => (task?.steps?.length === 1 && (task.steps[0].kind === "command" || task.steps[0].kind === "prompt") ? task.steps[0] : null);
+
+/**
+ * The layers a workflow runs in, as arrays of step indices. A step with `parallel: true` joins the layer of the step above it;
+ * every other step starts a new layer. An approval step is always alone in its layer, so it can never run side by side.
+ */
+export function levelsOf(steps) {
+  const layers = [];
+  steps.forEach((s, i) => {
+    const joins = i > 0 && s?.parallel === true && s.kind !== "approval" && steps[i - 1]?.kind !== "approval";
+    if (joins) layers[layers.length - 1].push(i);
+    else layers.push([i]);
+  });
+  return layers;
+}
 
 // legacy kind: tasks saved before workflows
 /**
@@ -90,9 +109,11 @@ export function referencesIn(text) {
   return out;
 }
 
-/** What step `index` may reference: the earlier steps and the fields each one produces (for the editor's variable chips). */
+/** What step `index` may reference: the steps of earlier layers and the fields each one produces (for the editor's variable chips). */
 export function availableVars(steps, index) {
-  return steps.slice(0, index).map((s) => ({ id: s.id, kind: s.kind, fields: FIELDS[s.kind] ?? [] }));
+  const layer = levelsOf(steps).find((l) => l.includes(index));
+  const limit = layer ? layer[0] : index;
+  return steps.slice(0, limit).map((s) => ({ id: s.id, kind: s.kind, fields: FIELDS[s.kind] ?? [] }));
 }
 
 /** What to insert for a chip: the template for a prompt step, the environment variable for a command step. */
@@ -105,17 +126,24 @@ export function validateWorkflow(steps) {
   const problems = [];
   if (!steps.length) return ["The workflow has no steps."];
   const seen = new Map();
+  const layers = levelsOf(steps);
+  const layerOf = (i) => layers.findIndex((l) => l.includes(i));
   steps.forEach((s, i) => {
     const at = `Step ${i + 1}`;
     if (!ID_RE.test(String(s.id ?? ""))) problems.push(`${at}: id "${s.id}" must match [a-z][a-z0-9_]{0,31}.`);
     else if (seen.has(s.id)) problems.push(`${at}: id "${s.id}" is already used by step ${seen.get(s.id) + 1}.`);
     else seen.set(s.id, i);
-    if (!["command", "prompt", "workflow", "task"].includes(s.kind)) problems.push(`${at}: unknown kind "${s.kind}".`);
+    if (!["command", "prompt", "workflow", "task", "approval"].includes(s.kind)) problems.push(`${at}: unknown kind "${s.kind}".`);
     if (s.kind === "task" && !s.ref) problems.push(`${at}: no task chosen.`);
-    if (s.kind !== "task" && s.kind !== "workflow" && !String(textOf(s)).trim()) problems.push(`${at}: ${s.kind === "prompt" ? "the prompt" : "the command"} is empty.`);
+    if (s.kind !== "task" && s.kind !== "workflow" && s.kind !== "approval" && !String(textOf(s)).trim()) problems.push(`${at}: ${s.kind === "prompt" ? "the prompt" : "the command"} is empty.`);
     if (!["always", "prev_ok", "prev_output"].includes(s.when ?? "always")) problems.push(`${at}: unknown "run when" value "${s.when}".`);
     if (!["stop", "continue"].includes(s.onFailure ?? "stop")) problems.push(`${at}: unknown "on failure" value "${s.onFailure}".`);
-    if ((s.when === "prev_ok" || s.when === "prev_output") && i === 0) problems.push(`${at}: the first step has no previous step to depend on.`);
+    if ((s.when === "prev_ok" || s.when === "prev_output") && layerOf(i) === 0) problems.push(`${at}: the first step has no previous step to depend on.`);
+    if (s.parallel) {
+      if (i === 0) problems.push(`${at}: the first step has nothing to run alongside.`);
+      else if (s.kind === "approval" || steps[i - 1].kind === "approval") problems.push(`${at}: an approval step runs on its own.`);
+    }
+    if (layers[layerOf(i)]?.[MAX_LAYER] === i) problems.push(`${at}: at most ${MAX_LAYER} steps can run side by side.`);
     if (s.kind === "command" && referencesIn(textOf(s)).length) {
       const r = referencesIn(textOf(s))[0];
       problems.push(`${at}: a command cannot use ${r.raw} (a previous answer could run as shell code). Read it from the environment instead: "$${envName(r.id, r.field)}".`);
@@ -125,6 +153,7 @@ export function validateWorkflow(steps) {
       const j = seen.get(r.id) ?? steps.findIndex((x) => x.id === r.id);
       if (j === -1) problems.push(`${at}: ${r.raw} refers to a step that does not exist.`);
       else if (j >= i) problems.push(`${at}: ${r.raw} refers to ${j === i ? "the step itself" : "a later step"}; only earlier steps can be used.`);
+      else if (layerOf(j) === layerOf(i)) problems.push(`${at}: ${r.raw} refers to a step in its own layer; steps side by side cannot use each other's results.`);
       else if (FIELDS[steps[j].kind] && !FIELDS[steps[j].kind].includes(r.field)) problems.push(`${at}: ${r.raw}: a ${steps[j].kind} step has no "${r.field}" (it has ${FIELDS[steps[j].kind].join(", ")}).`);
     }
   });
@@ -143,54 +172,87 @@ export function render(text, results) {
  * Run a workflow. `execStep(step, text, env)` really runs one step and resolves to a result object, or rejects. For a prompt,
  * `text` is the prompt with {{steps...}} substituted and `env` is {}; for a command, `text` is the command exactly as
  * written and `env` holds the previous results as HERDR_<ID>_<FIELD> variables. Returns { status, steps: [{ id, status, result?, reason? }] }.
- * Retry: `hooks.from` (index) and `hooks.seed` (results by step id) resume a workflow at a step.
- * Step status: "done" | "failed" | "skipped". Workflow status: "done" | "failed".
- *   - `when` decides whether a step runs: "prev_ok" needs the previous step to have run and succeeded;
- *     "prev_output" additionally needs its stdout/response to be non-empty.
- *   - `onFailure: "stop"` ends the workflow at a failed step (later steps are recorded "skipped: workflow stopped"); "continue" goes on.
- *     A workflow with any failed step is failed, even when it continued.
+ * Steps run in layers (`levelsOf`): the steps of a layer run at the same time and see only the results of earlier layers.
+ * Retry: `hooks.from` (index) and `hooks.seed` (results by step id) resume a workflow at a step; a step inside a layer resumes at
+ * the start of its layer. `hooks.approve` (a step id) lets the run pass that approval step.
+ * Step status: "done" | "failed" | "skipped" | "waiting". Workflow status: "done" | "failed" | "waiting".
+ *   - `when` decides whether a step runs, looking at the previous layer: "prev_ok" needs all of it to have succeeded;
+ *     "prev_output" additionally needs its joined stdout/response to be non-empty.
+ *   - `onFailure: "stop"` ends the workflow after a layer with a failed step (later steps are recorded "skipped: workflow stopped");
+ *     "continue" goes on. A workflow with any failed step is failed, even when it continued.
+ *   - An approval step never calls `execStep`: it is done when `hooks.approve` names it, else it is "waiting" and every later
+ *     step is skipped ("waiting for approval"). The workflow is then "waiting" unless a step failed.
  */
 export async function runWorkflow(steps, execStep, hooks = {}) {
   const results = {};
-  const records = [];
+  const records = new Array(steps.length);
+  const layers = levelsOf(steps);
   let stopped = false;
+  let waiting = false;
   let anyFailed = false;
-  // Retry: steps before `hooks.from` keep the results of the earlier run (`hooks.seed`) and are not run again.
+  // Retry: layers before `hooks.from` keep the results of the earlier run (`hooks.seed`) and are not run again.
   const from = Math.max(0, hooks.from ?? 0);
-  for (let i = 0; i < steps.length; i++) {
-    const step = steps[i];
-    const prev = records[i - 1];
-    if (i < from) {
-      const kept = hooks.seed?.[step.id];
-      if (kept) results[step.id] = kept;
-      records.push({ id: step.id, status: kept && !kept.failed ? "done" : "skipped", reason: "kept from the previous run", result: kept, kept: true });
+  let first = layers.findIndex((l) => l[l.length - 1] >= from);
+  if (first === -1) first = layers.length;
+  for (let li = 0; li < layers.length; li++) {
+    const layer = layers[li];
+    if (li < first) {
+      for (const i of layer) {
+        const step = steps[i];
+        const kept = hooks.seed?.[step.id];
+        if (kept) results[step.id] = kept;
+        records[i] = { id: step.id, status: kept && !kept.failed ? "done" : "skipped", reason: "kept from the previous run", result: kept, kept: true };
+      }
       continue;
     }
-    if (stopped) { records.push({ id: step.id, status: "skipped", reason: "workflow stopped" }); continue; }
-    const when = step.when ?? "always";
-    if (when !== "always") {
-      const out = prev?.result?.stdout ?? prev?.result?.response ?? "";
-      const okPrev = prev?.status === "done";
-      if (!okPrev) { records.push({ id: step.id, status: "skipped", reason: "previous step did not succeed" }); continue; }
-      if (when === "prev_output" && !String(out).trim()) { records.push({ id: step.id, status: "skipped", reason: "previous step produced no output" }); continue; }
+    const before = li > 0 ? layers[li - 1].map((i) => records[i]) : [];
+    const snapshot = { ...results };
+    const runnable = [];
+    for (const i of layer) {
+      const step = steps[i];
+      if (stopped) { records[i] = { id: step.id, status: "skipped", reason: "workflow stopped" }; continue; }
+      if (waiting) { records[i] = { id: step.id, status: "skipped", reason: "waiting for approval" }; continue; }
+      const when = step.when ?? "always";
+      if (when !== "always") {
+        if (!before.length || before.some((r) => r?.status !== "done")) { records[i] = { id: step.id, status: "skipped", reason: "previous step did not succeed" }; continue; }
+        const out = before.map((r) => r.result?.stdout ?? r.result?.response ?? "").join("\n");
+        if (when === "prev_output" && !String(out).trim()) { records[i] = { id: step.id, status: "skipped", reason: "previous step produced no output" }; continue; }
+      }
+      if (step.kind === "approval") {
+        if (hooks.approve === step.id) {
+          const result = { response: "approved", exit_code: 0, failed: false };
+          results[step.id] = result;
+          records[i] = { id: step.id, status: "done", result };
+        } else {
+          waiting = true;
+          records[i] = { id: step.id, status: "waiting", reason: "waiting for approval" };
+        }
+        continue;
+      }
+      runnable.push(i);
     }
-    hooks.onStart?.(step, i);
-    let result;
-    try {
-      result = step.kind === "prompt" ? await execStep(step, render(textOf(step), results), {}) : await execStep(step, textOf(step), envFor(results));
-    } catch (e) {
-      result = { exit_code: -1, failed: true, error: e instanceof Error ? e.message : String(e), stdout: "", stderr: "", response: "" };
-    }
-    result = { exit_code: 0, failed: false, ...result };
-    result.failed = Boolean(result.failed) || result.exit_code !== 0;
-    results[step.id] = result;
-    const rec = { id: step.id, status: result.failed ? "failed" : "done", result };
-    records.push(rec);
-    hooks.onEnd?.(step, i, rec);
-    if (result.failed) {
-      anyFailed = true;
-      if ((step.onFailure ?? "stop") === "stop") stopped = true;
+    await Promise.all(runnable.map(async (i) => {
+      const step = steps[i];
+      hooks.onStart?.(step, i);
+      let result;
+      try {
+        result = step.kind === "prompt" ? await execStep(step, render(textOf(step), snapshot), {}) : await execStep(step, textOf(step), envFor(snapshot));
+      } catch (e) {
+        result = { exit_code: -1, failed: true, error: e instanceof Error ? e.message : String(e), stdout: "", stderr: "", response: "" };
+      }
+      result = { exit_code: 0, failed: false, ...result };
+      result.failed = Boolean(result.failed) || result.exit_code !== 0;
+      results[step.id] = result;
+      const rec = { id: step.id, status: result.failed ? "failed" : "done", result };
+      records[i] = rec;
+      hooks.onEnd?.(step, i, rec);
+    }));
+    for (const i of runnable) {
+      if (records[i].status === "failed") {
+        anyFailed = true;
+        if ((steps[i].onFailure ?? "stop") === "stop") stopped = true;
+      }
     }
   }
-  return { status: anyFailed ? "failed" : "done", steps: records };
+  return { status: anyFailed ? "failed" : waiting ? "waiting" : "done", steps: records };
 }

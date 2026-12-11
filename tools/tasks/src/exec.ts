@@ -52,6 +52,8 @@ export interface ExecCtx {
   env?: Record<string, string | undefined>; worktrees?: string; now?: () => Date;
   /** Retry: resume at this step id, with the earlier steps' results and the earlier run's worktree. */
   from?: string; seed?: Record<string, any>; reuse?: { path: string; branch: string };
+  /** Approve: the id of the approval step this run may pass (the run resumes there, see `from`). */
+  approve?: string;
   /** Every saved task, to resolve a workflow's references; and the workflows already being run above this one (loop guard). */
   tasks?: Task[]; chain?: string[];
 }
@@ -75,7 +77,8 @@ export function resolveSteps(task: Task, steps: Step[], ctx: ExecCtx): Step[] | 
     if (!found) return `step ${st.id} uses a task that no longer exists (${st.ref ?? "none chosen"}): edit the workflow and pick another`;
     const t = migrateTask(found) as Task;
     if (chain.includes(t.id)) return `step ${st.id} uses "${t.name}", which would loop back into this workflow`;
-    const base = { id: st.id, when: st.when, onFailure: st.onFailure };
+    if ((t.steps ?? []).some((x) => is(x, "approval"))) return `step ${st.id} uses "${t.name}", which has an approval step; approvals work only in the workflow you run`;
+    const base = { id: st.id, when: st.when, onFailure: st.onFailure, parallel: st.parallel };
     const one = soleStep(t) as Step | null;
     // A referenced one-step workflow runs in place as its step; any other nests as a workflow.
     if (is(one, "command")) out.push({ ...base, kind: "command", command: one.command, cwd: t.folder === task.folder ? one.cwd : join(t.folder, one.cwd ?? "") } as Step);
@@ -136,25 +139,26 @@ export async function executeTask(rawTask: Task, ctx: ExecCtx = {}): Promise<Exe
     const refusal = readOnlyRefusal(task, steps);
     if (refusal) return { status: "failed", exit_code: 1, seconds: seconds(), error: refusal };
   }
-  const docSteps: { step: Step; input: string; output: string; status: string }[] = [];
+  // Filled by step index, because steps in one layer finish in any order.
+  const docSteps: ({ step: Step; input: string; output: string; status: string } | undefined)[] = [];
   const res = await runWorkflow(steps, async (step: Step, text: string, stepEnv: Record<string, string>) => {
     if ((step as any).subtask) {
       const sub = (step as any).subtask as Task;
       const r = await executeTask(sub, { ...ctx, env: { ...env, ...stepEnv }, chain: [...(ctx.chain ?? []), task.id], from: undefined, seed: undefined, reuse: undefined });
       const last = r.results ? Object.values(r.results).pop() : undefined;
       const answer = String(last?.response || last?.stdout || r.tail || "");
-      docSteps.push({ step, input: `(runs the workflow "${sub.name}")`, output: answer || r.error || "", status: r.status === "done" ? "done" : "failed" });
+      docSteps[steps.indexOf(step)] = { step, input: `(runs the workflow "${sub.name}")`, output: answer || r.error || "", status: r.status === "done" ? "done" : "failed" };
       return { response: answer, stdout: answer, exit_code: r.exit_code ?? (r.status === "done" ? 0 : 1), failed: r.status !== "done", error: r.error, stderr: "" };
     }
     const cwdOf = step.cwd ? (isAbsolute(step.cwd) ? step.cwd : join(root, step.cwd)) : root;
     const opts = { cwd: cwdOf, env: { ...env, ...stepEnv }, timeoutMs: timeoutOf(task) };
     const o = is(step, "prompt") ? await runPrompt({ ...step, permission: step.permission ?? task.permission }, text, opts) : await runCommand(text, opts);
-    docSteps.push({ step, input: text, output: o.response || [o.stdout, o.stderr, o.error ?? ""].filter(Boolean).join("\n").trim(), status: o.failed ? "failed" : "done" });
+    docSteps[steps.indexOf(step)] = { step, input: text, output: o.response || [o.stdout, o.stderr, o.error ?? ""].filter(Boolean).join("\n").trim(), status: o.failed ? "failed" : "done" };
     return { ...o };
-  }, { from: ctx.from ? Math.max(0, steps.findIndex((s) => s.id === ctx.from)) : 0, seed: ctx.seed });
+  }, { from: ctx.from ? Math.max(0, steps.findIndex((s) => s.id === ctx.from)) : 0, seed: ctx.seed, approve: ctx.approve });
   const failed = res.steps.find((s: any) => s.status === "failed");
   return {
-    status: res.status === "done" ? "done" : "failed",
+    status: res.status,
     exit_code: failed?.result?.exit_code ?? 0,
     seconds: seconds(),
     error: failed ? (one ? failed.result?.error ?? (is(one, "prompt") ? "the agent failed" : undefined) : `step ${failed.id} failed${failed.result?.error ? `: ${failed.result.error}` : ""}`) : undefined,
@@ -165,7 +169,7 @@ export async function executeTask(rawTask: Task, ctx: ExecCtx = {}): Promise<Exe
       tail: s.result ? tailOf(s.result.response || outputTail(s.result)) : undefined,
     })),
     ...(wt ? { worktree: wt.path, branch: wt.branch } : {}),
-    output: runDocument(task, res.status, seconds(), docSteps, { branch: wt?.branch, error: failed ? failed.result?.error : undefined }),
+    output: runDocument(task, res.status, seconds(), docSteps.filter((d) => d !== undefined), { branch: wt?.branch, error: failed ? failed.result?.error : undefined }),
     results: Object.fromEntries(res.steps.filter((s: any) => s.result).map((s: any) => [s.id, capResult(s.result)])),
   };
 }

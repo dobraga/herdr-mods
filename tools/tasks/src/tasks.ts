@@ -8,8 +8,12 @@ import { migrateTask } from "./workflows.js";
 
 export interface Step {
   id: string;
-  /** "task": a reference (`ref`) to a saved workflow; resolved when the workflow runs. "workflow" is a resolved nested reference. */
-  kind: "command" | "prompt" | "task" | "workflow";
+  /** "task": a reference (`ref`) to a saved workflow; resolved when the workflow runs. "workflow" is a resolved nested reference.
+   *  "approval" waits for a person to approve the run (`message` is plain text shown on the card). */
+  kind: "command" | "prompt" | "task" | "workflow" | "approval";
+  message?: string;
+  /** Runs alongside the step above it (a layer of at most 3 steps). */
+  parallel?: boolean;
   ref?: string;
   /** Extra context appended to a referenced prompt; the only place results can be inserted for a reference. */
   input?: string;
@@ -35,7 +39,8 @@ export interface Task {
   permission?: "read-only" | "edit" | "full";
   /** "worktree" (a new git worktree and branch per run) or "root" (the folder itself). */
   workspace?: "worktree" | "root";
-  schedule?: { cron: string } | null;
+  /** `cron` repeats; `at` (an ISO time) runs once. */
+  schedule?: { cron: string; at?: undefined } | { at: string; cron?: undefined } | null;
   paused?: boolean;
   catchUpMinutes?: number;
   timeoutMinutes?: number;
@@ -56,8 +61,8 @@ export function loadTasks(file: string): Task[] {
   return existsSync(file) ? parseTasks(readFileSync(file, "utf8")) : [];
 }
 
-/** Tasks this daemon schedules: everything with a cron. A paused one is still returned; the planner skips it. */
-export const scheduledTasks = (tasks: Task[]) => tasks.filter((t) => t.schedule?.cron);
+/** Tasks this daemon schedules: everything with a cron or an `at` time. A paused one is still returned; the planner skips it. */
+export const scheduledTasks = (tasks: Task[]) => tasks.filter((t) => t.schedule?.cron || t.schedule?.at);
 
 /** Pause or resume one task in the shared store (atomic write; every other field is kept as it was). */
 export function setPaused(file: string, id: string, paused: boolean): boolean {

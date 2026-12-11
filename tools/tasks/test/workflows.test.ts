@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { assignIds, availableVars, envFor, envName, insertionFor, referencesIn, render, runWorkflow, validateWorkflow, migrateTask, soleStep } from "../src/workflows.js"
+import { assignIds, availableVars, envFor, envName, insertionFor, levelsOf, referencesIn, render, runWorkflow, validateWorkflow, migrateTask, soleStep } from "../src/workflows.js"
 import { parseTasks } from "../src/tasks.ts";
 
 const cmd = (command: string, extra = {}) => ({ kind: "command", command, ...extra });
@@ -196,5 +196,112 @@ describe("legacy kinds load as workflows", () => {
     expect(soleStep({ steps: [cmd("a", { id: "s1" }), cmd("b", { id: "s2" })] })).toBeNull();
     expect(soleStep({ steps: [{ id: "s1", kind: "task", ref: "x" }] })).toBeNull();
     expect(soleStep({ steps: [prompt("p", { id: "s1" })] })).toMatchObject({ kind: "prompt" });
+  });
+});
+
+const approval = (extra = {}) => ({ kind: "approval", ...extra });
+const statuses = (res: any) => res.steps.map((s: any) => s.status);
+
+describe("approval steps", () => {
+  const steps = assignIds([cmd("a"), approval({ message: "ship it?" }), cmd("b")]);
+  const ran: string[] = [];
+  const exec = async (s: any) => { ran.push(s.id); return { stdout: s.id }; };
+
+  test("an approval step stops the run as waiting", async () => {
+    ran.length = 0;
+    const res = await runWorkflow(steps, exec);
+    expect(res.status).toBe("waiting");
+    expect(statuses(res)).toEqual(["done", "waiting", "skipped"]);
+    expect(res.steps[2].reason).toBe("waiting for approval");
+    expect(ran).toEqual(["s1"]);
+  });
+
+  test("approve resumes at the approval step", async () => {
+    ran.length = 0;
+    const res = await runWorkflow(steps, exec, { from: 1, approve: "s2", seed: { s1: { stdout: "kept", exit_code: 0, failed: false } } });
+    expect(res.status).toBe("done");
+    expect(statuses(res)).toEqual(["done", "done", "done"]);
+    expect(res.steps[1].result).toMatchObject({ response: "approved", exit_code: 0, failed: false });
+    expect(ran).toEqual(["s3"]);
+  });
+
+  test("an unmet when skips an approval step and the run goes on; a failure beats waiting", async () => {
+    const gated = assignIds([cmd("a"), approval({ when: "prev_output" }), cmd("b")]);
+    const res = await runWorkflow(gated, async () => ({ stdout: "" }));
+    expect(res.status).toBe("done");
+    expect(statuses(res)).toEqual(["done", "skipped", "done"]);
+    const failing = assignIds([cmd("a", { onFailure: "continue" }), approval(), cmd("b")]);
+    expect((await runWorkflow(failing, async () => ({ exit_code: 1 }))).status).toBe("failed");
+  });
+
+  test("an approval step runs on its own", () => {
+    expect(validateWorkflow(assignIds([cmd("a"), approval({ parallel: true })])).join("\n")).toContain("an approval step runs on its own");
+    expect(validateWorkflow(assignIds([approval(), cmd("a", { parallel: true })])).join("\n")).toContain("an approval step runs on its own");
+    expect(validateWorkflow(assignIds([cmd("a"), approval({ message: "ok?" }), cmd("b")]))).toEqual([]);
+  });
+});
+
+describe("side-by-side steps", () => {
+  test("levelsOf groups a parallel step with the step above it", () => {
+    expect(levelsOf(assignIds([cmd("a"), cmd("b", { parallel: true }), cmd("c"), cmd("d", { parallel: true }), cmd("e", { parallel: true })]))).toEqual([[0, 1], [2, 3, 4]]);
+    expect(levelsOf([cmd("a"), approval({ parallel: true })])).toEqual([[0], [1]]);
+  });
+
+  test("side-by-side steps run at the same time", async () => {
+    const steps = assignIds([cmd("a"), cmd("b", { parallel: true }), cmd("c")]);
+    const started: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const exec = async (s: any) => {
+      started.push(s.id);
+      if (s.id !== "s3") {
+        if (started.length === 2) release();
+        await gate; // neither finishes before both started
+      }
+      return { stdout: s.id };
+    };
+    const res = await runWorkflow(steps, exec);
+    expect(started.slice(0, 2).sort()).toEqual(["s1", "s2"]);
+    expect(res.status).toBe("done");
+    expect(res.steps.map((s: any) => s.id)).toEqual(["s1", "s2", "s3"]);
+  });
+
+  test("a side-by-side step cannot use a result from its own layer", () => {
+    const own = assignIds([cmd("a"), prompt("use {{steps.s1.stdout}}", { parallel: true })]);
+    expect(validateWorkflow(own).join("\n")).toContain("refers to a step in its own layer");
+    const after = assignIds([cmd("a"), prompt("b", { parallel: true }), prompt("use {{steps.s1.stdout}} and {{steps.s2.response}}")]);
+    expect(validateWorkflow(after)).toEqual([]);
+    expect(availableVars(after, 1)).toEqual([]);
+    expect(availableVars(after, 2).map((v) => v.id)).toEqual(["s1", "s2"]);
+    expect(validateWorkflow(assignIds([cmd("a", { parallel: true })])).join("\n")).toContain("the first step has nothing to run alongside");
+  });
+
+  test("retry from a side-by-side step reruns its whole layer", async () => {
+    const steps = assignIds([cmd("a"), cmd("b"), cmd("c", { parallel: true }), cmd("d")]);
+    const ran: string[] = [];
+    const res = await runWorkflow(steps, async (s: any) => { ran.push(s.id); return { stdout: s.id }; }, { from: 2, seed: { s1: { stdout: "kept1" }, s2: { stdout: "kept2" } } });
+    expect(ran.sort()).toEqual(["s2", "s3", "s4"]);
+    expect(res.steps[0]).toMatchObject({ status: "done", kept: true });
+    expect(res.steps[1].kept).toBeUndefined();
+  });
+
+  test("a layer holds at most 3 steps", () => {
+    const four = assignIds([cmd("a"), cmd("b", { parallel: true }), cmd("c", { parallel: true }), cmd("d", { parallel: true })]);
+    const p = validateWorkflow(four);
+    expect(p).toEqual(["Step 4: at most 3 steps can run side by side."]);
+    expect(validateWorkflow(four.slice(0, 3))).toEqual([]);
+  });
+
+  test("when looks at the whole previous layer, and a failure stops the later layers", async () => {
+    const steps = assignIds([cmd("a", { onFailure: "continue" }), cmd("b", { parallel: true, onFailure: "continue" }), cmd("c", { when: "prev_ok" })]);
+    const mixed = await runWorkflow(steps, async (s: any) => (s.id === "s2" ? { exit_code: 1 } : { stdout: "x" }));
+    expect(statuses(mixed)).toEqual(["done", "failed", "skipped"]);
+    expect(mixed.steps[2].reason).toBe("previous step did not succeed");
+    const good = await runWorkflow(steps, async () => ({ stdout: "x" }));
+    expect(statuses(good)).toEqual(["done", "done", "done"]);
+    const stop = assignIds([cmd("a"), cmd("b", { parallel: true }), cmd("c")]);
+    const res = await runWorkflow(stop, async (s: any) => (s.id === "s1" ? { exit_code: 2 } : { stdout: "x" }));
+    expect(statuses(res)).toEqual(["failed", "done", "skipped"]);
+    expect(res.steps[2].reason).toBe("workflow stopped");
   });
 });

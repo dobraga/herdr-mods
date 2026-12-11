@@ -38,9 +38,9 @@ export class Scheduler {
 
   /** One tick: decide, record, and start what is due. Returns without waiting for the runs. */
   tick(): void {
-    const tasks = this.d.loadTasks().filter((t) => t.schedule?.cron);
+    const tasks = this.d.loadTasks().filter((t) => t.schedule?.cron || t.schedule?.at);
     const byId = new Map(tasks.map((t) => [t.id, t]));
-    const sched: SchedTask[] = tasks.map((t) => ({ id: t.id, cron: t.schedule!.cron, paused: t.paused, catchUpMinutes: effectiveCatchUp(t.catchUpMinutes, this.d.defaultCatchUp?.()) }));
+    const sched: SchedTask[] = tasks.map((t) => ({ id: t.id, cron: t.schedule?.cron, at: t.schedule?.at, paused: t.paused, catchUpMinutes: effectiveCatchUp(t.catchUpMinutes, this.d.defaultCatchUp?.()) }));
     const now = this.d.now();
     const res = plan(sched, this.state, now, { paused: this.d.paused?.() });
     this.state = res.state;

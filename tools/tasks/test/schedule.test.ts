@@ -137,3 +137,60 @@ test("effectiveCatchUp: the task wins, then the Settings default", () => {
   expect(eff(-1, 720)).toBe(-1);
   expect(eff(undefined, undefined)).toBeUndefined();
 });
+
+describe("at trigger", () => {
+  const once = (id: string, when: string, extra: Partial<SchedTask> = {}): SchedTask => ({ id, at: at(when).toISOString(), catchUpMinutes: 120, ...extra });
+
+  test("an at trigger fires once at its time", () => {
+    const t = once("o", "2026-08-10 15:00");
+    const reg = plan([t], state(), at("2026-08-10 14:00"));
+    expect(only(reg).kind).toBe("register");
+    expect(plan([t], reg.state, at("2026-08-10 14:30")).decisions).toEqual([]);
+    const fired = plan([t], reg.state, at("2026-08-10 15:00"));
+    expect(only(fired)).toMatchObject({ kind: "fire", trigger: "cron" });
+    expect(fired.state.last.o).toBe(t.at!);
+    expect(plan([t], fired.state, at("2026-08-10 15:01")).decisions).toEqual([]);
+    expect(plan([t], fired.state, at("2026-08-11 15:00")).decisions).toEqual([]);
+  });
+
+  test("a time already past on first sight fires inside the catch-up window and is missed outside it", () => {
+    expect(only(plan([once("o", "2026-08-10 15:00")], state(), at("2026-08-10 15:30")))).toMatchObject({ kind: "fire", trigger: "catchup", lateSeconds: 1800 });
+    const p = plan([once("o", "2026-08-10 15:00")], state(), at("2026-08-10 19:00"));
+    expect(only(p).kind).toBe("missed");
+    expect(p.state.last.o).toBe(at("2026-08-10 15:00").toISOString());
+  });
+
+  test("an at trigger missed beyond catch-up is recorded missed", () => {
+    const t = once("o", "2026-08-10 15:00");
+    const reg = plan([t], state(), at("2026-08-10 14:00"));
+    const d = only(plan([t], reg.state, at("2026-08-10 18:00")));
+    expect(d.kind).toBe("missed");
+    expect(d.reason).toContain("catch-up window");
+    expect(only(plan([once("o", "2026-08-10 15:00", { catchUpMinutes: -1 })], reg.state, at("2026-08-10 15:05"))).reason).toContain("catch-up disabled");
+  });
+
+  test("nextRun of an at trigger is its time until it fired", () => {
+    const iso = at("2026-08-10 15:00").toISOString();
+    expect(nextRun({ at: iso }, at("2026-08-10 10:00"))).toEqual(at("2026-08-10 15:00"));
+    expect(nextRun({ at: iso, last: at("2026-08-10 10:00").toISOString() }, at("2026-08-10 10:00"))).toEqual(at("2026-08-10 15:00"));
+    expect(nextRun({ at: iso, last: iso }, at("2026-08-10 16:00"))).toBeNull();
+    expect(nextRun({ at: "nope" }, new Date())).toBeNull();
+  });
+
+  test("an edited at fires again", () => {
+    const first = once("o", "2026-08-10 15:00");
+    const fired = plan([first], state({ o: "2026-08-10 14:00" }), at("2026-08-10 15:00"));
+    expect(only(fired).kind).toBe("fire");
+    const edited = once("o", "2026-08-11 09:00");
+    expect(plan([edited], fired.state, at("2026-08-10 16:00")).decisions).toEqual([]);
+    const again = plan([edited], fired.state, at("2026-08-11 09:00"));
+    expect(only(again).kind).toBe("fire");
+    expect(plan([edited], again.state, at("2026-08-11 09:05")).decisions).toEqual([]);
+  });
+
+  test("a paused at trigger waits, and a global pause passes it over", () => {
+    const t = once("o", "2026-08-10 15:00");
+    expect(plan([{ ...t, paused: true }], state({ o: "2026-08-10 14:00" }), at("2026-08-10 15:10")).decisions).toEqual([]);
+    expect(only(plan([t], state({ o: "2026-08-10 14:00" }), at("2026-08-10 15:10"), { paused: true })).kind).toBe("paused");
+  });
+});
