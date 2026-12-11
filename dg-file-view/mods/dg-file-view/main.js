@@ -484,7 +484,8 @@ export default class FileView extends View {
     this.appliedJumpSeq = null;
     this.tabId = null;
     this.paneId = null;
-    this.mode = null; // "file" | "diff" | "open-with"
+    this.mode = null; // "file" | "diff" | "open-with" (the shown mode)
+    this.modeWanted = null; // mode asked by the Diff/File chips, until its content is ready (commitMode)
     this.mdPreview = null;
     this.svgPreview = null;
     this.isSvgFile = false;
@@ -509,7 +510,7 @@ export default class FileView extends View {
     this.diffMessage = null;
     this.diffWidest = 0;
     this.diffRowsLayout = "unified"; // layout this.rows were built for
-    this.diffWidth = 0; // last measured viewport width (0 until measured)
+    this.diffWidth = 0; // pane width in logical px, from the root (0 until the first layout)
     this.diffWhole = false; // `w`: the whole file as one diff (-U100000): no gaps, no staging
     this.diffRepo = null; // {root, on} of the checkout the shown diff came from (expand reads blobs there)
     this.gapBusy = null; // {doc, hunk} while unchanged lines are being read
@@ -879,6 +880,30 @@ export default class FileView extends View {
     return this.mode ?? slot?.kind ?? "file";
   }
 
+  // Called by load() once the content (or error) of `mode` is ready, right before it is stored: frees the other
+  // mode's data and shows `mode`. Until then the old body stays on screen (no empty "Loading…" in between).
+  commitMode(mode) {
+    if (mode === "diff") {
+      this.code?.release();
+      this.code = null;
+      this.markdownText = null;
+      this.mediaMode = null;
+      this.mediaData = null;
+      this.unsupported = null;
+      this.openWithManual = false;
+    } else {
+      this.clearDiff();
+    }
+    if (this.modeWanted === mode) {
+      // A Diff/File switch completes: Code/Preview fall back to the file's default on the next file load.
+      this.mdPreview = null;
+      this.svgPreview = null;
+    }
+    this.error = null;
+    this.mode = mode;
+    this.modeWanted = null;
+  }
+
   // The layout the current diff is drawn in. Auto waits for a measured width (Unified until then) so it does not
   // flip while the pane settles; one-sided diffs (new/deleted file) and note rows are always unified.
   resolveDiffLayout() {
@@ -1088,14 +1113,15 @@ export default class FileView extends View {
     }
   }
 
-  load(slot, cx, { force = false } = {}) {
+  // Every exit that stores content or an error calls commitMode(mode) first, after its seq check; a stale load
+  // (seq moved on) leaves the shown mode alone.
+  load(slot, cx, { force = false, mode: want = null } = {}) {
     if (!slot?.path || !slot?.root) return;
-    const mode = this.effectiveMode(slot);
+    const mode = want ?? this.modeWanted ?? this.effectiveMode(slot);
     const seq = ++this.loadSeq;
     const fullPath = joinPath(slot.root, slot.path);
     const on = slot.on ?? null;
     this.loading = true;
-    this.error = null;
     if (force) this.saveError = null;
     this.watch(slot.root, on, cx);
 
@@ -1105,10 +1131,11 @@ export default class FileView extends View {
           this.stopAudio();
         }
         if (mode === "open-with") {
+          // Local and instant: commit at once.
+          this.commitMode(mode);
           this.code?.release();
           this.code = null;
           this.markdownText = null;
-          this.clearDiff();
           this.mediaMode = null;
           this.mediaData = null;
           this.unsupported = null;
@@ -1124,16 +1151,11 @@ export default class FileView extends View {
         }
 
         if (mode === "diff") {
-          this.code?.release();
-          this.code = null;
-          this.markdownText = null;
-          this.mediaMode = null;
-          this.mediaData = null;
-          this.unsupported = null;
-          this.openWithManual = false;
+          // The shown body (file or diff) stays until commitMode below.
           const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: slot.root, on }).catch(() => null);
           if (seq !== this.loadSeq) return;
           if (!top || top.code !== 0) {
+            this.commitMode(mode);
             this.clearDiff();
             this.error = "Not a git repository";
             return;
@@ -1192,6 +1214,7 @@ export default class FileView extends View {
           // Same diff as the one shown: keep the rows (and the scroll position) as they are; only what the
           // guard expects is refreshed (a commit elsewhere moves HEAD without changing this diff).
           if (key === this.diffKey && raw === this.diffRaw && this.rows.length) {
+            this.commitMode(mode);
             if (this.diffStage && stageInfo) this.diffStage.expect = stageInfo.expect;
             return;
           }
@@ -1209,6 +1232,7 @@ export default class FileView extends View {
             const total = n && n.code === 0 ? Number(n.stdout.trim()) : NaN;
             if (Number.isInteger(total) && total > 0) doc.total = total;
           }
+          this.commitMode(mode);
           this.diffRepo = { root: gitRoot, on };
           if (doc || message) this.setDiff(doc, raw, key, relFromGit, message);
           else this.clearDiff();
@@ -1220,8 +1244,7 @@ export default class FileView extends View {
           return;
         }
 
-        // mode === "file"
-        this.clearDiff();
+        // mode === "file". The diff stays on screen until commitMode below.
         this.openWithQuery = "";
         this.openWithAt = 0;
         this.openWithNotice = null;
@@ -1232,20 +1255,12 @@ export default class FileView extends View {
 
         const ext = slot.path.includes(".") ? slot.path.split(".").pop().toLowerCase() : "txt";
         if (!on) {
-          if (IMAGE_EXTS.has(ext)) {
-            await this.loadMediaKind("image", fullPath, seq, cx);
-            return;
-          }
-          if (AUDIO_EXTS.has(ext)) {
-            await this.loadMediaKind("audio", fullPath, seq, cx);
-            return;
-          }
-          if (VIDEO_EXTS.has(ext)) {
-            await this.loadMediaKind("video", fullPath, seq, cx);
-            return;
-          }
-          if (PDF_EXTS.has(ext)) {
-            await this.loadMediaKind("pdf", fullPath, seq, cx);
+          const kind = IMAGE_EXTS.has(ext) ? "image" : AUDIO_EXTS.has(ext) ? "audio" : VIDEO_EXTS.has(ext) ? "video" : PDF_EXTS.has(ext) ? "pdf" : null;
+          if (kind) {
+            // Media shows its own loading state, so it commits before the (local) decode.
+            if (seq !== this.loadSeq) return;
+            this.commitMode(mode);
+            await this.loadMediaKind(kind, fullPath, seq, cx);
             return;
           }
         }
@@ -1260,6 +1275,7 @@ export default class FileView extends View {
             if (!on) {
               const info = await inspectFile(fullPath).catch(() => null);
               if (seq !== this.loadSeq) return;
+              this.commitMode(mode);
               if (info && !info.exists) {
                 this.error = info.brokenSymlink ? "Broken symlink · target does not exist" : "This file is no longer available";
                 return;
@@ -1275,6 +1291,7 @@ export default class FileView extends View {
               this.enterUnsupported("non-utf8", "Not UTF-8 text", fullPath, seq, cx, info);
               return;
             }
+            this.commitMode(mode);
             this.enterUnsupported("non-utf8", "Remote non-UTF-8 file", fullPath, seq, cx);
             return;
           }
@@ -1282,6 +1299,8 @@ export default class FileView extends View {
         }
 
         if (seq !== this.loadSeq) return;
+        // The text is here: every exit below (same text, new editor, media, unsupported, error) is in file mode.
+        this.commitMode(mode);
         if (!force && this.code && !this.dirty && this.loadedFilePath === fullPath && text === this.diskText) {
           return;
         }
@@ -1305,10 +1324,12 @@ export default class FileView extends View {
             const info = await inspectFile(fullPath).catch(() => null);
             if (seq !== this.loadSeq) return;
             if (!info || !info.exists) {
+              this.commitMode(mode);
               this.error = info?.brokenSymlink ? "Broken symlink · target does not exist" : "This file is no longer available";
               return;
             }
             if (info.isDir) {
+              this.commitMode(mode);
               this.error = "Path is a directory";
               return;
             }
@@ -1319,6 +1340,7 @@ export default class FileView extends View {
             this.enterUnsupported("too-large", "Exceeds 1 MiB preview limit", fullPath, seq, cx, info);
             return;
           }
+          this.commitMode(mode);
           this.error = "This file is no longer available (or exceeds 1 MiB)";
           return;
         }
@@ -1402,9 +1424,14 @@ export default class FileView extends View {
           });
         }
       } catch (e) {
-        if (seq === this.loadSeq) this.error = String(e || "Cannot load file");
+        if (seq === this.loadSeq) {
+          this.commitMode(mode);
+          this.error = String(e || "Cannot load file");
+        }
       } finally {
         if (seq === this.loadSeq) {
+          // Safety net: an exit that stored nothing still ends the switch.
+          if (this.modeWanted) this.commitMode(mode);
           this.loading = false;
           cx.notify();
         }
@@ -1459,14 +1486,14 @@ export default class FileView extends View {
 
   switchMode(nextMode, cx) {
     const slot = this.slot();
-    if (!slot || this.effectiveMode(slot) === nextMode) return;
-    this.mode = nextMode;
-    this.mdPreview = null;
-    this.svgPreview = null;
+    if (!slot || (this.modeWanted ?? this.effectiveMode(slot)) === nextMode) return;
+    // The chips show nextMode at once; the body keeps the current mode until load() has the new content
+    // (commitMode). Code/Preview are reset there too, so a Markdown preview does not flip to code meanwhile.
+    this.modeWanted = nextMode;
     this.openWithManual = false;
     this.dirty = false;
     this.saveError = null;
-    this.load(slot, cx, { force: true });
+    this.load(slot, cx, { force: true, mode: nextMode });
     cx.notify();
   }
 
@@ -2769,18 +2796,13 @@ export default class FileView extends View {
   // Rows are rebuilt when the resolved layout changes. The cache key is (cols, rows, layout); every recompute
   // bumps diffVersion, which is part of the list id.
   diffLayoutFor(cx) {
-    const width = this.diffScroll?.viewport_size()?.width ?? 0;
-    if (width > 0) this.diffWidth = width;
+    const width = this.diffWidth;
     if (this.resolveDiffLayout() !== this.diffRowsLayout) this.buildDiffRows();
     const layout = this.diffRowsLayout;
     const cols = colsFor(width, layout);
     if (this.diffLayout?.cols !== cols || this.diffLayout.rows !== this.rows || this.diffLayout.layout !== layout) {
       this.diffLayout = { cols, layout, rows: this.rows, ...(layout === "split" ? layoutSplit(this.rows, cols) : layoutUnified(this.rows, cols)) };
       this.diffVersion = (this.diffVersion ?? 0) + 1;
-    }
-    if (width === 0 && !this.diffMeasure) {
-      this.diffMeasure = true;
-      cx.timer.after(50, (cx) => { this.diffMeasure = false; cx.notify(); });
     }
     return this.diffLayout;
   }
@@ -2814,6 +2836,7 @@ export default class FileView extends View {
     if (this.targetKey !== nextKey) {
       this.targetKey = nextKey;
       this.mode = null;
+      this.modeWanted = null;
       this.mdPreview = null;
       this.clearDiff();
       this.code?.release();
@@ -2858,6 +2881,10 @@ export default class FileView extends View {
       .bg(t.background)
       .text_color(t.foreground)
       .text_size(13)
+      .on_size_change((size, cx) => {
+        const w = size.width / (Number(settings()?.zoom) || 1);
+        if (Math.abs(w - this.diffWidth) >= 1) { this.diffWidth = w; cx.notify(); }
+      })
       .on_action("fv-find", (_e, cx) => {
         if (mode === "file" && !showingOpenWith && !this.mediaMode && this.code) this.openFileSearch(cx);
       })
@@ -3077,19 +3104,6 @@ export default class FileView extends View {
                 .child(chip("fv-find-open", "Find", false, (_e, cx) => this.openFileSearch(cx))),
             ),
           )
-          .when((slot.kind === "diff" || mode === "diff") && slot.stage !== "commit", (el) =>
-            el.child(
-              h_flex()
-                .gap(2)
-                .p(2)
-                .rounded(6)
-                .bg(t.background)
-                .border(1)
-                .border_color(t.border)
-                .child(chip("fv-mode-diff", "Diff", mode === "diff", (_e, cx) => this.switchMode("diff", cx)))
-                .child(chip("fv-mode-file", "File", mode === "file", (_e, cx) => this.switchMode("file", cx))),
-            ),
-          )
           .when(mode === "diff" && !showingOpenWith, (el) =>
             el.child(
               h_flex()
@@ -3170,6 +3184,19 @@ export default class FileView extends View {
                     cx.notify();
                   }),
                 ),
+            ),
+          )
+          .when((slot.kind === "diff" || mode === "diff") && slot.stage !== "commit", (el) =>
+            el.child(
+              h_flex()
+                .gap(2)
+                .p(2)
+                .rounded(6)
+                .bg(t.background)
+                .border(1)
+                .border_color(t.border)
+                .child(chip("fv-mode-diff", "Diff", (this.modeWanted ?? mode) === "diff", (_e, cx) => this.switchMode("diff", cx)))
+                .child(chip("fv-mode-file", "File", (this.modeWanted ?? mode) === "file", (_e, cx) => this.switchMode("file", cx))),
             ),
           )
           .when(!slot.on, (el) =>

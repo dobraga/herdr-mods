@@ -1,10 +1,22 @@
 import { test, expect } from "bun:test";
-import { MODES, parseMode, marksFrom, sortEntries, accordionClose, revealTarget, repoFor, folderName, joinPath } from "../mods/dg-changes/files-model.js";
+import { MODES, parseMode, marksFrom, sortEntries, accordionClose, revealTarget, repoFor, folderName, joinPath, takeAsk } from "../mods/dg-changes/files-model.js";
 
 test("parseMode round-trips and falls back to files", () => {
   for (const m of MODES) expect(parseMode(m)).toBe(m);
   expect(parseMode(null)).toBe("files");
   expect(parseMode("x")).toBe("files");
+  expect(parseMode("search")).toBe("search");
+});
+
+test("takeAsk returns a fresh ask and refuses stale, unknown and malformed ones", () => {
+  const ask = { mode: "search", at: 20 };
+  expect(takeAsk(ask, { lastAt: 10, now: 25 })).toBe(ask);
+  expect(takeAsk(ask, { lastAt: 20, now: 25 })).toBeNull();
+  expect(takeAsk(ask, { lastAt: 30, now: 35 })).toBeNull();
+  expect(takeAsk(ask, { lastAt: 10, now: 6000 })).toBeNull();
+  expect(takeAsk({ mode: "bogus", at: 20 }, { lastAt: 10, now: 25 })).toBeNull();
+  expect(takeAsk(null, { lastAt: 10, now: 25 })).toBeNull();
+  expect(takeAsk({ mode: "search" }, { lastAt: 10, now: 25 })).toBeNull();
 });
 
 test("marksFrom maps porcelain codes", () => {

@@ -68,6 +68,9 @@ const WHEN = [["always", "Always run this step"], ["prev_ok", "Only if the previ
 const ON_FAIL = [["stop", "Stop the set (the remaining steps are skipped)"], ["continue", "Keep going (the set still ends as failed)"]];
 const CHIPS = [["all", "All"], ["script", "Scripts"], ["command", "Commands"], ["prompt", "Prompts"], ["set", "Sets"], ["scheduled", "Scheduled"]];
 const KIND_GLYPH = { script: "▸", command: "$", prompt: "✦", set: "⛓" };
+const tint = (c, a) => (/^#[0-9a-f]{6}$/i.test(c ?? "") ? c + a : c);
+const WC = "mods/workspace-chrome/";
+const KIND_ICON = { script: WC + "file-text.svg", command: WC + "terminal.svg", set: WC + "layers.svg" };
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 const human = (cron) => PRESETS.find(([, c]) => c === cron)?.[0] ?? cron;
@@ -621,6 +624,41 @@ export default class Tasks extends View {
         .on_click((_e, cx) => pick(v, cx)).child(label)));
   }
 
+  // Quiet 24 px icon button: no border, hover background. `tip` documents the action (no tooltip API).
+  iconButton(id, iconPath, tip, onClick, color) {
+    const t = theme();
+    return div().id(id).size(24).flex_none().flex().items_center().justify_center().rounded(6).cursor_pointer()
+      .hover((s) => s.bg(t.hover)).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => onClick(cx))
+      .child(svg(iconPath).size(13).flex_none().text_color(color ?? t.muted));
+  }
+
+  // Tinted accent "Run" pill with a play icon (a spinner glyph while the task runs).
+  runPill(id, running, onClick) {
+    const t = theme();
+    return h_flex().id(id).h(24).px(8).gap(5).flex_none().items_center().justify_center().rounded(7).text_size(12).font_medium()
+      .bg(tint(t.accent, "1a")).text_color(t.accent).cursor_pointer().hover((s) => s.bg(tint(t.accent, "33")))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => onClick(cx))
+      .child(running ? div().child("◌") : svg("mods/dg-tasks/play.svg").size(11).flex_none().text_color(t.accent))
+      .child("Run");
+  }
+
+  // Segmented control: one framed row, the selected option raised.
+  segmented(id, options, value, pick) {
+    const t = theme();
+    return h_flex().p(3).gap(2).rounded(8).bg(t.background).border_1().border_color(t.border)
+      .children(options.map(([v, label]) => h_flex().id(`${id}-${v}`).h(24).px(9).items_center().rounded(6).text_size(11.5).cursor_pointer()
+        .text_color(v === value ? t.foreground : t.muted).when(v === value, (el) => el.bg(t.raised).font_semibold().border_1().border_color(t.input))
+        .hover((s) => s.bg(v === value ? t.raised : t.hover)).on_click((_e, cx) => pick(v, cx)).child(label)));
+  }
+
+  // Small meta chip: optional 10 px icon and a short text.
+  meta(iconPath, text) {
+    const t = theme();
+    return h_flex().h(18).px(6).gap(4).flex_none().max_w(200).items_center().rounded(5).bg(t.background).border_1().border_color(t.border).text_size(10.5).text_color(t.muted)
+      .when(Boolean(iconPath), (el) => el.child(svg(iconPath).size(10).flex_none().text_color(t.dim)))
+      .child(div().truncate().child(text));
+  }
+
   pickModel(f, base, cx) {
     const v = this.variants?.[f.agent];
     if (v && base) {
@@ -686,10 +724,14 @@ export default class Tasks extends View {
 
   header(t, cx) {
     const back = this.view.kind !== "list";
-    return h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
+    const where = `${this.on ?? "This computer"}${this.folder ? ` · ${this.folder.split("/").filter(Boolean).pop() ?? this.folder}` : ""}`;
+    return h_flex().h(46).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
       .when(back, (el) => el.child(this.button("back", "‹", t, (cx) => { this.view = { kind: "list" }; this.form = null; cx.notify(); }, { px: 7 })))
-      .child(div().font_semibold().child("Tasks"))
-      .child(div().flex_1())
+      .child(div().size(26).flex_none().flex().items_center().justify_center().rounded(8).bg(tint(t.accent, "1f"))
+        .child(svg("mods/dg-tasks/tasks.svg").size(14).flex_none().text_color(t.accent)))
+      .child(v_flex().flex_1().min_w(0)
+        .child(div().text_size(14).font_semibold().child("Tasks"))
+        .child(div().text_size(11).text_color(t.dim).truncate().child(where)))
       .when(!back, (el) => el.child(this.button("new", "+", t, (cx) => this.edit(null, cx), { px: 8 })));
   }
 
@@ -712,16 +754,20 @@ export default class Tasks extends View {
   }
 
   // The icon in front of a task: the agent's logo for a prompt, a glyph for a command.
-  kindIcon(r, t, colorOverride, size = 14) {
+  kindIcon(r, t, colorOverride, size = 14, small = false) {
     const color = colorOverride ?? this.statusColor(r, t);
-    if (r.kind === "prompt") return image(`icons/${r.agent === "agy" ? "antigravity" : "claude"}.svg`).size(size).flex_none();
-    return div().w(size).flex_none().text_color(color).child(KIND_GLYPH[r.kind] ?? "$");
+    if (r.kind === "prompt") {
+      const logo = image(`icons/${r.agent === "agy" ? "antigravity" : "claude"}.svg`).size(small ? size : 16).flex_none();
+      return small ? logo : div().size(28).flex_none().flex().items_center().justify_center().rounded(8).bg(tint(color, "1f")).child(logo);
+    }
+    const icon = KIND_ICON[r.kind] ?? KIND_ICON.command;
+    if (small) return svg(icon).size(size).flex_none().text_color(color);
+    return div().size(28).flex_none().flex().items_center().justify_center().rounded(8).bg(tint(color, "1f"))
+      .child(svg(icon).size(14).flex_none().text_color(color));
   }
 
   renderList(t, cx) {
     const { rows, scripts } = this.model();
-    const chip = (id, label, on, pick) => h_flex().id(id).h(22).px(8).items_center().rounded(5).text_size(11.5).cursor_pointer()
-      .bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted).hover((s) => s.bg(t.hover)).on_click((_e, cx) => pick(cx)).child(label);
     const section = (label, n) => h_flex().px(14).pt(12).pb(4).gap(6).items_center().text_size(11).font_semibold().text_color(t.dim)
       .child(label).when(n > 0, (el) => el.child(div().px(5).rounded(4).bg(t.raised).child(String(n))));
     const showRow = (r) => this.chip === "all" || (this.chip === "scheduled" ? this.isScheduled(r) : r.kind === this.chip);
@@ -736,8 +782,7 @@ export default class Tasks extends View {
     this.page = Math.min(this.page ?? 0, pages - 1);
     const pageItems = items.slice(this.page * PAGE, this.page * PAGE + PAGE);
     const col = v_flex().pb(10);
-    col.child(h_flex().px(14).pt(10).gap(4).flex_wrap().items_center()
-      .children(CHIPS.map(([id, label]) => chip(`chip-${id}`, label, this.chip === id, (cx) => { this.chip = id; cx.notify(); }))));
+    col.child(h_flex().px(14).pt(10).child(this.segmented("chip", CHIPS, this.chip, (id, cx) => { this.chip = id; cx.notify(); })));
     if (finished.length || upcoming.length) {
       const link = (id, label, fn) => div().id(id).text_size(11).font_normal().cursor_pointer().text_color(t.dim).hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => fn(cx)).child(label);
       const tab = (id, label, n) => h_flex().id(`feed-${id}`).h(22).px(8).gap(5).items_center().rounded(5).text_size(11.5).cursor_pointer()
@@ -765,7 +810,11 @@ export default class Tasks extends View {
     }
     const others = shown.filter((r) => !r.pinned);
     col.child(section("TASKS", others.length));
-    if (!others.length) col.child(div().px(14).py(4).text_size(12).text_color(t.dim).child("No tasks for this folder yet. + defines one."));
+    if (!others.length && !pinned.length) col.child(v_flex().mx(8).my(6).py(14).gap(8).items_center()
+      .child(div().size(36).flex().items_center().justify_center().rounded(10).bg(tint(t.accent, "1f")).child(svg("mods/dg-tasks/tasks.svg").size(18).flex_none().text_color(t.accent)))
+      .child(div().text_size(12).text_color(t.dim).child("No tasks for this folder yet."))
+      .child(this.button("empty-new", "New task", t, (cx) => this.edit(null, cx), { solid: true })));
+    else if (!others.length) col.child(div().px(14).py(4).text_size(12).text_color(t.dim).child("No tasks for this folder yet."));
     for (const r of others) col.child(this.taskRow(r, t));
     if (this.chip !== "command" && this.chip !== "prompt" && this.chip !== "scheduled") {
       const restScripts = shownScripts.filter((s) => !pinnedScripts.includes(s));
@@ -780,16 +829,21 @@ export default class Tasks extends View {
   }
 
   scriptRow(s, t) {
-    return v_flex().id(`script-${s.source}-${s.name}`).mx(8).px(8).py(6).gap(2).rounded(7).cursor_pointer().hover((s2) => s2.bg(t.hover))
+    const key = `${s.source}-${s.name}`;
+    const pinned = isPinnedScript(this.store, this.folder, s);
+    return h_flex().id(`script-${key}`).mx(8).my(3).px(10).py(8).gap(10).items_center().rounded(9).border_1().border_color(t.border).bg(t.surface ?? t.raised)
+      .cursor_pointer().hover((s2) => s2.border_color(t.input))
       .on_click((_e, cx) => { this.edit(null, cx, { kind: "command", name: s.name, command: s.command, step: 1 }); })
-      .child(h_flex().gap(7).items_center()
-        .child(div().w(12).flex_none().text_color(t.muted).child(KIND_GLYPH.script))
-        .child(div().flex_1().min_w(0).truncate().font_semibold().child(s.name))
-        .child(div().px(6).h(16).flex().items_center().rounded(4).bg(t.raised).text_size(10.5).text_color(t.muted).child(s.source))
-        .child(this.button(`spin-${s.source}-${s.name}`, isPinnedScript(this.store, this.folder, s) ? "★" : "☆", t, (cx) => this.persist(cx, (st) => togglePinScript(st, this.folder, s)), { px: 6, h: 22 }))
-        .child(this.button(`srun-${s.source}-${s.name}`, "▶", t, (cx) => this.runInTab(s.name, s.command, s.dir, cx), { px: 6, h: 22 }))
-        .child(this.button(`ssched-${s.source}-${s.name}`, this.clock(t, false), t, (cx) => this.edit(null, cx, { kind: "command", name: s.name, command: s.command, step: 2 }), { px: 6, h: 22 })))
-      .child(div().pl(19).text_size(11).text_color(t.dim).truncate().child(s.preview || s.command));
+      .child(this.kindIcon({ kind: "script" }, t, t.muted))
+      .child(v_flex().flex_1().min_w(0).gap(4)
+        .child(div().truncate().font_semibold().child(s.name))
+        .child(h_flex().gap(5).items_center().min_w(0).overflow_hidden()
+          .child(this.meta(null, s.source))
+          .child(div().flex_1().min_w(0).text_size(10.5).text_color(t.dim).truncate().child(s.preview || s.command))))
+      .child(this.runPill(`srun-${key}`, false, (cx) => this.runInTab(s.name, s.command, s.dir, cx)))
+      .child(v_flex().gap(2).flex_none()
+        .child(this.iconButton(`spin-${key}`, WC + "pin.svg", "Pin", (cx) => this.persist(cx, (st) => togglePinScript(st, this.folder, s)), pinned ? t.accent : t.muted))
+        .child(this.iconButton(`ssched-${key}`, "mods/dg-tasks/clock.svg", "Schedule", (cx) => this.edit(null, cx, { kind: "command", name: s.name, command: s.command, step: 2 }), t.muted)));
   }
 
   taskRow(r, t) {
@@ -798,16 +852,20 @@ export default class Tasks extends View {
     const sub = running ? "running" : r.paused ? "paused"
       : this.isScheduled(r) ? `${human(r.schedule.cron)}${nextIso ? ` · ${until(nextIso)}` : ""}` : "manual";
     const detail = r.kind === "set" ? (r.steps ?? []).map((x) => { const t0 = x.kind === "task" ? this.taskById(x.ref) : null; return x.kind === "task" ? (t0 ? t0.name : "⚠ deleted") : x.kind === "prompt" ? "✦" : "$"; }).join(" → ") + ` · ${(r.steps ?? []).length} steps` : r.kind === "prompt" ? `${r.agent ?? "claude"}${r.model ? " · " + r.model : ""} · ${(r.prompt ?? "").replace(/\s+/g, " ")}` : (r.command ?? "").replace(/\s+/g, " ");
-    return v_flex().id(`task-${r.id}`).mx(8).px(8).py(7).gap(2).rounded(7).cursor_pointer().hover((s) => s.bg(t.hover))
+    const scheduled = this.isScheduled(r) && !r.paused;
+    return h_flex().id(`task-${r.id}`).mx(8).my(3).px(10).py(8).gap(10).items_center().rounded(9).border_1().border_color(t.border).bg(t.surface ?? t.raised)
+      .cursor_pointer().hover((s) => s.border_color(t.input))
       .on_click((_e, cx) => { this.view = { kind: "detail", ref: { id: r.id } }; cx.notify(); })
-      .child(h_flex().gap(7).items_center()
-        .child(this.kindIcon(r, t))
-        .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(running ? t.working : t.foreground).child(r.name))
-        .when(r.source === "task", (el) => el.child(this.button(`pin-${r.id}`, r.pinned ? "★" : "☆", t, (cx) => this.togglePin(r, cx), { px: 6, h: 22 })))
-        .child(this.button(`run-${r.id}`, running ? "◌" : "▶", t, (cx) => this.runRow(r, cx), { px: 6, h: 22 }))
-        .when(r.source === "task", (el) => el.child(this.button(`sched-${r.id}`, this.clock(t, this.isScheduled(r) && !r.paused), t, (cx) => this.edit(r, cx, { step: 2 }), { px: 6, h: 22 }))))
-      .child(div().pl(21).text_size(11).text_color(t.muted).truncate().child(sub))
-      .child(div().pl(21).text_size(11).text_color(t.dim).truncate().child(detail));
+      .child(this.kindIcon(r, t))
+      .child(v_flex().flex_1().min_w(0).gap(4)
+        .child(div().truncate().font_semibold().text_color(running ? t.working : t.foreground).child(r.name))
+        .child(h_flex().gap(5).items_center().min_w(0).overflow_hidden()
+          .child(this.meta("mods/dg-tasks/clock.svg", sub))
+          .child(div().flex_1().min_w(0).text_size(10.5).text_color(t.dim).truncate().child(detail.length > 40 ? detail.slice(0, 40) + "…" : detail))))
+      .child(this.runPill(`run-${r.id}`, running, (cx) => this.runRow(r, cx)))
+      .when(r.source === "task", (el) => el.child(v_flex().gap(2).flex_none()
+        .child(this.iconButton(`pin-${r.id}`, WC + "pin.svg", "Pin", (cx) => this.togglePin(r, cx), r.pinned ? t.accent : t.muted))
+        .child(this.iconButton(`sched-${r.id}`, "mods/dg-tasks/clock.svg", "Schedule", (cx) => this.edit(r, cx, { step: 2 }), scheduled ? t.ansi2 : t.muted))));
   }
 
   // One compact line per run: dot, name, what happened (error or duration), status, age.
@@ -818,7 +876,7 @@ export default class Tasks extends View {
     return h_flex().id(`inbox-${r.run_id}`).mx(8).px(8).h(24).gap(6).items_center().rounded(6).text_size(12).cursor_pointer().hover((s) => s.bg(t.hover)).when(Boolean(r.seen), (el) => el.opacity(0.6))
       .on_click((_e, cx) => this.open(r, cx))
       .child(div().w(14).flex_none().flex().items_center().justify_center()
-        .child(task?.kind === "prompt" || task?.kind === "set" ? this.kindIcon(task, t, color, 13) : div().size(6).rounded(3).flex_none().bg(color)))
+        .child(task?.kind === "prompt" || task?.kind === "set" ? this.kindIcon(task, t, color, 13, true) : div().size(6).rounded(3).flex_none().bg(color)))
       .child(div().w(96).flex_none().truncate().child(r.name ?? r.task))
       .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(info))
       .child(div().flex_none().text_size(11).text_color(color).child(r.status))
@@ -828,7 +886,7 @@ export default class Tasks extends View {
   nextRow(r, t) {
     return h_flex().id(`next-${r.id}`).mx(8).px(8).h(24).gap(6).items_center().rounded(6).text_size(12).cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { this.view = { kind: "detail", ref: { id: r.id } }; cx.notify(); })
-      .child(div().w(14).flex_none().flex().items_center().justify_center().child(this.kindIcon(r, t, t.muted, 13)))
+      .child(div().w(14).flex_none().flex().items_center().justify_center().child(this.kindIcon(r, t, t.muted, 13, true)))
       .child(div().flex_1().min_w(0).truncate().child(r.name))
       .child(div().flex_none().text_size(11).text_color(t.dim).child(human(r.schedule.cron)))
       .child(div().flex_none().text_size(11).text_color(t.foreground).child(until(r.info.next)));

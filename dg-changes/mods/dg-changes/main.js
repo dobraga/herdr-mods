@@ -7,11 +7,21 @@ import { normalizeRemoteSlug, discoverRepoRoots, repoName } from "./repos.js";
 import { sameTarget, retarget } from "./slots.js";
 import { newHistory, sync, loadMore, detail, resolve, FILES } from "./history.js";
 import { historyBody } from "./history-view.js";
-import { parseMode, revealTarget, repoFor, folderName } from "./files-model.js";
+import { parseMode, revealTarget, repoFor, folderName, takeAsk } from "./files-model.js";
 import { FileTree } from "./files-tree.js";
+import { rgArgs, gitGrepArgs, parseOutput, groupByFile, highlightRanges } from "./search.js";
+import { searchBody } from "./search-view.js";
 
-// "files" | "changes" | "history" (MODES in files-model.js), kept in localStorage (the History repo choice is not persisted).
+// "files" | "changes" | "history" | "search" (MODES in files-model.js), kept in localStorage except "search" (a restart
+// never opens in Search); the History repo choice is not persisted either.
 const MODE_KEY = "dg-changes.mode";
+const MIN_QUERY = 2, DEBOUNCE_MS = 150, EXEC_TIMEOUT_MS = 10000;
+const INSTALL_RG = "Install ripgrep (rg) to search outside a git repo";
+const errText = (e) => String(e?.message ?? e);
+const isTimeout = (e) => /timed? ?out/i.test(errText(e));
+// exec rejects when the program cannot start; a missing working folder is a real error, so only the program counts.
+const isMissing = (e) => !isTimeout(e) && /program not found|cannot start|ENOENT/i.test(errText(e));
+const firstLine = (s) => String(s ?? "").split("\n").map((x) => x.trim()).find(Boolean) ?? "";
 const readMode = () => { try { return parseMode(localStorage.getItem(MODE_KEY)); } catch { return "files"; } };
 // The last commit-file click, so a second click on the same file within 400 ms pins its tab.
 let lastFileClick = { key: null, at: 0 };
@@ -86,7 +96,8 @@ const key = () => JSON.stringify(location());
 const AUTO_FETCH_MS = 5 * 60 * 1000; // background `git fetch` so the ↓/↑ indicators stay current
 const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
 
-function openFileTab({ spaceId, kind, path, root, on, name, pin, stage = null, commit = null }) {
+// `line` (with `query`) also writes slot.jump {path, line, query, seq} so dg-file-view scrolls to the match; a reused slot is always rewritten.
+function openFileTab({ spaceId, kind, path, root, on, name, pin, stage = null, commit = null, line = null, query = "" }) {
   if (!spaceId || !root || !path) return;
   const slots = { ...(shared("file-view.slots") ?? {}) };
   const allSpaces = spaces();
@@ -109,11 +120,19 @@ function openFileTab({ spaceId, kind, path, root, on, name, pin, stage = null, c
     ((s.tabId && spaceTabIds.has(s.tabId) && liveFileTabs.has(s.tabId)) || (!s.tabId && now - (s.updatedAt ?? 0) <= 5000));
 
   const target = { kind, path, root, on, stage, commit, name };
+  const withJump = (slot) => {
+    if (line) slot.jump = { path, line, query, seq: Math.max(Date.now(), (slot.jump?.seq ?? 0) + 1) };
+    return slot;
+  };
   const existing = Object.values(slots).find((s) => isLiveInSpace(s) && sameTarget(s, target));
   if (existing) {
     if (pin && existing.preview) {
       existing.preview = false;
       existing.updatedAt = now;
+      changed = true;
+    }
+    if (line) {
+      withJump(existing);
       changed = true;
     }
     if (changed) setShared("file-view.slots", slots);
@@ -123,7 +142,7 @@ function openFileTab({ spaceId, kind, path, root, on, name, pin, stage = null, c
 
   const previewSlot = Object.values(slots).find((s) => isLiveInSpace(s) && s.preview);
   if (previewSlot) {
-    Object.assign(previewSlot, retarget(target), { preview: !pin, updatedAt: now });
+    withJump(Object.assign(previewSlot, retarget(target), { preview: !pin, updatedAt: now }));
     setShared("file-view.slots", slots);
     if (previewSlot.tabId) {
       run("tab.rename", { id: previewSlot.tabId, name });
@@ -133,7 +152,7 @@ function openFileTab({ spaceId, kind, path, root, on, name, pin, stage = null, c
   }
 
   const slotId = `fv-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-  const entry = { spaceId, tabId: null, ...retarget(target), preview: !pin, updatedAt: now };
+  const entry = withJump({ spaceId, tabId: null, ...retarget(target), preview: !pin, updatedAt: now });
   slots[slotId] = entry;
   setShared("file-view.slots", slots);
   run("tab.new", { name, space: spaceId, mod: "dg-file-view", props: { slotId, ...entry, beforeTabs: [...spaceTabIds] } });
@@ -173,6 +192,20 @@ export default class ChangesTabs extends View {
     this.historyRoot = null; // the repo History shows; null = the focused repo
     this.historyScroll = VirtualListScrollHandle.new();
     this.acx = cx; // init's AsyncContext: the history list's item clicks get no cx of their own
+    // Search mode (search.js, search-view.js): one search state per panel copy.
+    this.search = { query: "", matchCase: false, word: false, regex: false, results: null, error: null, busy: false, cursor: -1, folded: new Set(), seq: 0, rev: 0, version: 0, reveal: false, scroll: VirtualListScrollHandle.new() };
+    this.searchInput = InputState.new({ placeholder: "Search in project" });
+    this.searchInput.on("change", (_e, cx) => {
+      this.search.query = this.searchInput.value();
+      this.scheduleSearch(cx);
+      cx.notify();
+    });
+    this.searchInput.on("submit", (e, cx) => {
+      const pin = Boolean(e?.shift || e?.secondary || e?.modifiers?.shift || e?.modifiers?.control || e?.modifiers?.platform);
+      this.chooseSearch(this.search.cursor, pin);
+    });
+    this.askAt = 0; // the dg-changes.ask already applied (takeAsk)
+    this.askPane = null; // the pane that had the keyboard when Search was asked for; Esc gives it back
     this.handle = cx.focus_handle();
     // The Files tab's tree (files-tree.js): one per panel copy, never in popups.
     this.tree = new FileTree({ location, key, repoStatus, openFileTab, openMenu: (entry) => this.openMenu(entry) });
@@ -458,9 +491,206 @@ export default class ChangesTabs extends View {
   setMode(mode, cx) {
     if (this.mode === mode) return;
     this.mode = mode;
-    try { localStorage.setItem(MODE_KEY, mode); } catch {}
+    this.askPane = null; // a chip click ends any ask: a later Esc must not return to a stale pane
+    if (mode !== "search") { try { localStorage.setItem(MODE_KEY, mode); } catch {} }
     this.syncHistory(cx);
+    if (mode === "search") this.enterSearch(cx);
     cx.notify();
+  }
+
+  // ---- Search mode (the Search chip, or Ctrl+Shift+F through dg-tabs and shared "dg-changes.ask")
+
+  // Entering Search: a query typed earlier whose search never ran (the mode changed meanwhile) runs now.
+  enterSearch(cx) {
+    const s = this.search;
+    if (s.query.length >= MIN_QUERY && !s.results && !s.error && !s.busy) this.scheduleSearch(cx);
+  }
+
+  scheduleSearch(cx) {
+    const s = this.search, id = ++s.seq;
+    if (s.query.length < MIN_QUERY) {
+      s.results = null;
+      s.error = null;
+      s.busy = false;
+      s.cursor = -1;
+      s.rev++;
+      return;
+    }
+    s.busy = true;
+    cx.timer.after(DEBOUNCE_MS, (cx) => {
+      if (id !== s.seq) return;
+      if (this.mode !== "search") { s.busy = false; return; }
+      this.runSearch(cx);
+    });
+  }
+
+  // One search at a time: a request that arrives meanwhile waits, and then only the latest query runs.
+  runSearch(cx) {
+    const s = this.search;
+    if (this.searching) { this.searchPending = true; return; }
+    this.searching = true;
+    cx.spawn(async (cx) => {
+      try {
+        for (;;) {
+          this.searchPending = false;
+          const id = s.seq;
+          const p = { query: s.query, matchCase: s.matchCase, regex: s.regex, word: s.word };
+          if (p.query.length < MIN_QUERY) break;
+          const cfg = shared("files-tabs.settings"), list = cfg?.quickOpenIgnore;
+          // undefined = search.js default list, [] = no excludes (toggle off).
+          p.ignore = cfg?.ignoreEverywhere === false ? [] : Array.isArray(list) ? list : undefined;
+          const loc = location();
+          let out;
+          try {
+            out = loc.cwd ? await this.grep(p, loc) : { error: "No folder in active space" };
+          } catch (e) {
+            out = { error: isTimeout(e) ? "Search timed out after 10 s, refine the query" : errText(e) };
+          }
+          if (id === s.seq) {
+            try { this.applySearch(p, out, loc); }
+            catch (e) { s.results = null; s.error = errText(e); }
+            s.busy = false;
+            cx.notify();
+          }
+          if (!this.searchPending) break;
+        }
+      } finally {
+        this.searching = false;
+        cx.notify();
+      }
+    });
+  }
+
+  applySearch(p, out, loc) {
+    const s = this.search;
+    s.cursor = -1;
+    s.folded = new Set();
+    s.rev++;
+    if (out.error) { s.results = null; s.error = out.error; return; }
+    s.error = null;
+    const groups = groupByFile(out.matches), rows = [], matchRows = [];
+    for (const g of groups) {
+      rows.push({ kind: "head", g });
+      for (const m of g.matches) { matchRows.push(rows.length); rows.push({ kind: "match", g, m }); }
+    }
+    s.results = { version: ++s.version, params: p, rows, matchRows, count: out.matches.length, files: groups.length, capped: out.capped, partial: Boolean(out.partial), root: out.root, cwd: loc.cwd, on: loc.on ?? null, space: loc.space };
+    if (matchRows.length) { s.cursor = matchRows[0]; s.reveal = true; }
+  }
+
+  // Runs rg, or git grep when rg cannot start, from the git toplevel of the folder (else the folder itself).
+  // Returns {matches, capped, partial, root} or {error}.
+  async grep(p, loc) {
+    const on = loc.on ?? null;
+    const s = this.search, ck = JSON.stringify([loc.cwd, on]);
+    if (s.rootKey !== ck) {
+      let root = loc.cwd;
+      try {
+        const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: loc.cwd, on });
+        if (top?.code === 0 && top.stdout.trim()) root = top.stdout.trim();
+      } catch {}
+      s.rootKey = ck;
+      s.root = root;
+    }
+    const root = s.root, opts = { cwd: root, on, timeout: EXEC_TIMEOUT_MS };
+    const base = { query: p.query, matchCase: p.matchCase, regex: p.regex, word: p.word, ignore: p.ignore };
+    const done = (o) => (o.error ? o : { ...o, root });
+    if (!this.rgMissing) {
+      let r = null;
+      try {
+        // The explicit "." keeps rg from reading stdin when stdin is a pipe.
+        r = await exec("rg", [...rgArgs(base), "."], opts);
+      } catch (e) {
+        if (!isMissing(e)) throw e;
+      }
+      if (r && r.code !== 127) {
+        if (r.code === 1) return done({ matches: [], capped: false });
+        if (r.code === 0) return done(parseOutput(r.stdout, "rg", { ignore: p.ignore }));
+        if (r.code === 2 && r.stdout.trim()) return done({ ...parseOutput(r.stdout, "rg", { ignore: p.ignore }), partial: true });
+        return { error: firstLine(r.stderr) || (r.code === 2 ? "Search failed" : `rg exited with code ${r.code}`) };
+      }
+      this.rgMissing = true;
+    }
+    let g = null;
+    try {
+      g = await exec("git", gitGrepArgs(base), opts);
+    } catch (e) {
+      if (!isMissing(e)) throw e;
+    }
+    if (!g || g.code === 127) return { error: INSTALL_RG };
+    if (g.code === 0 || g.code === 1) return done(g.code === 1 ? { matches: [], capped: false } : parseOutput(g.stdout, "git", { ignore: p.ignore }));
+    if (/not a git repository/i.test(g.stderr)) return { error: INSTALL_RG };
+    return { error: firstLine(g.stderr) || `git grep exited with code ${g.code}` };
+  }
+
+  // The match rows whose file is not folded, in order.
+  visibleMatches() {
+    const s = this.search;
+    return (s.results?.matchRows ?? []).filter((i) => !s.folded.has(s.results.rows[i].g.path));
+  }
+
+  moveSearch(d) {
+    const s = this.search, vis = this.visibleMatches();
+    if (!vis.length) return;
+    const at = vis.indexOf(s.cursor);
+    s.cursor = vis[at < 0 ? (d > 0 ? 0 : vis.length - 1) : (at + d + vis.length) % vis.length];
+    s.reveal = true;
+  }
+
+  toggleSearch(which, cx) {
+    const s = this.search;
+    if (which === "c") s.matchCase = !s.matchCase;
+    else if (which === "r") s.regex = !s.regex;
+    else s.word = !s.word;
+    this.scheduleSearch(cx);
+    this.searchInput.focus();
+    cx.notify();
+  }
+
+  foldSearch(path, version) {
+    const s = this.search, cx = this.acx;
+    if (!cx || s.results?.version !== version) return;
+    if (!s.folded.delete(path)) s.folded.add(path);
+    s.rev++;
+    if (s.cursor >= 0 && s.folded.has(s.results.rows[s.cursor]?.g.path)) s.cursor = this.visibleMatches()[0] ?? -1;
+    cx.notify();
+  }
+
+  // Opens row `i` of the results (a file row opens its first match) at its line; `pin` keeps the tab.
+  chooseSearch(i, pin, version = this.search.results?.version) {
+    const res = this.search.results;
+    if (!res || res.version !== version) return;
+    const row = res.rows[i];
+    if (!row) return;
+    const m = row.kind === "match" ? row.m : row.g.matches[0];
+    if (!m) return;
+    const p = res.params;
+    // The literal text of the row's first hit: dg-file-view's find is a case-insensitive literal search.
+    const hits = highlightRanges({ text: m.text, query: p.query, matchCase: p.matchCase, regex: p.regex, word: p.word, col: m.col });
+    const query = hits.length ? m.text.slice(hits[0][0], hits[0][1]) : p.regex ? "" : p.query;
+    let root = res.root, path = m.path;
+    // The Files tree keys files by the space's folder, not the git toplevel the search runs from;
+    // re-root so the same file is recognised (and reuses its tab) whichever way it is opened.
+    const cwd = res.cwd?.replace(/[\\/]+$/, "");
+    if (cwd && root !== cwd) {
+      const full = joinPath(root, path);
+      if (full.startsWith(cwd + "/")) { root = cwd; path = full.slice(cwd.length + 1); }
+    }
+    openFileTab({ spaceId: res.space ?? spaces().find((x) => x.active)?.id, kind: "file", path, root, on: res.on, name: path.split("/").pop() || path, pin, line: m.line, query });
+  }
+
+  // Esc in Search: clears the query; with none, gives the keyboard back to the pane that was asked from (nothing after a chip click).
+  escapeSearch(cx) {
+    if (this.searchInput.value()) {
+      this.searchInput.set_value("");
+      this.search.query = "";
+      this.scheduleSearch(cx);
+      cx.notify();
+      return;
+    }
+    if (this.askPane) {
+      run("pane.focus", { pane: this.askPane });
+      this.searchInput.blur();
+    }
   }
 
   // The repo History shows. When the chosen one is gone, the focused repo (else the first), with a fresh state.
@@ -792,6 +1022,19 @@ export default class ChangesTabs extends View {
       }
       this.tree.applyReveal(reveal, loc.cwd);
     }
+    // A dg-changes.ask {mode: "search", at} (Ctrl+Shift+F through dg-tabs) shows Search and puts the keyboard in the query field, in this same
+    // render. The mode is set in memory only: the stored mode stays the last of files/changes/history. The panel may not be drawn yet, so the focus is retried.
+    const ask = takeAsk(shared("dg-changes.ask"), { lastAt: this.askAt });
+    if (ask) {
+      this.askAt = ask.at;
+      this.askPane = focused()?.pane ?? null;
+      this.mode = ask.mode;
+      if (ask.mode === "search") {
+        this.enterSearch(cx);
+        cx.timer.after(150, () => this.searchInput.focus());
+        cx.timer.after(450, () => this.searchInput.focus());
+      }
+    }
     const repos = this.repos, multi = repos.length > 1;
     const allFiles = repos.flatMap((r) => r.files);
     const add = allFiles.reduce((n, f) => n + f.add, 0);
@@ -1085,7 +1328,7 @@ export default class ChangesTabs extends View {
 
     const single = !multi ? repos[0] : null;
     const emptyText = this.error || (this.loading ? "Loading changes…" : "No folder");
-    const changesMode = this.mode === "changes", historyMode = this.mode === "history", filesMode = this.mode === "files";
+    const changesMode = this.mode === "changes", historyMode = this.mode === "history", filesMode = this.mode === "files", searchMode = this.mode === "search";
     // Files mode: the branch bar of the repo holding the focused folder (none when no single repo holds it).
     const fileRepo = filesMode ? repoFor(repos, loc.cwd) : null;
 
@@ -1149,7 +1392,16 @@ export default class ChangesTabs extends View {
       .text_size(13)
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
-        if (e.key === "escape" && this.typing) { this.typing = null; this.handle.focus(); cx.stop_propagation(); cx.notify(); }
+        if (e.key === "escape" && this.typing) { this.typing = null; this.handle.focus(); cx.stop_propagation(); cx.notify(); return; }
+        if (!searchMode) return;
+        const k = e.key;
+        if (k === "escape") this.escapeSearch(cx);
+        else if (e.modifiers?.alt && (k === "c" || k === "r" || k === "w")) this.toggleSearch(k, cx);
+        else if (k === "down" || (k === "n" && e.modifiers?.control)) { this.moveSearch(1); cx.notify(); }
+        else if (k === "up" || (k === "p" && e.modifiers?.control)) { this.moveSearch(-1); cx.notify(); }
+        else if (k === "enter") { this.chooseSearch(this.search.cursor, Boolean(e.modifiers?.shift || e.modifiers?.control || e.modifiers?.platform)); return; }
+        else return;
+        cx.stop_propagation();
       })
       .child(
         h_flex()
@@ -1166,7 +1418,8 @@ export default class ChangesTabs extends View {
               .gap(4)
               .child(chip("changes-mode-files", "Files", filesMode, (cx) => this.setMode("files", cx)))
               .child(chip("changes-mode-changes", "Changes", changesMode, (cx) => this.setMode("changes", cx)))
-              .child(chip("changes-mode-history", "History", historyMode, (cx) => this.setMode("history", cx))),
+              .child(chip("changes-mode-history", "History", historyMode, (cx) => this.setMode("history", cx)))
+              .child(chip("changes-mode-search", "Search", searchMode, (cx) => this.setMode("search", cx))),
           )
           // The focused folder's name, right after the chips; the only header item that shrinks (truncates first when narrow).
           .child(div().min_w(0).truncate().text_size(12).text_color(t.dim).child(folderName(loc.cwd)))
@@ -1218,6 +1471,14 @@ export default class ChangesTabs extends View {
       .when(filesMode && Boolean(fileRepo) && !fileRepo?.error, (el) => el.child(branchBar(fileRepo)))
       .when(filesMode, (el) => el.child(this.tree.body(t, cx)))
       .when(historyMode, (el) => el.child(historyPane()))
+      .when(searchMode, (el) => el.child(searchBody({
+        s: this.search,
+        t,
+        input: this.searchInput,
+        onPick: (i, version, pin) => this.chooseSearch(i, pin, version),
+        onToggle: (which) => this.toggleSearch(which, this.acx),
+        onFold: (path, version) => this.foldSearch(path, version),
+      })))
       .when(changesMode, (el) => el.child(
         div()
           .flex_1()

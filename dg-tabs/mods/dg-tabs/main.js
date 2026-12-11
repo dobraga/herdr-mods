@@ -120,6 +120,7 @@ export default class TabsFolders extends View {
         for (;;) {
           const cmd = String(await nextCommand()).split(".").pop();
           if (cmd === "next" || cmd === "prev") this.step(cmd === "next" ? 1 : -1);
+          if (cmd === "search") { const body = find(layout(), "panel-body"); if (body?.children?.some((c) => c.id === "changes")) { run("layout.select", { stack: "panel-body", child: "changes" }); run("layout.show", { id: "panel" }); setShared("dg-changes.ask", { mode: "search", at: Date.now() }); } }
           cx.notify();
         }
       });

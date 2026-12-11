@@ -31,7 +31,7 @@ import { cfg, applySettings, usageColor } from "./usage-settings.js";
 import { mediaCard } from "./media-card.js";
 import { readPlayers, pickActive, signature, sendCommand, pillLabel } from "./media.js";
 import { resolveFocusedAgent } from "./agent-focus.js";
-import { readStats, readDetail, readDiskTop, pushHist, fmtRate } from "./sysstats.js";
+import { readStats, readDetail, readDiskTop, pushHist, fmtRate, pollDelay, sampleFailed } from "./sysstats.js";
 import { sysCard, pillPct, systemItems, ui } from "./sys-card.js";
 import { machineOn, machineEnv, agentsOn, forgeStale, forgeFailure } from "./machine-env.js";
 import { pythonRunner, readOn } from "./machine-io.js";
@@ -260,6 +260,8 @@ export default class WorkspaceStatusUsage extends View {
     cx.timer.every(2000, (cx) => this.pollMedia(cx));
     this.sysBusy = false;
     this.sysPrev = null;
+    this.sysFails = 0;
+    this.sysNextAt = 0;
     this.sysOn = null;
     this.unames = {};
     this.sysHist = null;
@@ -556,13 +558,17 @@ export default class WorkspaceStatusUsage extends View {
 
   pollSys(cx) {
     if (!cfg.showSystem || this.sysBusy || checking()) return;
+    if (window()?.active === false) return;
     const open = Boolean(shared("sys.open"));
     if (open && cfg.showDisk && cfg.showProcs) this.scanDisk(cx);
+    if (Date.now() < this.sysNextAt) return;
     if (Date.now() - (this.sysPrev?.at ?? 0) < (open ? 1400 : cfg.sysInterval * 1000 - 100)) return;
     const on = machineOn(shared("space-folders.machine"));
     if (on !== this.sysOn) {
       this.sysOn = on;
       this.sysPrev = null;
+      this.sysFails = 0;
+      this.sysNextAt = 0;
     }
     this.sysBusy = true;
     cx.spawn(async () => {
@@ -579,12 +585,21 @@ export default class WorkspaceStatusUsage extends View {
         }
         const env = machineEnv({ mac, exec, readTextFile, herdr: cfg.showHerdr, segments: SEGMENTS.filter((seg) => cfg[seg.key]) }, on, mac);
         const [s, detail] = await Promise.all([readStats(env, this.sysPrev), open && cfg.showProcs ? readDetail(env) : null]);
+        if (sampleFailed(s)) {
+          this.sysFails++;
+          this.sysNextAt = Date.now() + pollDelay(this.sysFails, cfg.sysInterval * 1000);
+          return;
+        }
+        this.sysFails = 0;
         this.sysPrev = s;
         this.sysHist = pushHist(this.sysHist, s);
         setShared("sys.stats", s);
         setShared("sys.hist", this.sysHist);
         if (detail) setShared("sys.detail", detail);
-      } catch {} finally {
+      } catch {
+        this.sysFails++;
+        this.sysNextAt = Date.now() + pollDelay(this.sysFails, cfg.sysInterval * 1000);
+      } finally {
         this.sysBusy = false;
       }
     });

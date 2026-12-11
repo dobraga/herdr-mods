@@ -1,10 +1,18 @@
 // Pure helpers for the Files tab (no herdr imports, like history.js).
 // Ported from dg-files, itself a modified copy of Herdr's `files` mod (Apache-2.0).
 
-export const MODES = ["files", "changes", "history"];
+export const MODES = ["files", "changes", "history", "search"];
 
 export function parseMode(v) {
   return MODES.includes(v) ? v : "files";
+}
+
+// Decides whether a dg-changes.ask record ({mode, at}) applies now. Returns `ask` or null. Only a mode in MODES counts,
+// `at` must be newer than `lastAt` (already applied) and under 5 s old, so a stale value kept in shared.json never flips the mode.
+export function takeAsk(ask, { lastAt = 0, now = Date.now() } = {}) {
+  if (!ask || typeof ask !== "object" || !MODES.includes(ask.mode)) return null;
+  if (typeof ask.at !== "number" || !(ask.at > lastAt) || now - ask.at >= 5000) return null;
+  return ask;
 }
 
 // Parses `git status --porcelain=v1 -z` output into {"<top>/<relPath>": "A"|"M"|"D"|"U"}, at most `limit` entries.

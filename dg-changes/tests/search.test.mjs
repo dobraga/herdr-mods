@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { rgArgs, gitGrepArgs, parseOutput, groupByFile, highlightRanges, ignoreMatcher, ignoreArgs, applyIgnore } from "../mods/dg-project-search/search.js";
+import { rgArgs, gitGrepArgs, parseOutput, groupByFile, highlightRanges, ignoreMatcher, ignoreArgs, applyIgnore } from "../mods/dg-changes/search.js";
 
 test("rgArgs full flag list and toggles", () => {
   assert.deepEqual(rgArgs({ query: "foo", ignore: [] }), [

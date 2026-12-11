@@ -124,6 +124,16 @@ export async function readStats(env, prev) {
   return Object.assign({ at: now, net: net ?? prev?.net ?? null, disk, down, up, herdr }, ...slices);
 }
 
+// Poll back-off: the wait after `fails` failed samples in a row, capped at maxMs.
+export function pollDelay(fails, intervalMs, maxMs = 300000) {
+  return fails > 0 ? Math.min(maxMs, intervalMs * 2 ** fails) : intervalMs;
+}
+
+// A sample with no CPU, memory or disk figure is a failure (a first sample with only one of them is not).
+export function sampleFailed(s) {
+  return !s || (s.cpu == null && s.mem == null && s.disk == null);
+}
+
 // ---- history (sparklines) ----
 export const HIST_LEN = 60;
 export function pushHist(hist, s) {

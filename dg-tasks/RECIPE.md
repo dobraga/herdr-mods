@@ -8,22 +8,22 @@ A side panel for the folder you are working in. It lists the scripts it finds th
 
 A single rounded panel (10px radius, 1px theme border, theme background, 13px text) filling its pane, with three stacked parts:
 
-- **Header (42px):** bold "Tasks", a `+` button on the right (new task). In the form and detail views a `‹` back button appears on the left and `+` is hidden.
+- **Header (46px):** a 26px tile (`tasks.svg`, accent at ~12% alpha), bold "Tasks" over a dim 11px subtitle `<machine or "This computer"> · <folder name>`, a `+` button on the right (new task). In the form and detail views a `‹` back button appears on the left and `+` is hidden.
 - **Banner (only when the scheduler is not running):** a strip tinted with the theme "blocked" color at ~13% alpha, reading "Scheduler stopped: scheduled tasks will not run on time." with a solid "Start" button.
 - **Error/note line:** 12px red text (theme `ansi1`), only when something failed.
 - **Body (scrolls):** one of three views.
 
 **List view**, top to bottom:
-1. Filter chips: All, Scripts, Commands, Prompts, Sets, Scheduled.
+1. Filter: one segmented control (framed row, selected option raised): All, Scripts, Commands, Prompts, Sets, Scheduled.
 2. A feed card (shown only if any run or scheduled task exists): tabs "Inbox" (count of unread finished runs) and "Next" (count of upcoming scheduled tasks), links "Show read / Hide read" and "Mark all read", 6 rows per page with `‹ 1 / N ›` paging. Inbox rows (24px): status dot (or agent logo for prompts, chain glyph for sets), name, error/reason or duration, status word (green done, red failed, dim other), age ("now", "5m ago", "3h ago", "2d ago"); read rows are 60% opaque. Next rows: icon, name, schedule label, "in 12m" / "today 09:00" / "Mon 09:00".
-3. "PINNED" section (tasks and scripts starred), "TASKS" section, "SCRIPTS" section, each with a small count badge. Task rows: kind icon, bold name, star, run `▶`, schedule (clock icon, green when scheduled); second line "running / paused / manual / <preset or cron> · next"; third line a one-line preview of the command, prompt (`agent · model · text`) or set (`name → name · N steps`). Script rows: `▸` glyph, name, a source badge (npm, bun, make, just, python, poe...), star, run, schedule, and the script body underneath.
+3. "PINNED" section (tasks and scripts starred), "TASKS" section, "SCRIPTS" section, each with a small count badge. Rows are bordered cards: a 28px icon tile (status color at ~12% alpha, svg inside; the agent logo for a prompt), a bold name over a chip line, a tinted accent "Run" pill, and two quiet icon buttons (pin, accent when pinned; schedule clock, green when scheduled). Task chips: a clock chip "running / paused / manual / <preset or cron> · next", then a one-line preview (cut at 40 chars) of the command, prompt (`agent · model · text`) or set (`name → name · N steps`). Script chips: the source (npm, bun, make, just, python, poe...), then the script body. An empty folder shows a tile, "No tasks for this folder yet." and a solid "New task" button.
 4. Invalid scheduler entries (red-tinted cards with name and message), if the scheduler reports any.
 
 **Detail view:** title with kind icon, action buttons (Run with a ▾ "Run in new tab" for commands, Schedule/Reschedule, Pause/Resume, Pin/Unpin, Edit, Delete with a second "Confirm delete" click), key/value lines (Kind, Folder, Subfolder, Schedule, Next, Agent, Permission, Runs in, Effort), the command/prompt in a raised box (or the numbered steps of a set), then "HISTORY" (last 30 runs: status, info, age, and "Retry from <step>" on a failed set).
 
 **Form view ("New task" / "Edit <name>"):** pills for KIND (Command, Prompt, Set), NAME input, then per kind: COMMAND textarea; or AGENT pills, MODEL dropdown, THINKING (EFFORT) stepped range, RUNS IN (New worktree / Folder root), PERMISSION (Read-only / Can edit files / Full access, with a note, red for Full), PROMPT textarea; or a list of step cards (reorder up/down, remove, "run this step" and "if this step fails" dropdowns, "Pass:" chips for earlier results) plus an "+ Add a step..." dropdown. Then SHOW IN (this folder / all <profile> spaces, only when a space profile is selected), WHEN (Run manually / On a schedule), preset pills (Hourly `0 * * * *`, Every morning `0 9 * * *`, Weekdays 9:00 `0 9 * * 1-5`, Mondays 9:00 `0 9 * * 1`, Fridays 17:00 `0 17 * * 5`), a cron input with live "Next: ..." text, and a catch-up dropdown (default, skip if missed, or run if back within 30 min / 2 h / 6 h / 12 h / 24 h). Cancel and a solid Save at the bottom.
 
-Colors come only from the theme: running = `working`, failed = `ansi1`, scheduled/done = `ansi2`, paused = `dim`, otherwise `muted`; selected chips use `selected` with an `accent` border.
+Colors come only from the theme (the icon tile tint is the color plus an alpha suffix): running = `working`, failed = `ansi1`, scheduled/done = `ansi2`, paused = `dim`, otherwise `muted`; selected chips use `selected` with an `accent` border.
 
 ## How it behaves
 
@@ -58,7 +58,7 @@ Files: reads/writes `<appHome>/data/tasks/tasks.json` (the store, written with `
 
 `shared()` keys: reads `space-folders` (`""` -> `list`, `of`, `spaceProfiles`, `profiles`), `space-folders.profile` and `space-folders.machine` (profile names come from that machine's list, else this computer's); reads and writes `file-view.slots` (entries `{spaceId, tabId, kind:"file", path, root, on, name, preview, updatedAt}`) and opens a `dg-file-view` mod tab with props `{slotId, ...entry, beforeTabs}`.
 
-Art: `mods/dg-tasks/clock.svg` via `svg()`; agent logos via `image("icons/claude.svg" | "icons/antigravity.svg")` from the app's shared icons folder (not inside this mod). Glyphs: `▸` script, `$` command, `✦` prompt, a chain glyph for set. No network code.
+Art: `mods/dg-tasks/clock.svg`, `play.svg` and `tasks.svg` via `svg()`; kind and pin icons from `mods/workspace-chrome/*.svg` (`file-text`, `terminal`, `layers`, `pin`); agent logos via `image("icons/claude.svg" | "icons/antigravity.svg")` from the app's shared icons folder (not inside this mod). Text glyphs (`▸` script, `$` command, `✦` prompt, a chain glyph for set) remain only in dropdown labels. No network code.
 
 Sibling mods: `dg-file-view` (must exist and use the `file-view.slots` contract), `dg-spaces` (provides `dg-spaces` and `space-folders.profile`), `dg-settings` (has a "Tasks" section using `mods/dg-tasks/tasks.svg`, and writes `data/tasks/settings.json`). The Inbox mod keeps a copy of the same profile rule from `scope.js`.
 
