@@ -84,6 +84,10 @@ Ids for `dg-nav.view:<id>` and the keys:
 
 ## Right-panel layout
 
+The window buttons (minimize, maximize, close) sit at the far right of the tab bar in their own 88 px block `winctl` (`dg-nav` with `content.props.part: "window"`); the `tabs` block sets `props.window: false` so `dg-tabs` does not draw them twice. The tab bar's `+` stays with the tabs.
+
+The left column ends with a 36 px footer block `sidebar-foot` (`dg-nav` with `content.props.part: "foot"`): Settings (with the update dot) and Add machine, the buttons the rail keeps at its bottom in the left-rail layout.
+
 In the right-panel layout (`dg-workbench-layout-panel`, picked in Settings > Style > Layout), Spaces and agents stay in the left column and dg-nav is a 264 px icon **strip** at the right end of the tab bar instead of the rail. The strip has the same items without Spaces (Files, Git, Tasks, Inbox, then Dashboard, Usage, Skills), the same tooltips, clicks, Git and Inbox pins and Usage dot, and the accent bar at the bottom of the current item. Side items open the **right panel** on their tool; a click on the current one with the terminals shown folds the panel. Pages open as page tabs left of the panel, which stays.
 
 - `ctrl-space 1` (`dg-nav.view:spaces`) returns to the terminals (Spaces is always on screen).

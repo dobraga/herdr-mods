@@ -46,7 +46,8 @@ function label(tab, lead) {
 }
 
 export default class TabsFolders extends View {
-  init(_props, cx) {
+  init(props, cx) {
+    this.winControls = props?.window !== false; // the right-panel layout draws them in its own block (dg-nav part "window")
     this.pressed = null;
     this.scroll = ScrollHandle.new();
     this.swipe = { acc: 0, at: 0 };
@@ -339,7 +340,7 @@ export default class TabsFolders extends View {
         .on_size_change((size, cx) => { this.barW = size.width; if (active >= 0) { this.scroll.scroll_to_item(active); this.reveal(active); cx.notify(); } })
         .children([...shown.map(item), ...pageTabs(navView).map(pageItem)]))
       .child(button("tab-new", "+", () => openOverlay({ mod: "dg-new-menu", kind: "popup", width: 250, height: 512 })))
-      .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/dg-tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
+      .when(w?.buttons && this.winControls, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/dg-tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/dg-tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
         .child(button("close-window", w.platform === "windows" ? svg("mods/dg-tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));
   }

@@ -154,14 +154,19 @@ test("layout B: root sidebar + work, no rail; sidebar holds brand and the lists"
   assert.equal(findB("rail"), undefined);
   assert.deepEqual(childIds(findB("sidebar")), ["spaces"]);
   const lists = all(findB("sidebar")).find((n) => n.id === "sidebar-lists");
-  assert.deepEqual(childIds(findB("sidebar").children[0]), ["brand", "sidebar-lists"]);
+  assert.deepEqual(childIds(findB("sidebar").children[0]), ["brand", "sidebar-lists", "sidebar-foot"]);
+  const foot = findB("sidebar-foot");
+  assert.equal(foot.content.mod, "dg-nav");
+  assert.equal(foot.content.props.part, "foot");
   assert.deepEqual(lists.children.map((c) => c.content.mod), ["dg-spaces", "dg-agents"]);
 });
 
 test("layout B: work = topbar (tabs + 264 px nav strip), body (views + hidden panel), status", () => {
   assert.deepEqual(childIds(findB("work")), ["topbar", "body", "status"]);
   const top = findB("topbar");
-  assert.deepEqual(childIds(top), ["tabs", "nav"]);
+  assert.deepEqual(childIds(top), ["tabs", "nav", "winctl"]);
+  assert.equal(findB("winctl").content.props.part, "window");
+  assert.equal(findB("tabs").content.props.window, false);
   const tabs = findB("tabs");
   assert.equal(tabs.content.mod, "dg-tabs");
   assert.equal(tabs.window_drag, true);

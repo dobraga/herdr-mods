@@ -74,6 +74,19 @@
                   }
                 }
               ]
+            },
+            {
+              "id": "sidebar-foot",
+              "type": "block",
+              "size": {
+                "px": 36
+              },
+              "content": {
+                "mod": "dg-nav",
+                "props": {
+                  "part": "foot"
+                }
+              }
             }
           ]
         }
@@ -99,7 +112,10 @@
               },
               "window_drag": true,
               "content": {
-                "mod": "dg-tabs"
+                "mod": "dg-tabs",
+                "props": {
+                  "window": false
+                }
               }
             },
             {
@@ -111,6 +127,20 @@
               "window_drag": true,
               "content": {
                 "mod": "dg-nav"
+              }
+            },
+            {
+              "id": "winctl",
+              "type": "block",
+              "size": {
+                "px": 88
+              },
+              "window_drag": true,
+              "content": {
+                "mod": "dg-nav",
+                "props": {
+                  "part": "window"
+                }
               }
             }
           ]

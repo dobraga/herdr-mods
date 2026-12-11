@@ -18,7 +18,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { theme, run, layout, shared, setShared, nextCommand, checking, focused, updates, appHome, readTextFile, spaces } from "herdr";
+import { theme, run, window, layout, shared, setShared, nextCommand, checking, focused, updates, appHome, readTextFile, spaces } from "herdr";
 import { style, panel } from "./look.js";
 import { ITEMS, CAPS, shapeOf, itemsOf, initialState, parseCommand, reduce, layoutOps, focusChanged, findNode, stateFromLayout, navView, sameView, tooltipOf, groupOf, inboxBadge, prsBadge, spacesBadge, usageCritical } from "./nav.js";
 
@@ -37,10 +37,13 @@ const readRail = () => {
 const activeTab = () => spaces().find((sp) => sp.active)?.tabs?.find((tb) => tb.active)?.id ?? null;
 
 export default class Rail extends View {
-  init(_props, cx) {
+  init(props, cx) {
     this.shape = "rail";
     this.state = initialState();
-    if (checking()) return;
+    // The right-panel layout's left-column footer (content.props.part "foot"): only the config buttons, no state or timers.
+    this.foot = props?.part === "foot";
+    this.winPart = props?.part === "window"; // the right-panel layout's window buttons, at the far right of the tab bar
+    if (this.foot || this.winPart || checking()) return;
     // rail.state breaks the Files/Changes tie after a restart and brings back the last Git side.
     const saved = readRail();
     this.railJson = saved ? JSON.stringify({ side: saved.side, git: saved.git }) : null;
@@ -180,8 +183,35 @@ export default class Rail extends View {
       .when(Boolean(extra), (el) => el.child(extra));
   }
 
+  footButton(t, id, icon, tip, action, extra) {
+    return div().id(`foot-${id}`).relative().w(36).h(32).flex_none().flex().items_center().justify_center().rounded(5)
+      .cursor_pointer().text_color(t.muted).hover((s) => s.text_color(t.foreground).bg(t.hover))
+      .tooltip(tip)
+      .on_mouse_down("left", stop)
+      .on_click(action)
+      .child(svg(icon).size(18))
+      .when(Boolean(extra), (el) => el.child(extra));
+  }
+
   render() {
     const t = theme();
+    if (this.winPart) {
+      const w = window();
+      const wb = (id, label, action) => div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim)
+        .hover((s) => s.bg(t.hover).text_color(t.foreground)).cursor_pointer().on_mouse_down("left", stop).on_click(action).child(label);
+      const win = w?.platform === "windows";
+      return h_flex().id("win-controls").size_full().px(4).items_center().justify_end().gap(2).bg(t.chrome).border_b(1).border_color(t.border)
+        .when(Boolean(w?.buttons), (el) => el
+          .child(wb("minimize", win ? svg("mods/dg-tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
+          .child(wb("maximize", win ? svg(`mods/dg-tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
+          .child(wb("close-window", win ? svg("mods/dg-tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));
+    }
+    if (this.foot) {
+      return h_flex().id("rail-foot").size_full().px(6).items_center().gap(2).bg(t.chrome).border_t(1).border_color(t.border)
+        .child(this.footButton(t, "settings", WC + "settings.svg", "Settings (Ctrl+,)", () => run("mod.open", { name: "dg-settings" }),
+          updates().app.ready ? div().absolute().top(7).right(7).size(7).rounded(4).bg(t.accent) : null))
+        .child(this.footButton(t, "machine", WC + "plus.svg", "Add machine", () => run("mod.open", { name: "machine-add" })));
+    }
     const cur = checking() ? this.state : this.current();
     const counts = {
       spaces: spacesBadge(shared("agents.attention"), cur),
