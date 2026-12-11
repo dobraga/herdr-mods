@@ -1645,8 +1645,7 @@ export default class Spaces extends View {
       .child(h_flex().h(31).pl(16).pr(10).items_center().justify_between().text_size(11.5).text_color(t.dim)
         .when(!collapsed, el => el.child("Spaces"))
         .child(h_flex().gap(2)
-          .when(!collapsed, el => el.child(button("folder-new", "folder-plus", () => this.newFolder(picker ? selMachine() : null))))
-          .child(button("space-new", "plus", () => newSpaceIn(picker ? selMachine() : undefined, null)))))
+          .when(!collapsed, el => el.child(button("folder-new", "folder-plus", () => this.newFolder(picker ? selMachine() : null))))))
       .when(!collapsed && picker, (el) => el.child(this.machineRow(t, choices)))
       .when(!collapsed, (el) =>
         el.child(
@@ -1658,23 +1657,6 @@ export default class Spaces extends View {
             .items_center()
             .when(profilesList.length === 0, (el) => el.child(profChip(null, "All")))
             .children(profilesList.map((p) => profChip(p.id, p.name)))
-            .child(
-              // On a remote that is not connected its file can't be written: dim, no click.
-              div()
-                .id("profile-add")
-                .h(22)
-                .px(6)
-                .flex()
-                .items_center()
-                .rounded(6)
-                .text_size(12)
-                .text_color(t.dim)
-                .when(!this.offline(selMachine()), (el) => el
-                  .cursor_pointer()
-                  .hover((s) => s.bg(t.hover).text_color(t.foreground))
-                  .on_click(() => openOverlay({ mod: "dg-spaces", kind: "dialog", width: 380, props: { editProfile: null, freshProfile: true, machine: selMachine(), connected: this.connectedNames().join("\n") } })))
-                .child("+"),
-            )
             .child(
               div()
                 .id("profile-manage")
