@@ -1,6 +1,6 @@
 # Plan: a left nav replaces the right panel, plus Usage, alerts, Dashboard, skill usage and pins (ideas from openbot)
 
-Status: draft, waiting for the Gate (2026-12-11); validated by build/tests only, NOT tested live.
+Status: checks pass (V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, owns) on 2026-12-11; validated by checks only, NOT tested live.
 
 ## Goal
 
@@ -92,7 +92,7 @@ Repo `/home/dobraga/src/herdr-mods`, branch `feat/openbot-top5`, made from `main
   - T11: `README.md` (mod table and tour); `dg-files/README.md`, `dg-files/RECIPE.md`, `dg-tasks/README.md`, `dg-tasks/RECIPE.md` (only wording that calls the view a right panel; no code). Behaviour change: no.
 - Not touched: `dg-file-view`, `dg-prs`, the code of `dg-tasks` (neither names the panel in code: `rg '"panel-body"'` at `fdc5e7c`), `dg-session-restore`, `dg-workspace-chrome`, `install.sh` (it lists mods by glob, `install.sh:38-42`), `NOTICE`, every other plan.
 
-- New files, all created by this plan: `docs/research/views-spike.md`, `docs/research/spike-views-layout.json` (T1); `docs/research/usage-data.md` (T2); `docs/mockups/openbot-top5.html` (T3); `dg-nav/mods/dg-nav/mod.json`, `dg-nav/mods/dg-nav/main.js`, `dg-nav/mods/dg-nav/nav.js`, `dg-nav/tests/nav.test.mjs`, `dg-nav/tests/layout.test.mjs`, `dg-nav/README.md`, `dg-nav/RECIPE.md` (T4); `dg-usage/mods/dg-usage/mod.json`, `dg-usage/mods/dg-usage/main.js`, `dg-usage/mods/dg-usage/ledger.js`, `dg-usage/mods/dg-usage/usage-scan.py`, `dg-usage/mods/dg-usage/pace.js`, `dg-usage/mods/dg-usage/agy-limits.js`, `dg-usage/tests/agy-limits.test.mjs`, `dg-usage/tests/ledger.test.mjs`, `dg-usage/tests/scan.test.mjs`, `dg-usage/tests/fixtures/projects/-tmp-demo/s1.jsonl`, one small synthetic fixture per extra provider under `dg-usage/tests/fixtures/` (names chosen by T6; OpenCode's SQLite file is built in the test), `dg-usage/README.md`, `dg-usage/RECIPE.md`, `dg-status-bar/mods/dg-status-bar/pace.js`, `dg-status-bar/tests/pace.test.js` (T6); `dg-status-bar/mods/dg-status-bar/signals.js`, `dg-status-bar/tests/signals.test.js`, `dg-agents/mods/dg-agents/alerts.js`, `dg-agents/tests/alerts.test.mjs` (T7); `dg-spaces/mods/dg-spaces/pins.js`, `dg-spaces/tests/pins.test.mjs` (T8); `dg-dashboard/mods/dg-dashboard/mod.json`, `dg-dashboard/mods/dg-dashboard/main.js`, `dg-dashboard/mods/dg-dashboard/cards.js`, `dg-dashboard/tests/cards.test.mjs`, `dg-dashboard/README.md`, `dg-dashboard/RECIPE.md` (T9); `dg-skills/mods/dg-skills/usage-scan.py`, `dg-skills/tests/skill-cost.test.mjs` (T10); `dg-settings/tests/profiles-keep-extras.test.mjs` (T13).
+- New files, all created by this plan: `docs/research/views-spike.md`, `docs/research/spike-views-layout.json` (T1); `docs/research/usage-data.md` (T2); `docs/mockups/openbot-top5.html` (T3); `dg-nav/mods/dg-nav/mod.json`, `dg-nav/mods/dg-nav/main.js`, `dg-nav/mods/dg-nav/nav.js`, `dg-nav/tests/nav.test.mjs`, `dg-nav/tests/layout.test.mjs`, `dg-nav/README.md`, `dg-nav/RECIPE.md` (T4); `dg-usage/mods/dg-usage/mod.json`, `dg-usage/mods/dg-usage/main.js`, `dg-usage/mods/dg-usage/ledger.js`, `dg-usage/mods/dg-usage/usage-scan.py`, `dg-usage/mods/dg-usage/pace.js`, `dg-usage/mods/dg-usage/agy-limits.js`, `dg-usage/tests/agy-limits.test.mjs`, `dg-usage/tests/ledger.test.mjs`, `dg-usage/tests/scan.test.mjs`, `dg-usage/tests/fixtures/projects/-tmp-demo/s1.jsonl`, `dg-usage/tests/fixtures/home/.codex/sessions/2026/12/01/rollout-demo.jsonl`, `dg-usage/tests/fixtures/home/.gemini/antigravity/conversations/demo.db` (OpenCode's SQLite file is built in the test), `dg-usage/README.md`, `dg-usage/RECIPE.md`, `dg-status-bar/mods/dg-status-bar/pace.js`, `dg-status-bar/tests/pace.test.js` (T6); `dg-status-bar/mods/dg-status-bar/signals.js`, `dg-status-bar/tests/signals.test.js`, `dg-agents/mods/dg-agents/alerts.js`, `dg-agents/tests/alerts.test.mjs` (T7); `dg-spaces/mods/dg-spaces/pins.js`, `dg-spaces/tests/pins.test.mjs` (T8); `dg-dashboard/mods/dg-dashboard/mod.json`, `dg-dashboard/mods/dg-dashboard/main.js`, `dg-dashboard/mods/dg-dashboard/cards.js`, `dg-dashboard/tests/cards.test.mjs`, `dg-dashboard/README.md`, `dg-dashboard/RECIPE.md` (T9); `dg-skills/mods/dg-skills/usage-scan.py`, `dg-skills/tests/skill-cost.test.mjs` (T10); `dg-settings/tests/profiles-keep-extras.test.mjs` (T13).
 
 Prerequisites: HEAD `fdc5e7c` (`git rev-parse --short HEAD`, 2026-12-11). Before T1 the session runs `git switch -c feat/openbot-top5` from `main` (the two dirty files named below stay uncommitted and untouched). `git status --short` is clean for every owned path; the only dirty files are `docs/tasks/plan-session-hibernate.spec.md` (M) and `docs/tasks/archive/2026-12-remote-media-preview.md` (??), and this plan owns neither. Tools on PATH: `bun`, `herdr-app`, `rg`, `python3`, `cmp`, `sed` (`which`, 2026-12-11); T1 also needs a running Herdr window. Baseline (planner, 2026-12-11, at `fdc5e7c`): `bun test <mod>/tests` pass/fail is dg-tabs 5/0, dg-changes 95/0, dg-inbox 46/0, dg-status-bar 75/0, dg-agents 6/0, dg-spaces 27/0, dg-skills 45/0; `herdr-app check` passes for dg-tabs, dg-changes, dg-inbox, dg-status-bar, dg-agents, dg-spaces, dg-skills, dg-file-picker, dg-prs and dg-tasks; the two layout files are byte-equal (`cmp`), and the two keys files are equal after the `sed` in `tools/sync-layout.sh`. Open plans that name owned paths (`grep -l` over `docs/tasks/plan-*.md`, 2026-12-11): (1) `plan-spaces-picker` (draft, code committed) owns `dg-spaces/mods/dg-spaces/main.js`, `machines.js`, `dg-spaces/README.md`, `dg-spaces/RECIPE.md` and `dg-changes/RECIPE.md`; its code is already at `fdc5e7c`, so T8 does not wait. (2) `plan-exec-limit` (draft, code committed) pins `const exec = limited(hostExec, { max: 3 });` in the status bar `main.js` (copied into V7) and names `dg-changes/RECIPE.md` and `README.md` (other lines). (3) `plan-perf-resources` (checks pass, not closed) pins status bar `if (!cfg.showMedia) {` and `pollDelay(` (copied into V7), Inbox `if (changed) cx.notify();` and `tasksOn(` (copied into V5), Skills `const MAINT_TTL = 5 * 60 * 1000;` (copied into V10), and names `dg-changes/RECIPE.md` (T5 edits only `:68`). (4) `plan-settings-rework` (checks pass) owns `README.md` and `dg-workbench-layout/README.md` (T4 and T11 edit other lines); the Settings > Spaces `folderFold` picker lives in `dg-settings` (stays untouched; T13 edits only the profile writer), and T8 keeps the meaning of `space-folders.settings.folderFold`. (5) `plan-orca-top5` (no status, not started) owns dg-agents, dg-spaces and dg-tabs files, `README.md` and `setup/keys.json`, which gives merge conflicts only; its panel assumptions go stale and it should use `dg-nav.view:<id>`. (6) `plan-unify-files-changes` (implemented) pins the `changes` panel child, which keeps its id as the `changes` view. (7) `plan-session-restore` (implemented) names the layout and `dg-workbench-layout/keys.json`; its `session-restore` floating entry stays in the layout untouched. (8) `plan-machine-follow`, `plan-machine-chips`, `plan-powertools-learnings`, `plan-visual-polish-explorer-skills-inbox`, `plan-project-search` and `plan-browser-via-main-pc` (checks pass or implemented) pin lines in the status bar, Spaces, Agents, Skills, the tab bar, `dg-changes/RECIPE.md`, the layout and `README.md`; this plan keeps those lines, except the right panel nodes and panel buttons, which T4 and T5 remove on purpose. (9) `plan-session-hibernate`: T7's idle alert only focuses the agent; hibernation stays with that plan. (10) `plan-tasks-detail-look`, `plan-workflow-canvas` and `plan-quick-open-files-tab` (untracked drafts; the last shares `README.md`) share `dg-tasks/RECIPE.md` and `dg-tasks/README.md` with T11; T11 edits only the panel wording there, so they conflict on docs lines only.
 
@@ -105,7 +105,7 @@ Prerequisites: HEAD `fdc5e7c` (`git rev-parse --short HEAD`, 2026-12-11). Before
 | T3 Self-contained HTML mockup of the final layout with all five features and the split | medium | mid | Create `docs/mockups/openbot-top5.html` | T1, T2 | 2 | V3 |
 | T4 dg-nav mod (nav model, persisted order and fold, view routing, badges, split toggle); new layout; keys; layout README | high | strong | Create `dg-nav/mods/dg-nav/mod.json`; Create `dg-nav/mods/dg-nav/main.js`; Create `dg-nav/mods/dg-nav/nav.js`; Create `dg-nav/tests/nav.test.mjs`; Create `dg-nav/tests/layout.test.mjs`; Create `dg-nav/README.md`; Create `dg-nav/RECIPE.md`; Modify `setup/main-folders.json`; Modify `dg-workbench-layout/layouts/dg-workbench-layout.json`; Modify `setup/keys.json`; Modify `dg-workbench-layout/keys.json`; Modify `dg-workbench-layout/README.md`; Modify `dg-workbench-layout/RECIPE.md` | T1, T3 | 3 | V4 |
 | T5 Tab bar, Changes, file picker, Inbox and the demo script open views through dg-nav; panel buttons and per-space panel memory removed | medium | mid | Modify `dg-tabs/mods/dg-tabs/main.js`; Modify `dg-tabs/RECIPE.md`; Modify `dg-tabs/README.md`; Modify `dg-changes/mods/dg-changes/main.js`; Modify `dg-changes/RECIPE.md`; Modify `dg-changes/README.md`; Modify `dg-file-picker/mods/dg-file-picker/main.js`; Modify `dg-file-picker/RECIPE.md`; Modify `dg-inbox/mods/dg-inbox/main.js`; Modify `dg-inbox/RECIPE.md`; Modify `dg-inbox/README.md`; Modify `tools/demo/shoot.sh`; Modify `tools/demo/setup.sh` | T4 | 4 | V5 |
-| T6 dg-usage page (scanner, ledger views, plan limits with pace); shared `pace.js`; usage card link | high | strong | Create `dg-usage/mods/dg-usage/mod.json`; Create `dg-usage/mods/dg-usage/main.js`; Create `dg-usage/mods/dg-usage/ledger.js`; Create `dg-usage/mods/dg-usage/usage-scan.py`; Create `dg-usage/mods/dg-usage/pace.js`; Create `dg-usage/mods/dg-usage/agy-limits.js`; Create `dg-usage/tests/agy-limits.test.mjs`; Create `dg-usage/tests/ledger.test.mjs`; Create `dg-usage/tests/scan.test.mjs`; Create `dg-usage/tests/fixtures/projects/-tmp-demo/s1.jsonl`; Create one synthetic fixture per extra provider under `dg-usage/tests/fixtures/`; Create `dg-usage/README.md`; Create `dg-usage/RECIPE.md`; Create `dg-status-bar/mods/dg-status-bar/pace.js`; Create `dg-status-bar/tests/pace.test.js`; Modify `dg-status-bar/mods/dg-status-bar/usage-settings.js`; Modify `dg-status-bar/mods/dg-status-bar/segments/usage.js`; Modify `dg-status-bar/mods/dg-status-bar/usage-card.js` | T2, T4 | 4 | V6 |
+| T6 dg-usage page (scanner, ledger views, plan limits with pace); shared `pace.js`; usage card link | high | strong | Create `dg-usage/mods/dg-usage/mod.json`; Create `dg-usage/mods/dg-usage/main.js`; Create `dg-usage/mods/dg-usage/ledger.js`; Create `dg-usage/mods/dg-usage/usage-scan.py`; Create `dg-usage/mods/dg-usage/pace.js`; Create `dg-usage/mods/dg-usage/agy-limits.js`; Create `dg-usage/tests/agy-limits.test.mjs`; Create `dg-usage/tests/ledger.test.mjs`; Create `dg-usage/tests/scan.test.mjs`; Create `dg-usage/tests/fixtures/projects/-tmp-demo/s1.jsonl`; Create `dg-usage/tests/fixtures/home/.codex/sessions/2026/12/01/rollout-demo.jsonl`; Create `dg-usage/tests/fixtures/home/.gemini/antigravity/conversations/demo.db`; Create `dg-usage/README.md`; Create `dg-usage/RECIPE.md`; Create `dg-status-bar/mods/dg-status-bar/pace.js`; Create `dg-status-bar/tests/pace.test.js`; Modify `dg-status-bar/mods/dg-status-bar/usage-settings.js`; Modify `dg-status-bar/mods/dg-status-bar/segments/usage.js`; Modify `dg-status-bar/mods/dg-status-bar/usage-card.js` | T2, T4 | 4 | V6 |
 | T7 Status bar publishes usage and disk signals; Agents shows alert cards; status bar PR links use dg-nav | high | mid | Create `dg-status-bar/mods/dg-status-bar/signals.js`; Create `dg-status-bar/tests/signals.test.js`; Modify `dg-status-bar/mods/dg-status-bar/main.js`; Modify `dg-status-bar/mods/dg-status-bar/sysstats.js`; Modify `dg-status-bar/README.md`; Modify `dg-status-bar/RECIPE.md`; Create `dg-agents/mods/dg-agents/alerts.js`; Create `dg-agents/tests/alerts.test.mjs`; Modify `dg-agents/mods/dg-agents/main.js`; Modify `dg-agents/README.md`; Modify `dg-agents/RECIPE.md` | T4, T6 | 5 | V7 |
 | T8 Spaces: Pinned section, named sections that group folders, menus; PR chip uses dg-nav | high | strong | Create `dg-spaces/mods/dg-spaces/pins.js`; Create `dg-spaces/tests/pins.test.mjs`; Modify `dg-spaces/mods/dg-spaces/main.js`; Modify `dg-spaces/README.md`; Modify `dg-spaces/RECIPE.md` | T4 | 4 | V8 |
 | T9 dg-dashboard page: agent cards, move, resize, remove, request, Ask update | high | strong | Create `dg-dashboard/mods/dg-dashboard/mod.json`; Create `dg-dashboard/mods/dg-dashboard/main.js`; Create `dg-dashboard/mods/dg-dashboard/cards.js`; Create `dg-dashboard/tests/cards.test.mjs`; Create `dg-dashboard/README.md`; Create `dg-dashboard/RECIPE.md` | T4 | 4 | V9 |
@@ -359,23 +359,32 @@ Add mod table rows for dg-nav, dg-usage and dg-dashboard in the `[`dg-x`](dg-x/R
 
 ## Todo
 
-- [ ] T1 spike verdicts (V1)
-- [ ] T2 data verdicts (V2)
-- [ ] T3 mockup (V3)
-- [ ] T4 nav and layout (V4)
-- [ ] T5 moved panel users (V5)
-- [ ] T6 Usage page (V6)
-- [ ] T7 alert cards (V7)
-- [ ] T8 pins and sections (V8)
-- [ ] T9 Dashboard (V9)
-- [ ] T10 Skills costs (V10)
-- [ ] T11 README (V11)
-- [ ] T13 Settings keeps pins and sections (V12)
+- [x] T1 spike verdicts (V1)
+- [x] T2 data verdicts (V2)
+- [x] T3 mockup (V3)
+- [x] T4 nav and layout (V4)
+- [x] T5 moved panel users (V5)
+- [x] T6 Usage page (V6)
+- [x] T7 alert cards (V7)
+- [x] T8 pins and sections (V8)
+- [x] T9 Dashboard (V9)
+- [x] T10 Skills costs (V10)
+- [x] T11 README (V11)
+- [x] T13 Settings keeps pins and sections (V12)
 - [ ] Manual M1-M8 (live)
 
 ## As built at close
 
-(empty until T12)
+Deviations, as run (2026-12-11, branch `feat/openbot-top5`, commits 798c392, 92fdd96, 1c106ef, e3fa1d9, f86f605):
+- Approval added: Gate A; Usage for Codex, OpenCode and Antigravity. T2 found no token data for those three (`no-go`), so only Antigravity plan limits (`agy usage --json`, verdict `antigravity-limits: go`) ship; token columns show "n/a".
+- T13 added (Settings kept erasing pins and sections on a profile save); its check is V12.
+- T1 verdict `stack`. T4 deviations: nav block 308 px with `window_drag`, new shared key `nav.model`. No key toggles the split.
+- T6: scanner rewritten to pass ruff and complexipy; extra ledger fields; skill size from the `isMeta` line; Refresh button.
+- T8: the space right-click is the mod's own popup. T9: `packGrid` for the grid. T5: every file open returns to Terminals.
+- Baseline corrected: `docs/tasks/plan-quick-open-files-tab.md` is another session's untracked draft that appeared during the run; it is not this plan's change.
+- Not tested live: M1-M8 stay open for the person.
+
+Planner: strong/high, tokens n/a, explorers 6, follow-ups 0, consult 0, plan-review 2/22/7 in round 1 (3 majors open after round 2, fixed in the approval edit).
 
 ## Baseline
 ```text
@@ -384,4 +393,5 @@ fdc5e7cf79311f9c20888187b8e11e9280eabac2
 ?? docs/tasks/archive/2026-12-remote-media-preview.md
 ?? docs/tasks/plan-openbot-top5.md
 ?? docs/tasks/plan-workflow-canvas.md
+?? docs/tasks/plan-quick-open-files-tab.md
 ```
