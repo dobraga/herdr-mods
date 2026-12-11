@@ -3229,38 +3229,20 @@ export default class FileView extends View {
                 .child("Open with"),
             ),
           )
-          .when(slot.preview, (el) =>
-            el.child(
-              h_flex()
-                .id("fv-pin")
-                .h(24)
-                .px(8)
-                .gap(5)
-                .items_center()
-                .rounded(6)
-                .cursor_pointer()
-                .text_size(11.5)
-                .text_color(t.muted)
-                .hover((s) => s.bg(t.hover).text_color(t.foreground))
-                .on_click(() => this.pin())
-                .child(svg("mods/workspace-chrome/pin.svg").size(12))
-                .child("Pin"),
-            ),
-          )
           .child(
             div()
               .id("fv-reload")
-              .h(24)
-              .px(8)
+              .size(24)
               .flex()
               .items_center()
+              .justify_center()
               .rounded(6)
               .cursor_pointer()
-              .text_size(11.5)
               .text_color(t.muted)
               .hover((s) => s.bg(t.hover).text_color(t.foreground))
+              .tooltip("Reload")
               .on_click((_e, cx) => this.load(slot, cx, { force: true }))
-              .child("Reload"),
+              .child(svg("mods/dg-file-view/refresh.svg").size(14)),
           ),
       )
       .when(Boolean(this.saveError), (el) =>

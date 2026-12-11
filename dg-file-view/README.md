@@ -42,7 +42,7 @@ This links the mod into `~/.config/herdr-app/mods`; `git pull` updates it. The f
 - **Video**: poster frame and 8-thumbnail storyboard (no playback, no sound).
 - **PDF**: one page at a time, Prev/Next, zoom, text search, Copy text, Text mode. Arrow keys, PageUp/PageDown or `j`/`k` turn pages.
 - **Open with**: for binary, non-UTF-8 or too-large files. Type to filter apps, `Enter` launches, "Set default" changes the default app.
-- **Header buttons**: Open with, Pin (preview tabs), Reload.
+- **Header buttons**: Open with, Reload (icon).
 
 ## Requirements
 

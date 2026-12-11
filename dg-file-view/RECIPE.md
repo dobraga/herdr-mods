@@ -8,7 +8,7 @@ A tab that opens one file and shows it the right way: an editable code view with
 
 Top to bottom, filling the tab (background = theme `background`, text 13px):
 
-- Header bar, 36px, `chrome` background, 1px bottom border. For a commit diff (`stage: "commit"`) the dim line under the path reads `short sha · title`, and the Diff/File chips are hidden. Left to right: a 14px icon (changes icon in diff mode, file icon otherwise), the relative file path (12.5px medium, truncated), a 7px `accent` dot when the buffer has unsaved edits, the folder in dim 11.5px with the home folder shown as `~`, and a small bordered "preview" tag when the tab is a preview. On the right, small 24px buttons: Save (only while dirty/saving), a "Find" chip, mode chips in this order: Find, Unified / Split / Auto and Whole file (diff mode), Code / Preview for Markdown and SVG, Page / Text for PDF, then Diff / File (it keeps its place in both modes), "Open with", "Pin" (preview tabs only), "Terminal", "Reload".
+- Header bar, 36px, `chrome` background, 1px bottom border. For a commit diff (`stage: "commit"`) the dim line under the path reads `short sha · title`, and the Diff/File chips are hidden. Left to right: a 14px icon (changes icon in diff mode, file icon otherwise), the relative file path (12.5px medium, truncated), a 7px `accent` dot when the buffer has unsaved edits, the folder in dim 11.5px with the home folder shown as `~`, and a small bordered "preview" tag when the tab is a preview. On the right, small 24px buttons: Save (only while dirty/saving), a "Find" chip, mode chips in this order: Find, Unified / Split / Auto and Whole file (diff mode), Code / Preview for Markdown and SVG, Page / Text for PDF, then Diff / File (it keeps its place in both modes), "Open with", and a small Reload icon.
 - Save-error strip, 32px, red tint, under the header when a save fails. "File changed on disk" adds an Overwrite button; Reload is always there.
 - Find bar, 38px, `chrome` background: search icon, 320px max input, "n / total" or "No matches", Prev, Next, x.
 - Body, one of:
@@ -36,7 +36,7 @@ Top to bottom, filling the tab (background = theme `background`, text 13px):
 - Audio: playback is a background helper process; Space toggles, Left/Right seek 5 s, speeds cycle 1, 1.25, 1.5, 2, 0.75. Opening Open with pauses playback. Changing file stops it.
 - PDF keys (page mode, search closed): Left/PageUp/k/p previous, Right/PageDown/j/n/Space next, Home/End first/last, +/= and - zoom (0.5 to 2.5). DPI is 150, 220 when manually zoomed past 1.3. Neighbor pages are prefetched; the page cache keeps 24 pages. Encrypted PDFs go to Open with as "Password-protected PDF".
 - Open with: typing filters (every word must match name, description, executable or id); Up/Down or Ctrl+N/Ctrl+P move, Enter launches, Esc clears the filter then goes back. After launching from an unsupported/"open-with" tab with other tabs in the space, the tab closes itself (`tab.close`, `confirmed: true`) and its slot is deleted. "Set default" changes the MIME default app and raises a success toast.
-- Buttons: Pin clears `preview`; Reload forces a reload.
+- Buttons: Reload is a 24 px icon button (`refresh.svg`, tooltip "Reload") that forces a reload. A preview tab is pinned by editing it or double-clicking its tab (no Pin button).
 
 ## Built from
 
@@ -104,7 +104,7 @@ Sibling mods: `dg-file-view` provides the tab; `dg-changes`, `dg-file-picker`, `
 - A PNG, an MP3, an MP4 and a PDF each open their own view; Space plays/pauses audio, arrow keys page the PDF.
 - A binary non-media file opens the Open with screen with a reason badge, a filter box and app rows; Enter launches the highlighted app.
 - With `on` set, no media preview or app launching is attempted.
-- Reload re-reads the file, Pin clears the "preview" tag.
+- Reload re-reads the file; a preview tab is pinned by editing or a double-click on the tab.
 - A diff of a changed tracked file shows changed words on a stronger tint; `s` and the Unified / Split / Auto chips switch layout, and the choice survives a reopen.
 - "Show N of M unchanged lines" adds 80 lines per click up to 640 per gap, "Hide" folds it back, and `w` shows the whole file with no gaps.
 - In the Changes tab, a click on a hunk header stages that hunk (`git diff --cached` then shows it); in the Staged tab it unstages it. No button in the combined view or in whole-file mode. During a rebase or merge, or after the file changed, it refuses with a notice.
