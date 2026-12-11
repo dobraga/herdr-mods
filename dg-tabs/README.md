@@ -4,7 +4,7 @@
 
 A top tab bar for Herdr's window. It lists the tabs of the active space (or of the whole Spaces group, when the `dg-spaces` mod groups tabs across spaces). Each tab shows a program or file-type icon, a live title and a close button, with a colored border and corner dot when an agent in that tab is blocked or done, and a spinner while it works.
 
-The bar also holds a "+" dg-new-tab button, side-panel toggles (Explorer (Files / Changes / History), PRs, Loadout, Tasks, Inbox) with badges, and window buttons. Dragging a tab onto another tab or onto the content joins them as a split.
+The bar also holds a "+" dg-new-tab button, and window buttons (the views of the main area are in the left nav, `dg-nav`). Dragging a tab onto another tab or onto the content joins them as a split.
 
 Derived from Herdr's tabs mod (Apache-2.0), see [NOTICE](../NOTICE).
 
@@ -57,13 +57,13 @@ Optional keys for next/previous tab:
 - Mouse wheel or touchpad pans the strip only; it never changes the selected tab.
 - `dg-tabs.next` / `dg-tabs.prev` select the next or previous tab, wrapping.
 - Drag a tab onto the edge of another tab to reorder. Drop it on the middle of a tab in the same space, or below the bar, to join it as a split to the right (hold Shift, or release in the bottom of the content, for a split below). A failed merge shows a "Tab not moved" toast.
-- Panel buttons toggle the side panel. The open panel is remembered per space (browser-style `localStorage` key `panels`).
+- `Ctrl+Shift+F` (the `search` command) shows the Changes view in Search mode through `dg-nav.view:changes`.
 - "+" opens the `dg-new-menu` popup. Window buttons (minimize, maximize, close) appear only when the window reports them.
 - Settings read from `files-tabs.settings` (written by dg-settings): `closePreview`, `materialIcons`, `tabMaxWidth` (default 170px).
 
 ## Requirements
 
-- The layout needs nodes with ids `sidebar`, `panel` and `panel-body` (children named `changes`, `prs`, `dg-skills`, `dg-tasks`, `dg-inbox`) for the panel buttons to work.
+- The layout needs a node with id `sidebar` (the tab bar reads its width). The `search` command needs `dg-nav` and its `changes` view.
 - Optional sibling mods in this repo, each degrading to nothing when absent: `dg-new-menu`, `dg-files`, `dg-file-view`, `dg-spaces`, `dg-inbox`, `dg-prs`, `dg-skills`, `dg-tasks`.
 - Programs it runs: `hc` on PATH (installed with Herdr), only when a tab is dragged into a split. It runs `hc label` and pipes JSON to `hc connect` through `/bin/sh`, and rewrites the live `herdr-app` layout document. No network access, and no files read outside its folder.
 - Material file icons (`icons/*.svg`) are not shipped in this folder; set `files-tabs.settings.materialIcons` to `false` to get the plain file icon.

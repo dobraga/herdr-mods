@@ -9,7 +9,7 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
 import * as fs from "fs/promises";
-import { agents, layout, spaces, appHome, checking, exec, hc, home, notify, readTextFile, run, setShared, shared, theme, writeTextFile } from "herdr";
+import { agents, spaces, appHome, checking, exec, hc, home, notify, readTextFile, run, setShared, shared, theme, writeTextFile } from "herdr";
 import { onOf, sh, tasksOn } from "./machine-io.js";
 import { WC, tile, header, iconButton, segmented, tag, caption, emptyState, button, cardRow, field } from "./look.js";
 import { skillItems, parseMarker, parseMaintenanceLog, newSkillItems, buildItems, rank, autoSeenItems, profilesOfFolder, hiddenElsewhere, inProfile, normalizeSettings, parseState, serializeState, pruneState, profileOf, forMachine, classifierFor, needsYouCount, SECTIONS } from "./items.js";
@@ -17,12 +17,6 @@ import { parseDialog, lastMessage, parseStopped, classifyPrompt, parseClassifier
 
 const FILTERS = [["all", "All"], ["asks", "Asks"], ["agents", "Agents"], ["prs", "PRs"], ["tasks", "Tasks"], ["skills", "Skills"]];
 const MAX_CLASSIFY_PER_MIN = 6;
-
-function findNode(node, id) {
-  if (node?.id === id) return node;
-  for (const child of node?.children ?? []) { const f = findNode(child, id); if (f) return f; }
-  return null;
-}
 
 function since(ms) {
   if (!ms) return "";
@@ -374,11 +368,9 @@ export default class Inbox extends View {
     return reacted(6000);
   }
 
-  // The Inbox is on screen when the right panel is shown with this child selected.
+  // The Inbox is on screen when dg-nav shows the inbox view.
   visible() {
-    const root = layout();
-    const panel = findNode(root, "panel"), body = findNode(root, "panel-body");
-    return Boolean(panel && !panel.hidden && body?.active === "inbox");
+    return shared("nav.view")?.id === "inbox";
   }
 
   // Informational rows (see autoSeenItems) are marked seen after the Inbox has been open for `autoSeenSeconds`.
@@ -436,15 +428,12 @@ export default class Inbox extends View {
   open(item) {
     if (item.group === "prs") {
       setShared("forge.focusPrKey", { key: item.data.prKey, seq: Date.now() });
-      run("layout.select", { stack: "panel-body", child: "prs" });
-      run("layout.show", { id: "panel" });
+      run("dg-nav.view:prs");
     } else if (item.group === "tasks") {
-      run("layout.select", { stack: "panel-body", child: "tasks" });
-      run("layout.show", { id: "panel" });
+      run("dg-nav.view:tasks");
     } else if (item.group === "skills") {
       setShared("loadout.tab", { tab: "skills", section: "maintenance", seq: Date.now() });
-      run("layout.select", { stack: "panel-body", child: "loadout" });
-      run("layout.show", { id: "panel" });
+      run("dg-nav.view:skills");
     } else if (item.data?.address) {
       run("agent.focus", { terminal: item.data.address });
     }

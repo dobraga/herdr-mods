@@ -1,6 +1,6 @@
 # Inbox
 
-One ranked list of everything that needs you, in a right-hand panel: agents that are blocked or finished, pull-request alerts, scheduled task runs, and "ask cards" that let you answer a waiting agent right from the list. You scan one place instead of hunting through tabs, and answer a permission prompt or a multiple-choice question with one click.
+One ranked list of everything that needs you, in a full-page view of the left nav (`dg-nav`): agents that are blocked or finished, pull-request alerts, scheduled task runs, and "ask cards" that let you answer a waiting agent right from the list. You scan one place instead of hunting through tabs, and answer a permission prompt or a multiple-choice question with one click.
 
 ![Inbox](preview.png)
 
@@ -26,13 +26,13 @@ Agent status mapping (from `agents()`):
 Sources and sections: asks and failed/missed task runs and error-level PR alerts go to NEEDS YOU NOW; done agents and warning PR alerts to REVIEW; info PR alerts and finished task runs to NEW FOR YOU. Within a section, newest first. Dismissed rows are always hidden; seen rows hidden unless `Show seen`, except asks, which stay.
 
 Clicks and keys:
-- Click a plain row: opens it (agent row `agent.focus`; PR row selects the PRs child of the panel and shows it, after setting the focused PR key; task row selects the Tasks child) and marks it seen.
+- Click a plain row: opens it (agent row `agent.focus`; PR row runs `dg-nav.view:prs` after setting the focused PR key; task row runs `dg-nav.view:tasks`) and marks it seen.
 - `Seen` marks one row (PR alert gets `read: true`; task run is marked seen through `herdr-tasks seen <run>`). `Dismiss` hides it (a dismissal hides only the card it was made on, never a later ask of the same question).
 - Dialog options (permission/choice) send the option number as a key press; agents using arrow navigation (Antigravity) get down/up arrows and Enter. Multi-select cards tick boxes locally; `Confirm (n)` presses only the number keys that differ, then right-arrow. `‹ Back` / `Next ›` send left/right. Free text over a dialog presses Esc, waits 500ms, then types the text. Text cards: click a question to expand its offered options; with several questions each pick is a draft and `Send answers (k/n)` sends them as one numbered message.
 - While an answer is in flight all card controls are dimmed (45%) and ignored. Delivered = the agent left the dialog, showed the next dialog, or started working (checked every 120ms, up to 8s; Back/Next only 1.5s and then just reopen). On a miss it retries once (Enter if the text sits in the input box, else resend); if still nothing the card shows `Not delivered: the agent did not react.` and `Retry`.
 - Cards vanish when the agent moves on (answered elsewhere or closed).
 - A toast (`notify`) fires once per agent request (not per question of a set; 5s gap starts a new request), for the active profile only, never for the first scan after start; `STOPPED` is level `warning`. Setting `notify`: `asks` (default), `all`, `off`.
-- Auto-seen: while the panel is visible for N seconds (3/5/10/20, default 5), informational rows (section NEW FOR YOU, not agents) are marked seen; with the Agents filter open, `DONE` agents too. Asks, failures and review requests are never auto-seen.
+- Auto-seen: while the view is shown for N seconds (3/5/10/20, default 5), informational rows (section NEW FOR YOU, not agents) are marked seen; with the Agents filter open, `DONE` agents too. Asks, failures and review requests are never auto-seen.
 - Space profiles: with a profile active, only its rows and profile-less rows show.
 - Machine: rows follow the chosen machine (`space-folders.machine`): agents and asks by address prefix; task runs (`herdr-tasks`), skill nudges and the maintenance log are read on that machine through `machine-io.js`; PR alerts are filtered by their `machine`. The classifier, toasts and `state.json` stay on this computer.
 
@@ -41,7 +41,7 @@ Timers: agents scanned every 400ms (a terminal is read only when its `status:seq
 ## Built from
 
 Files in `mods/dg-inbox/`:
-- `mod.json`: `{ "place": "none", "title": "Inbox" }` (it is a child of another mod's panel, not placed by itself).
+- `mod.json`: `{ "place": "none", "title": "Inbox" }` (it is a child of the `views` stack, not placed by itself).
 - `main.js`: the `Inbox` view class (default export): scanning, answering, rendering.
 - `items.js`: pure model: `DEFAULT_SETTINGS`, `normalizeSettings`, `parseState`/`serializeState`/`pruneState`, `profileOf`, `classifierFor`, `buildItems`, `inProfile`, `rank`, `needsYouCount`, `hiddenElsewhere`, `autoSeenItems`, `SECTIONS`.
 - `asks.js`: pure screen reading: `parseDialog` (numbered options at the bottom of the last 45 lines, requires a live footer or cursor marker, understands Claude Code multi-question tab bars and `Question n/m`, `[ ]`/`[✔]` boxes, strips `(Recommended)`), `parseStopped`, `lastMessage`, `classifyPrompt`, `parseClassifier`, `answerPlan`, `composeAnswers`, `decisionLine`, `dialogId`, `hash` (FNV-1a), `SUPPORTED_APPS = claude-code, codex, pi, agy, antigravity`.
@@ -53,7 +53,7 @@ Imports: `gpui-kit` (`View`, `div`), `gpui-base` (`v_flex`, `h_flex`, `InputStat
 
 Props: none (`_props` unused).
 
-Herdr commands via `run`: `agent.focus {terminal}`, `layout.select {stack:"panel-body", child:"prs"|"tasks"}`, `layout.show {id:"panel"}`. Layout read: `layout()` tree, looking for node ids `panel` (not hidden) and `panel-body` with `active === "inbox"`.
+Herdr commands via `run`: `agent.focus {terminal}`, `dg-nav.view:prs|tasks|skills`. The Inbox is on screen when `shared("nav.view")?.id === "inbox"`.
 
 Programs run:
 - `hc read <address>` (read an agent's screen), `hc keys <address> <keys...>`, `hc send [--force] <address> <text>`.
@@ -74,7 +74,7 @@ Skills source (items.js `skillItems`, loaded by `loadSkills` every 30 s and once
 - Marker `~/.local/state/skill-learning/nudges/<tool>-<session>.json` `{v:1,tool,session,cwd,calls,corrections,why,at}` -> `EVOLVE`, title `<cwd basename> · <tool>`, body "N tool calls, M corrections since the last review: run /skill-evolve", key `skill-<tool>:<session>:<at>`. Malformed or missing files are skipped.
 - Log `.maintenance.log` events: only the LATEST `check` yields rows. Its `archive_due` names minus any name in a later `archive` event `moved` (`{name,id}`, auto or manual) or a later `pin` event `name` form the "ready to archive" row (none left, no row); the `doctor_fail` row also comes only from the latest check. Keys stay `skills-due-<at>` / `skills-doctor-<at>`.
 - `<~/.claude/skills resolved with readlink -f>/.maintenance.log` (JSONL `{at,event,...}`): `check` with non-empty `archive_due` -> "N skills ready to archive: a, b"; `archive` with `auto:true` and moved skills -> "Auto-archived a, b. Restore: Skills > Archived, or `skill_usage.py restore <id>`"; `check` with `doctor_fail > 0` -> "Skill doctor: N failing". Keys `skills-due|auto|doctor-<at>`.
-- Rows older than `retentionDays` are left out. A click sets shared `loadout.tab` = `{tab:"skills", section:"maintenance", seq}`, runs `layout.select {stack:"panel-body", child:"loadout"}` and `layout.show {id:"panel"}`.
+- Rows older than `retentionDays` are left out. A click sets shared `loadout.tab` = `{tab:"skills", section:"maintenance", seq}`, runs `dg-nav.view:skills`.
 - Toast per new row (`notify` not `off`), none on the first read (`newSkillItems`).
 
 ## Watch out
@@ -84,10 +84,10 @@ Skills source (items.js `skillItems`, loaded by `loadSkills` every 30 s and once
 - **Reads/writes outside its folder**: `~/.config/herdr-app/data/inbox/*` only (and the terminal contents of every supported agent). The skills source reads, never writes, `~/.local/state/skill-learning/nudges/*.json` and the skills folder's `.maintenance.log`.
 - **Depends on sibling mods** (it shows nothing for a source whose producer is absent; asks and agents still work):
   - `dg-status-bar` produces `forge.notifs` and `forge.focusPrKey`.
-  - `dg-prs` consumes `forge.focusPrKey` and must be the `prs` child of the panel stack.
-  - `dg-tasks` provides the Tasks panel (the `dg-tasks` child) and `herdr-tasks` data; `tasks/main.js` uses its own unrelated `dg-inbox` feed name.
+  - `dg-prs` consumes `forge.focusPrKey` and must be the `prs` view of the `views` stack.
+  - `dg-tasks` provides the Tasks view (the `tasks` child) and `herdr-tasks` data; `tasks/main.js` uses its own unrelated `dg-inbox` feed name.
   - `dg-spaces` produces `dg-spaces`, `space-folders.profile` and `space-folders.machine`.
-  - `dg-tabs` hosts it: it adds the Inbox button (`mods/dg-inbox/inbox.svg`) to the panel, reads `inbox.count` for the badge, and the layout must have nodes `panel` and a stack `panel-body` with child id `dg-inbox`.
+  - `dg-nav` hosts it: it lists the Inbox view (icon `mods/dg-inbox/inbox.svg`), reads `inbox.count` for the badge, and the layout must have a `views` stack with a child `inbox`.
   - `dg-settings` has the `Inbox` section that writes `data/inbox/settings.json` (without it, edit that JSON by hand).
 - Non-Herdr programs required: `hc` and `herdr-tasks` (the latter only for the Tasks source and the classifier).
 - Screen reading is heuristic: it depends on how Claude Code, Codex, Pi and Antigravity draw dialogs (numbered options, `Esc to cancel` footers, `●` message bullets, `❯` cursor). A UI redesign in those agents breaks card detection; the agent still shows as a plain `AGENT` row.
@@ -102,7 +102,7 @@ Skills source (items.js `skillItems`, loaded by `loadSkills` every 30 s and once
 ## Done when
 
 - `herdr-app check mods/dg-inbox` passes.
-- With the other mods present, the panel's Inbox button opens the list with the five chips and `Nothing needs you.` when idle.
+- With the other mods present, the Inbox row of the nav opens the list with the five chips and `Nothing needs you.` when idle.
 - A Claude Code permission prompt in a blocked agent shows an `APPROVAL` card with numbered buttons; clicking one presses that number in the terminal and the card disappears.
 - A finished agent shows a `DONE` row; clicking it focuses that terminal and marks it seen.
 - `Dismiss` hides a row; `Show seen` reveals seen rows.

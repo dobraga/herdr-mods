@@ -74,6 +74,7 @@ function openFileTab({ spaceId, kind, path, root, on, name, pin }) {
     }
     if (changed) setShared("file-view.slots", slots);
     if (existing.tabId) run("tab.select", { id: existing.tabId });
+    run("dg-nav.view:terminals");
     return;
   }
 
@@ -85,6 +86,7 @@ function openFileTab({ spaceId, kind, path, root, on, name, pin }) {
       run("tab.rename", { id: previewSlot.tabId, name });
       run("tab.select", { id: previewSlot.tabId });
     }
+    run("dg-nav.view:terminals");
     return;
   }
 
@@ -93,6 +95,7 @@ function openFileTab({ spaceId, kind, path, root, on, name, pin }) {
   slots[slotId] = entry;
   setShared("file-view.slots", slots);
   run("tab.new", { name, space: spaceId, mod: "dg-file-view", props: { slotId, ...entry, beforeTabs: [...spaceTabIds] } });
+  run("dg-nav.view:terminals");
 }
 
 function parseTokens(q) {
@@ -567,8 +570,7 @@ export default class FilePicker extends View {
       dir: dirPath,
       seq: Date.now(),
     });
-    run("layout.show", { id: "panel" });
-    run("layout.select", { stack: "panel-body", child: "changes" });
+    run("dg-nav.view:changes");
   }
 
   rows() {

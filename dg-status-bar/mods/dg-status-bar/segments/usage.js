@@ -1,9 +1,10 @@
 // Usage gauges: Claude / Antigravity / OpenCode subscription windows (and the focused agent's context) as a top-level bar item.
 // Pure: no gpui-kit and no usage-settings.js import (usage-settings.js imports this registry). The host passes `ui`
 // ({ div, svg, h_flex, cfg, usageColor }). The host keeps the hover/click handlers and the popup (usage-card.js).
+// WINDOW_MS and paceOf live in pace.js (pure, shared with dg-usage) and are re-exported here.
 
-const H = 3600000;
-export const WINDOW_MS = { "5h": 5 * H, "7d": 168 * H, weekly: 168 * H, monthly: 30 * 24 * H };
+import { WINDOW_MS, paceOf } from "../pace.js";
+export { WINDOW_MS, paceOf };
 
 export function formatReset(iso) {
   if (!iso) return "";
@@ -21,13 +22,6 @@ export function formatReset(iso) {
 export function formatResetShort(iso) {
   const full = formatReset(iso);
   return full.split(" ")[0];
-}
-
-// Percent of the window already elapsed, or null when unknown.
-export function paceOf(resetIso, windowMs) {
-  const ms = Date.parse(resetIso ?? "") - Date.now();
-  if (!windowMs || !Number.isFinite(ms) || ms <= 0 || ms > windowMs) return null;
-  return Math.round((100 * (windowMs - ms)) / windowMs);
 }
 
 export function bucketUsed(b) {

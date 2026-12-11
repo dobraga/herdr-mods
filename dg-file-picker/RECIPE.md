@@ -22,7 +22,7 @@ A popup anchored at the top, 40px below the edge, 640px wide, 80% of the window 
 - **Direct paths:** a query starting with `~`, `~/` or `/` (also quoted or `file://`) probes the disk: a file shows as the single result, a folder lists its entries (folders first), `dir/partial` filters that folder's entries fuzzily. Folder listings are cached while you keep typing in the same folder; stale lookups are dropped.
 - **Keys:** Down / Ctrl+N and Up / Ctrl+P move (wrapping); Enter opens the row; Shift, Ctrl or Cmd+Enter pins it; Tab on a folder enters it; Backspace on an empty box goes up one folder; Esc closes. Mouse: click selects and opens; double click or Shift+click pins; the wheel scrolls; Esc chip and breadcrumb chips click.
 - **Opening a file:** closes the popup, then reuses a tab already showing that file (selecting it, and un-previewing it if pinned), else replaces the space's current preview tab (rename + select), else creates a new `dg-file-view` tab. A plain open makes a preview tab, a pinned open makes a permanent one.
-- **Folders:** Enter or click enters the folder (scope, breadcrumb appears). Shift+Enter on a folder closes the popup, shows the layout node `panel`, and selects child `changes` of stack `panel-body` so the Files tab of `dg-changes` reveals that folder.
+- **Folders:** Enter or click enters the folder (scope, breadcrumb appears). Shift+Enter on a folder closes the popup, runs `dg-nav.view:changes` so the Files tab of `dg-changes` reveals that folder.
 - **Ignore list:** names or `*.ext` globs matched against any path segment are dropped. Default: `*.pyc, __pycache__, .venv, venv, node_modules, .git, .DS_Store, .mypy_cache, .pytest_cache, .ruff_cache`. A user setting overrides it.
 - Limits: 10000 files indexed.
 
@@ -34,7 +34,7 @@ Files: `mod.json`, `main.js` (one class, `FilePicker extends View`, about 930 li
 
 Imports: `View, div, svg` from `gpui-kit`; `v_flex, h_flex, InputState, Input` from `gpui-base`; from `herdr`: `spaces, panes, focused, exec, run, theme, settings, props, closeOverlay, shared, setShared, window, home, checking`.
 
-Commands run with `run(...)`: `tab.new {name, space, mod:"dg-file-view", props:{slotId, ...slot, beforeTabs}}`, `tab.select {id}`, `tab.rename {id, name}`, `layout.show {id:"panel"}`, `layout.select {stack:"panel-body", child:"changes"}`.
+Commands run with `run(...)`: `tab.new {name, space, mod:"dg-file-view", props:{slotId, ...slot, beforeTabs}}`, `tab.select {id}`, `tab.rename {id, name}`, `dg-nav.view:changes` (Shift+Enter on a folder) and `dg-nav.view:terminals` (after a file opens).
 
 Programs run with `exec` (on the focused machine via `on`):
 - `git rev-parse --show-toplevel`, then `git ls-files --cached --others --exclude-standard -z` (with `--no-optional-locks -c core.fsmonitor=false`) in the repo root.
@@ -46,7 +46,7 @@ Programs run with `exec` (on the focused machine via `on`):
 - Read: `files-tabs.settings` (field `quickOpenIgnore`, an array of strings) and `file-view.slots` (map of slotId to `{spaceId, tabId, kind, path, root, on, name, preview, updatedAt}`).
 - Written: `file-view.slots` (adds or updates a slot, prunes dead ones: tab gone, or no tab id and older than 5s) and `files-tabs.reveal` (`{spaceId, root, dir, seq: Date.now()}`).
 
-Mods it needs: `dg-file-view` (the tab that actually shows the file; must read `file-view.slots` and the `slotId` prop), `dg-changes` (layout child `changes`, stack `panel-body`, node `panel`; its Files tab consumes `files-tabs.reveal`), `dg-files` (supplies `mods/dg-files/folder.svg`), `dg-settings` (writes `files-tabs.settings`, the "Ignored names" setting). Shipped mods used for art: `mods/files/file.svg` and `mods/workspace-chrome/search.svg`.
+Mods it needs: `dg-file-view` (the tab that actually shows the file; must read `file-view.slots` and the `slotId` prop), `dg-nav` (the `changes` and `terminals` views) and `dg-changes` (its Files tab consumes `files-tabs.reveal`), `dg-files` (supplies `mods/dg-files/folder.svg`), `dg-settings` (writes `files-tabs.settings`, the "Ignored names" setting). Shipped mods used for art: `mods/files/file.svg` and `mods/workspace-chrome/search.svg`.
 
 Keys (in the person's `keys.json`, not shipped here): `"global": {"ctrl-p": "mod.open:dg-file-picker"}`.
 

@@ -102,7 +102,13 @@ const BUSY_RETRY_MS = 2000; // after a refresh refused as busy (exec-limit.js)
 const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
 
 // `line` (with `query`) also writes slot.jump {path, line, query, seq} so dg-file-view scrolls to the match; a reused slot is always rewritten.
-function openFileTab({ spaceId, kind, path, root, on, name, pin, stage = null, commit = null, line = null, query = "" }) {
+// Outside the Terminals view's side copy (props.side), the file opens as a tab, so `toTerminals` then shows the Terminals view.
+function openFileTab(args, toTerminals = false) {
+  openFileTabIn(args);
+  if (toTerminals && args.spaceId && args.root && args.path) run("dg-nav.view:terminals");
+}
+
+function openFileTabIn({ spaceId, kind, path, root, on, name, pin, stage = null, commit = null, line = null, query = "" }) {
   if (!spaceId || !root || !path) return;
   const slots = { ...(shared("file-view.slots") ?? {}) };
   const allSpaces = spaces();
@@ -177,6 +183,7 @@ function activeOpenDiff(spaceId, root, on) {
 export default class ChangesTabs extends View {
   init(_props, cx) {
     const p = props() ?? {};
+    this.side = Boolean(p.side);
     if (p.contextMenu) {
       this.contextMenu = { ...p.contextMenu, overlay: p.overlay };
       return;
@@ -214,7 +221,7 @@ export default class ChangesTabs extends View {
     this.askPane = null; // the pane that had the keyboard when Search was asked for; Esc gives it back
     this.handle = cx.focus_handle();
     // The Files tab's tree (files-tree.js): one per panel copy, never in popups.
-    this.tree = new FileTree({ location, key, repoStatus, openFileTab, openMenu: (entry) => this.openMenu(entry) });
+    this.tree = new FileTree({ location, key, repoStatus, openFileTab: (a) => openFileTab(a, !this.side), openMenu: (entry) => this.openMenu(entry) });
     // files-tabs.reveal records written before this copy started are stale (kept in shared.json).
     this.revealSince = Date.now();
     this.revealApplied = 0;
@@ -492,9 +499,11 @@ export default class ChangesTabs extends View {
     });
   }
 
+  openTab(args) { openFileTab(args, !this.side); }
+
   pick(r, path, pin, stage) {
     const name = (path.split("/").pop() || path) + (stage === "staged" ? " (staged)" : "");
-    openFileTab({
+    this.openTab({
       spaceId: this.spaceId ?? spaces().find((s) => s.active)?.id,
       kind: "diff",
       path,
@@ -693,7 +702,7 @@ export default class ChangesTabs extends View {
       const full = joinPath(root, path);
       if (full.startsWith(cwd + "/")) { root = cwd; path = full.slice(cwd.length + 1); }
     }
-    openFileTab({ spaceId: res.space ?? spaces().find((x) => x.active)?.id, kind: "file", path, root, on: res.on, name: path.split("/").pop() || path, pin, line: m.line, query });
+    this.openTab({ spaceId: res.space ?? spaces().find((x) => x.active)?.id, kind: "file", path, root, on: res.on, name: path.split("/").pop() || path, pin, line: m.line, query });
   }
 
   // Esc in Search: clears the query; with none, gives the keyboard back to the pane that was asked from (nothing after a chip click).
@@ -768,7 +777,7 @@ export default class ChangesTabs extends View {
       if (!target) return;
       const now = Date.now(), pin = lastFileClick.key === key && now - lastFileClick.at <= 400;
       lastFileClick = { key, at: now };
-      openFileTab({
+      this.openTab({
         spaceId: this.spaceId ?? spaces().find((s) => s.active)?.id,
         kind: "diff",
         stage: "commit",
@@ -1013,7 +1022,7 @@ export default class ChangesTabs extends View {
               .hover((s) => s.bg(t.hover))
               .on_click(() => {
                 closeOverlay(overlay);
-                openFileTab({ spaceId, kind: "open-with", path, root, on, name, pin: false });
+                openFileTab({ spaceId, kind: "open-with", path, root, on, name, pin: false }, true);
               })
               .child("Open with…"),
           ),
@@ -1114,12 +1123,11 @@ export default class ChangesTabs extends View {
               .font_medium()
               .text_color(branchPrColor)
               .cursor_pointer()
-              .tooltip(`${branchPr.title} — click to open in PRs panel`)
+              .tooltip(`${branchPr.title} — click to open in the PRs view`)
               .hover((s) => s.opacity(0.85))
               .on_click(() => {
                 setShared("forge.focusPrKey", { key: branchPr.key, seq: Date.now() });
-                run("layout.select", { stack: "panel-body", child: "prs" });
-                run("layout.show", { id: "panel" });
+                run("dg-nav.view:prs");
               })
               .child(`PR #${branchPr.number}${branchPr.ciState === "failure" ? " ✕" : branchPr.ciState === "success" ? " ✓" : ""}`),
           ),

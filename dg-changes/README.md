@@ -4,7 +4,7 @@
 
 A Git changes sidebar for the active Herdr space. It lists every changed file of the repo (or of every repo, when the space folder holds several), split into Staged and Changes, with `+N`/`-N` line counts. You can stage, unstage, discard, commit, fetch, pull, push and switch branch without leaving Herdr. Clicking a file opens its diff as a tab in the main area, VS Code style: one click is a reusable preview tab, a double click pins it.
 
-Its Files tab is a lazy file tree of the focused folder, with the same behaviour as [`dg-files`](../dg-files/README.md), so one panel covers files, changes and history.
+Its Files tab is a lazy file tree of the focused folder, with the same behaviour as [`dg-files`](../dg-files/README.md), so one view covers files, changes and history.
 
 Derived from Herdr's changes mod (Apache-2.0), see [NOTICE](../NOTICE). The Files tab is ported from `dg-files`, itself derived from Herdr's files mod (Apache-2.0), see [NOTICE](../NOTICE). The commit history (History mode) is adapted from [herdr-powertools](https://github.com/stefanoginella/herdr-powertools)'s `git-panel` (Apache-2.0), see [NOTICE](../NOTICE).
 
@@ -42,9 +42,9 @@ The mod's `place` is `none`, so the layout has to mount it. Add a block to your 
 ## Usage
 
 - **Header:** the `Files | Changes | History | Search` chips, the folder's base name (in every mode), file count, and the total `+N` / `-N` of all changes. With several repos there is an "Expand all" / "Collapse all" button.
-- **Files tab:** a lazy tree of the focused folder, folders first, with `A`/`M`/`D`/`U` git marks inside a repo. Click a folder to expand it (with `accordion` on, opening one closes its siblings); click a file to open it as a preview tab, double click to pin it; right click gives "Open with…" (local files only), "Copy relative path" and "Copy full path". The tree follows the active file tab, and `Ctrl+P` then `Shift+Enter` on a folder in `dg-file-picker` switches the panel to Files and expands that folder. When the folder is inside a repo, that repo's branch bar shows above the tree; in a parent folder of several repos there is no bar.
+- **Files tab:** a lazy tree of the focused folder, folders first, with `A`/`M`/`D`/`U` git marks inside a repo. Click a folder to expand it (with `accordion` on, opening one closes its siblings); click a file to open it as a preview tab, double click to pin it; right click gives "Open with…" (local files only), "Copy relative path" and "Copy full path". The tree follows the active file tab, and `Ctrl+P` then `Shift+Enter` on a folder in `dg-file-picker` switches the view to Files and expands that folder. When the folder is inside a repo, that repo's branch bar shows above the tree; in a parent folder of several repos there is no bar.
 - **Files | Changes | History | Search:** the header chips switch mode (remembered, except Search; Files opens by default). History shows the repo's commit graph: lanes, branch and tag pills, author initials and age, with an `Uncommitted changes` row on top when there are changes. Click a commit to expand its message and files, click a file to open that commit's diff (double click pins the tab), and `Load more` at the end pages the log. With several repos, repo chips pick the one shown.
-- **Search:** `Ctrl+Shift+F` (or the `Search` chip) searches the project in the panel: type at least 2 characters, results are grouped by file with the hit highlighted, and `Aa` / `ab` / `.*` toggle case, whole word and regex. Up/Down move the selection, Enter opens the match at its line (Shift+Enter pins the tab), a click on a file row folds it, and Esc clears the query, then gives the keyboard back to the terminal you came from. The panel never reopens in Search after a restart.
+- **Search:** `Ctrl+Shift+F` (or the `Search` chip) searches the project in the view: type at least 2 characters, results are grouped by file with the hit highlighted, and `Aa` / `ab` / `.*` toggle case, whole word and regex. Up/Down move the selection, Enter opens the match at its line (Shift+Enter pins the tab), a click on a file row folds it, and Esc clears the query, then gives the keyboard back to the terminal you came from. The view never reopens in Search after a restart.
 - **Repos:** follows the focused pane's folder. If the space folder holds several repos (`<folder>/*/.git`), each gets its own collapsible block; repos without changes start collapsed.
 - **Changed files:** click opens a diff preview tab, double click pins it, right click gives "Copy relative path", "Copy full path" and (local only) "Open with...".
 - **Stage / unstage:** the `+` / `-` buttons on a row or on the section header (all files).
@@ -52,14 +52,14 @@ The mod's `place` is `none`, so the layout has to mount it. Add a block to your 
 - **Commit:** type a message and press Enter or click Commit. It needs a message and at least one staged file.
 - **Fetch, Pull, Push:** buttons in the branch bar, with ahead/behind counts. Push on a branch without upstream runs `git push -u origin <branch>`. Repos with an upstream are also fetched silently every 5 minutes.
 - **Branches:** click the branch name to filter and switch (local, or remote-only branches).
-- **PR chip:** if a companion mod publishes the branch's open PR, a `PR #N` chip shows its CI/review state; clicking it opens the PRs panel.
+- **PR chip:** if a companion mod publishes the branch's open PR, a `PR #N` chip shows its CI/review state; clicking it opens the PRs view.
 
 ## Requirements
 
 - `git` on the PATH of the machine the space runs on (also `find`, to discover repos). Works on remote machines too. The Files tab also runs `sh` (or `powershell` on Windows) to list folders.
 - [`dg-file-view`](../file-view) in this repo, to render the diffs. Without it a click opens a tab that never renders.
 - [`dg-files`](../dg-files) in this repo, installed under that name, for the Files tab's icons, chevrons and folder/file icons. Without it those images are missing; the tree still lists and opens files.
-- Optional: `dg-status-bar` (publishes the PR state) and `dg-prs` (target of the PR chip click, needs a layout with a `prs` child in a `panel-body` stack).
+- Optional: `dg-status-bar` (publishes the PR state) and `dg-prs` (target of the PR chip click, needs `dg-nav` and a layout whose `views` stack has a `prs` child). Outside the Terminals split, opening a file shows the Terminals view through `dg-nav.view:terminals`.
 - It runs `git` in your repos and talks to their remotes with your own git credentials (fetch, pull, push). Discard is destructive and only guarded by the two-click confirm.
 - The mod name is hard-coded for its popups: keep the folder named `dg-changes`.
 

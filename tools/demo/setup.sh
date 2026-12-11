@@ -111,7 +111,7 @@ done
 echo '{"last_run":"0.1.18","presented":["0.1.17"]}' > "$FH/.config/herdr-app/update-notes.json"
 
 # First-run state: no welcome dialog, our layout, a big window
-echo '{"layout":"main-folders","frame.welcomed":"finished","workspace.panels":["files","changes"]}' > "$FH/.config/herdr-app/shared.json"
+echo '{"layout":"main-folders","frame.welcomed":"finished"}' > "$FH/.config/herdr-app/shared.json"
 echo '{"state":"maximized","bounds":[0.0,0.0,1920.0,1032.0],"display":"00000000-0000-0000-0000-000000000000"}' > "$FH/.config/herdr-app/window.json"
 cp -rL "$real_home/.config/herdr-app/mods/new-chat" "$FH/.config/herdr-app/mods/"  # herdr-chat's launcher, which the layout uses
 

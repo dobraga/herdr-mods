@@ -40,7 +40,7 @@ A rounded (10px) panel with a 1px `border` outline, `background` fill, 13px text
 - **Commit:** Enter in the input or the Commit button runs `git commit -m <message>`; needs a non-empty message and at least one staged file. The input is cleared on success. Per-repo messages survive context changes.
 - **Fetch / Pull / Push:** buttons show "Fetching…", "Pulling…", "Pushing…" and disable everything else while running (120s timeout). Pull and Push show a success toast ("Git pull complete"/"Git push complete", 3s). Push on a branch with no upstream runs `git push -u origin <branch>`. A collapsed repo header shows one hover button, Pull if behind, Push if ahead or no upstream, otherwise Fetch.
 - **Branch picker:** local branches then remote-only ones, newest commit first; type to filter. Picking runs `git switch <name>` (remote: `git switch --track origin/<name>`) and shows a success or an error toast. Clicking the current branch just closes it.
-- **PR chip:** when the branch has an open PR in `shared("forge.state")`, a chip `PR #N` (plus `✕` for failing CI, `✓` for passing) is shown, colored `ansi1` (CI failure, conflicts, changes requested), `ansi2` (CI success and approved), `working` (CI pending), else `muted`. Clicking it selects the `prs` child of the `panel-body` stack, shows the `panel` layout block, and asks the PRs panel to focus that PR.
+- **PR chip:** when the branch has an open PR in `shared("forge.state")`, a chip `PR #N` (plus `✕` for failing CI, `✓` for passing) is shown, colored `ansi1` (CI failure, conflicts, changes requested), `ansi2` (CI success and approved), `working` (CI pending), else `muted`. Clicking it runs `dg-nav.view:prs` and asks the PRs view to focus that PR.
 - **Status:** a git error in one repo is shown inside that repo's block and does not hide the others. Conflicts show as `U` in Changes. At most 1,000 status entries per repo are read.
 - Escape while typing in the commit input leaves the input.
 
@@ -65,7 +65,7 @@ Files (flat folder `mods/dg-changes/`):
 
 Modules and herdr API: `gpui-kit` (`View`, `div`, `svg`), `gpui-base` (`v_flex`, `h_flex`, `InputState`, `Input`, `Scrollbar`), `herdr` (`spaces`, `panes`, `focused`, `exec`, `watchFolder`, `theme`, `run`, `shared`, `setShared`, `props`, `openOverlay`, `closeOverlay`, `notify`, `window`). Theme tokens: `background`, `border`, `foreground`, `muted`, `dim`, `accent`, `selected`, `hover`, `raised`, `chrome`, `popover`, `solid`, `solid_foreground`, `blocked`, `working`, `ansi1`/`ansi2`/`ansi3`.
 
-Commands via `run`: `tab.new` (`{ name, space, mod: "dg-file-view", props }`), `tab.rename`, `tab.select`, `layout.select` (`{ stack: "panel-body", child: "prs" }`), `layout.show` (`{ id: "panel" }`).
+Commands via `run`: `tab.new` (`{ name, space, mod: "dg-file-view", props }`), `tab.rename`, `tab.select`, `dg-nav.view:prs` (the PR chip) and `dg-nav.view:terminals` (after a file opens, unless `props.side` is set: the copy in the Terminals split keeps the terminals in view).
 
 Programs run through `exec` (all with `cwd` = repo root, `on` = machine): `git` (`status --porcelain=v1 -z --untracked-files=all`, `rev-parse`, `config --get remote.origin.url`, `rev-list --left-right --count @{u}...HEAD`, `diff --numstat [--cached]`, `for-each-ref`, `add`, `restore`, `rm --cached`, `clean`, `commit`, `fetch --prune`, `pull`, `push`, `switch`, and in History `log`, `for-each-ref`, `show`, `diff --name-status`/`--numstat`, `hash-object`) and `find <folder> -mindepth 2 -maxdepth 2 -name .git`. No `hc`.
 
@@ -89,7 +89,7 @@ Derived from Herdr's changes mod (Apache-2.0), see ../NOTICE.
 - Upstream renders the diff itself inside the panel (virtual list, syntax and font settings, `readTextFile`, `settings()`); this fork has no inline diff and opens diffs as `dg-file-view` tabs (`file-view.slots`, preview/pinned, `tab.new`/`tab.select`/`tab.rename`).
 - Upstream is a single-repo panel; this fork adds multi-repo discovery (`repos.js`, `find`) and collapsible per-repo blocks with an Expand/Collapse all toggle.
 - Added git actions: stage, unstage, discard (two-step), commit with per-repo input, fetch, pull, push, branch switcher popup, background auto-fetch with ahead/behind counts.
-- Added the file context menu (copy paths, Open with…) and the PR chip linked to the PRs panel.
+- Added the file context menu (copy paths, Open with…) and the PR chip linked to the PRs view.
 - Added the Files mode, ported from `dg-files` (itself a modified copy of Herdr's `files` mod, Apache-2.0, see ../NOTICE). The tree code is copied, not imported, because mods cannot import each other. Its icons and chevrons stay in `dg-files`. Tree rows open this mod's own popup, not `dg-files`' one, and the branch bar also shows in Files mode.
 - `mod.json` gets `cloned_from`. Upstream keeps `{ "place": "none" }`.
 - Kept from upstream: the shared `repoStatus` scan cache (`Symbol.for("herdr.repoStatus.v2")`), the watch/poll/back-off refresh logic and the `git status` flags.
@@ -101,8 +101,8 @@ Derived from Herdr's changes mod (Apache-2.0), see ../NOTICE.
 - **Reads outside its folder:** it scans the focused pane's repos and the space folder's children (repos anywhere on disk or on a remote machine). It also reads `shared("file-view.slots")` and `shared("forge.state")` written by other mods.
 - **Keep in sync with dg-files:** a tree fix (listing, git marks, watch/poll, rows, accordion, reveal, follow) goes to both `dg-files/mods/dg-files/main.js` and `dg-changes/mods/dg-changes/files-tree.js`. `ignore.js`, `icon-for.js` and `icon-map.js` must stay byte-identical to dg-files' copies. `forks.json` maps only dg-files to Herdr's `files`, so when upstream `files` changes, merge into both.
 - **Files icons need dg-files:** the icon, chevron and folder/file paths are `mods/dg-files/...`. Without the dg-files mod installed those images are missing.
-- **Depends on siblings:** without `dg-file-view` a click creates a slot and a tab that never renders; without `dg-status-bar` publishing `forge.state` the PR chip never appears; without `dg-prs` and a layout with the `panel` block and `panel-body` stack containing a `prs` child, the chip click does nothing. The icon path `mods/workspace-chrome/branch.svg` must exist (Herdr ships it).
-- **Placement:** `place` is `none`; the layout has to mount `dg-changes` in a panel itself. The mod name is hard-coded in `openOverlay` (`mod: "dg-changes"`), so renaming the folder breaks the popups.
+- **Depends on siblings:** without `dg-file-view` a click creates a slot and a tab that never renders; without `dg-status-bar` publishing `forge.state` the PR chip never appears; without `dg-prs` and `dg-nav` with a `views` stack containing a `prs` child, the chip click does nothing. The icon path `mods/workspace-chrome/branch.svg` must exist (Herdr ships it).
+- **Placement:** `place` is `none`; the layout has to mount `dg-changes` itself, as the `changes` view (and, optionally, a second copy with `props: {side: true}` in the Terminals split). The mod name is hard-coded in `openOverlay` (`mod: "dg-changes"`), so renaming the folder breaks the popups.
 - Popup heights are fixed in code: branch picker `min(branches, 9) * 28 + 58`, context menu 108 (local) or 76 (remote, no "Open with…").
 - Folder watch is skipped on remote machines, so they refresh by the 10s poll only. Only `github` and `bitbucket` remotes produce a slug for the PR chip.
 - Render must not create `InputState`; the inputs are created in `refresh()` (`inputFor`). A fresh build that creates them in `render` fails.
@@ -128,7 +128,7 @@ Derived from Herdr's changes mod (Apache-2.0), see ../NOTICE.
 - Commit is disabled without a message or staged files, and after success the input is empty and the file is gone from Staged.
 - Fetch, Pull and Push show their running label, and Pull/Push show a success toast; the branch picker lists local then remote branches, filters on typing and switches the branch.
 - In a folder holding two or more repos, each appears as a collapsible block, empty ones start collapsed, and "Collapse all"/"Expand all" works.
-- A branch with an open PR in `forge.state` shows the PR chip, and clicking it opens the PRs panel.
+- A branch with an open PR in `forge.state` shows the PR chip, and clicking it opens the PRs view.
 - Right click on a row shows "Copy relative path" and "Copy full path" (plus "Open with…" locally).
 - History: in a repo with merges and tags, `History` shows lanes with colours, a HEAD ring, hollow merges, branch and tag pills (current branch filled), initials and `ago`; the mode survives a reload.
 - A commit expands into its message and files and the lanes keep going; a click on a file opens a `file @ sha` preview tab showing that commit's diff with no Stage buttons and no Diff/File chips; another file retargets it; a double click pins it.
