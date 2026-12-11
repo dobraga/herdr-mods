@@ -1,5 +1,5 @@
 // Settings > Files > "Ignored names": hides entries in the tree by name.
-// keep in sync with dg-file-picker/mods/dg-file-picker/main.js ignoreFilter
+// keep in sync with quick-open.js ignoreFilter
 const DEFAULT_IGNORE = ["*.pyc", "__pycache__", ".venv", "venv", "node_modules", ".git", ".DS_Store", ".mypy_cache", ".pytest_cache", ".ruff_cache"];
 
 // hiddenBy(settings) -> (name) => true when the entry must be hidden.

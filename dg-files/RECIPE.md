@@ -50,8 +50,7 @@ Shipped mods used: `menu` (only via `tabTarget`).
 Sibling mods it depends on or provides for (in this repo):
 - Requires `dg-file-view` (the mod it opens: `tab.new` with `mod: "dg-file-view"`, props `{slotId, spaceId, tabId, kind, path, root, on, name, preview, updatedAt, beforeTabs}`). It reads and writes the `file-view.slots` shared map together with `dg-file-view`.
 - `dg-changes` (Files tab) copies this mod's tree code into `files-tree.js` and `files-model.js`, copies `ignore.js`, `icon-for.js` and `icon-map.js` byte for byte, and loads this mod's `icons/`, `chevron-*.svg`, `folder.svg` and `file.svg` by path.
-- Provides `files-tabs.settings` consumers: `dg-settings` writes it; `dg-file-picker` and `dg-files` read `quickOpenIgnore` (`dg-files` also `ignoreEverywhere`); `dg-tabs`, `dg-spaces` read `materialIcons` (and `dg-tabs` `closePreview`, `tabMaxWidth`); `dg-file-view` reads `diffTint`. `dg-spaces` and `dg-tabs` also copy `icon-for.js` and the icons.
-- `dg-file-picker` writes `files-tabs.reveal`.
+- Provides `files-tabs.settings` consumers: `dg-settings` writes it; `dg-changes` and `dg-files` read `quickOpenIgnore` (`dg-files` also `ignoreEverywhere`); `dg-tabs`, `dg-spaces` read `materialIcons` (and `dg-tabs` `closePreview`, `tabMaxWidth`); `dg-file-view` reads `diffTint`. `dg-spaces` and `dg-tabs` also copy `icon-for.js` and the icons.
 - Settings seed file read: `<appHome>/data/files-tabs/settings.json` (JSON object). It lives in the person's own data folder, not in this mod, and is optional.
 
 herdr functions and commands: `spaces`, `panes`, `focused`, `exec`, `watchFolder`, `theme`, `window`, `run`, `shared`, `setShared`, `props`, `openOverlay`, `closeOverlay`, `appHome`, `readTextFile`; `gpui-kit` (`View`, `div`, `svg`, `image`) and `gpui-base` (`v_flex`, `h_flex`, `ScrollHandle`); `cx.write_to_clipboard`, `cx.spawn`, `cx.timer.every(500)`. Commands: `tab.new`, `tab.select`, `tab.rename`.

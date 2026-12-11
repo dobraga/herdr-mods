@@ -26,7 +26,7 @@ snap() {
 
 # dg-desktop-toast goes last: its toast stays on screen and would cover the next shots
 all=(dg-files dg-changes dg-prs dg-skills dg-tasks dg-inbox dg-tabs dg-spaces dg-agents
-  dg-workspace-chrome dg-status-bar dg-file-view dg-file-picker dg-new-tab dg-settings dg-new-menu dg-desktop-toast)
+  dg-workspace-chrome dg-status-bar dg-file-view dg-new-tab dg-settings dg-new-menu dg-desktop-toast)
 mods=("${@:-${all[@]}}")
 
 for mod in "${mods[@]}"; do
@@ -48,7 +48,7 @@ for mod in "${mods[@]}"; do
       act tab.new --name README.md --mod dg-file-view --props \
         "{\"slotId\":\"demo-$(date +%s)\",\"kind\":\"file\",\"path\":\"README.md\",\"root\":\"$FH/acme-api\",\"name\":\"README.md\",\"preview\":false,\"updatedAt\":$(date +%s%3N)}"
       sleep 2; snap "$mod"; act tab.close ;;
-    dg-file-picker | dg-new-tab | dg-settings)
+    dg-new-tab | dg-settings)
       act mod.open --name "$mod"
       sleep 2; snap "$mod"; act overlay.close ;;
     dg-workbench-layout)  # the whole layout, with the Inbox view open

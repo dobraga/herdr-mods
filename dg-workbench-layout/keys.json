@@ -101,6 +101,6 @@
     "ctrl-space shift-p": "dg-spaces.prev",
     "ctrl-tab": "dg-tabs.next",
     "ctrl-shift-tab": "dg-tabs.prev",
-    "ctrl-p": "mod.open:dg-file-picker"
+    "ctrl-p": "dg-tabs.quickopen"
   }
 }

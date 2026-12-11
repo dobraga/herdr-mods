@@ -9,7 +9,7 @@ It has no panel of its own. Other mods (file picker, changes list, and so on) op
 ## Quick start
 
 1. Install the mod (see below) and reload Herdr.
-2. Install a mod that opens files, for example `./install.sh dg-file-picker` or `./install.sh dg-changes`.
+2. Install a mod that opens files, for example `./install.sh dg-changes`.
 3. Open a file from it. A `.md` file opens as a rendered preview, a `.js` file as editable code.
 
 ## Install

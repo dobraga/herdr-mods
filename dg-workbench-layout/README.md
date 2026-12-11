@@ -34,7 +34,7 @@ cd ~/src/herdr-mods
 This links every `dg-*` mod into `~/.config/herdr-app/mods/`, links the layout as `~/.config/herdr-app/layouts/dg-workbench-layout.json`, and links `keys.json` if you have none. `git pull` updates all of it. If you already have a `keys.json`, merge [keys.json](keys.json) into it:
 
 ```json
-{ "global": { "ctrl-p": "mod.open:dg-file-picker", "ctrl-t": "mod.open:dg-new-tab", "ctrl-,": "mod.open:dg-settings" } }
+{ "global": { "ctrl-p": "dg-tabs.quickopen", "ctrl-t": "mod.open:dg-new-tab", "ctrl-,": "mod.open:dg-settings" } }
 ```
 
 </details>

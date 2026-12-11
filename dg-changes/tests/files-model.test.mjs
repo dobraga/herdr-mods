@@ -19,6 +19,15 @@ test("takeAsk returns a fresh ask and refuses stale, unknown and malformed ones"
   expect(takeAsk({ mode: "search" }, { lastAt: 10, now: 25 })).toBeNull();
 });
 
+test("takeAsk passes find through for a files ask and leaves it unset for a plain one", () => {
+  const find = { mode: "files", find: true, at: 20 };
+  expect(takeAsk(find, { lastAt: 10, now: 25 })).toBe(find);
+  expect(takeAsk(find, { lastAt: 10, now: 25 }).find).toBe(true);
+  const plain = { mode: "files", at: 20 };
+  expect(takeAsk(plain, { lastAt: 10, now: 25 })).toBe(plain);
+  expect(takeAsk(plain, { lastAt: 10, now: 25 }).find).toBeUndefined();
+});
+
 test("marksFrom maps porcelain codes", () => {
   const out = ["?? a", "A  b", "UU c", " D d", " M e"].join("\0") + "\0";
   expect(marksFrom(out, "/r", 100)).toEqual({ "/r/a": "A", "/r/b": "A", "/r/c": "U", "/r/d": "D", "/r/e": "M" });

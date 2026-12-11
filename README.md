@@ -19,7 +19,6 @@ Each mod is a top-level folder with a `README.md` (everything it does), a `RECIP
 | [`dg-inbox`](dg-inbox/README.md) | One ranked list of what needs you: blocked agents, PR alerts, task runs, ask cards |
 | [`dg-files`](dg-files/README.md) | Icons and the tab menu of the file tree (the tree itself is the Files tab of `dg-changes`) |
 | [`dg-file-view`](dg-file-view/README.md) | One tab per file: code editor, Markdown, image, audio, video, PDF, git diff |
-| [`dg-file-picker`](dg-file-picker/README.md) | Ctrl+P popup to find a file in the active space |
 | [`dg-changes`](dg-changes/README.md) | Files, Git changes and commit history of the active space: a file tree, changes staged apart from unstaged, and a commit history with a lane graph |
 | [`dg-prs`](dg-prs/README.md) | Your open GitHub and Bitbucket Cloud pull requests across profiles |
 | [`dg-skills`](dg-skills/README.md) | Skills, MCP servers and plugins configured for the folder (Claude, Antigravity, Codex, Gemini) |
@@ -55,12 +54,11 @@ The commit history in `dg-changes` is adapted from the `git-panel` package of [h
 
 ### Changes and pull requests
 
-**Files, changes, history and PRs of the folder.** The Changes view (`dg-changes`) browses the folder's files in its Files tab, separates staged from unstaged and shows the commit graph (click a commit's file for its diff). The PRs view (`dg-prs`) lists GitHub and Bitbucket Cloud pull requests across profiles. The lazy file tree's icons come from `dg-files`, `dg-file-picker` finds a file with Ctrl+P, and `dg-file-view` opens it as editor, Markdown, image, audio, video, PDF or git diff.
+**Files, changes, history and PRs of the folder.** The Changes view (`dg-changes`) browses the folder's files in its Files tab, separates staged from unstaged and shows the commit graph (click a commit's file for its diff). The PRs view (`dg-prs`) lists GitHub and Bitbucket Cloud pull requests across profiles. The lazy file tree's icons come from `dg-files`, Go to file (Ctrl+P) in the Files tab finds a file, and `dg-file-view` opens it as editor, Markdown, image, audio, video, PDF or git diff.
 
 ![dg-changes](dg-changes/preview.png)
 ![dg-prs](dg-prs/preview.png)
 ![dg-file-view](dg-file-view/preview.png)
-![dg-file-picker](dg-file-picker/preview.png)
 
 ### Tasks and inbox
 
