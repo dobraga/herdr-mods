@@ -1,5 +1,5 @@
 // Quick Open inside the Files tab ("Go to file", Ctrl+P): a field under the branch bar and a list that replaces the tree
-// while it is open. Port of the dg-file-picker popup's view logic; the pure helpers are in quick-open.js.
+// while it is open. The pure helpers are in quick-open.js.
 //
 //   new QuickOpen({ exec, location, openFileTab, reveal, giveBack })   one per panel copy, built in main.js's init
 //     exec         main.js's limited exec
@@ -8,7 +8,7 @@
 //     reveal(dir, root)  expands `dir` (relative to the listing root `root`) in the Files tree
 //     giveBack()   puts the keyboard back on the pane that asked; returns true when it did
 //
-//   start(loc, cx)  open with an empty query and list the files   key(e, cx) -> true when handled
+//   start(loc, cx)  open with an empty query and list the files (already open: keep query, scope, selection)   key(e, cx) -> true when handled
 //   field(t)  the always-visible input row     body(t, cx)  breadcrumb + list, while `open`     close()
 //   focusField(), blurField()  the only code that calls input.focus() or input.blur()
 //
@@ -91,9 +91,14 @@ export class QuickOpen {
     this.input.blur();
   }
 
-  // Opens with an empty query and scope and lists the files again (the popup listed on every open).
+  // Opens with an empty query and scope and lists the files again. When the list is already open (a file was
+  // chosen and the list stayed), the query, scope and selection are kept and only the listing is checked.
   // Runs inside render (the ask), so the field's text is cleared later, from a timer.
   start(loc, cx) {
+    if (this.open) {
+      this.ensureListed(cx);
+      return;
+    }
     this.open = true;
     this.filter = "";
     this.scopeDir = "";
@@ -308,7 +313,7 @@ export class QuickOpen {
     }
     const target = openTarget(row, { root: this.root, cwd: this.cwd });
     if (!target) return;
-    this.close();
+    // The list stays open with its query, scope and selection, so the next file is one Enter away.
     this.openFileTab({ spaceId: this.spaceId, kind: "file", path: target.path, root: target.root, on: this.on, name: row.name, pin: secondary });
     cx.notify();
   }

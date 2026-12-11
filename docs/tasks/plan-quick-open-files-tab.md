@@ -230,3 +230,9 @@ Planner: opus/high, 193696 tokens, explorers 6, follow-ups 0, consult 0, plan-re
 fdc5e7cf79311f9c20888187b8e11e9280eabac2
 ?? docs/tasks/plan-quick-open-files-tab.md
 ```
+
+## Change request 2026-12-11 (after live test: works well)
+- C1 Retire the popup: delete `dg-file-picker/`; `dg-tabs.quickopen` has no fallback (does nothing when the layout has no Explorer); `quick-open.js` keeps one copy in dg-changes (copy and copy-equality test removed); every mention of `dg-file-picker` outside `docs/` is removed or reworded (READMEs, RECIPEs, `tools/crop.py`, `tools/slides/slides.json`, `tools/demo/shoot.sh`, comments in `ignore.js` and `search.js`). Answers the Open question "Retire the popup mod?" with yes.
+- C2 Keep the search after opening a file: choosing a file (Enter, click, Shift+Enter pin) opens it and leaves the Go to file list open with its query, scope and selection; Ctrl+P while the list is open keeps the query and focuses the field (it no longer clears it). Shift+Enter on a folder (reveal) still closes the list.
+- C3 The live `keys.json` (dotfiles repo) must bind `ctrl-p` to `dg-tabs.quickopen`.
+- Checks: `test ! -e dg-file-picker && ! rg -q 'dg-file-picker' --glob '!docs/**' .`; `bun test dg-changes/tests dg-files/tests`; `herdr-app check` for dg-changes and dg-tabs.

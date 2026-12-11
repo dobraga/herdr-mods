@@ -1,6 +1,5 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import {
   quickRows, fuzzyScore, parseTokens, buildEntries, rowAction, openTarget, ignoreFilter, listFiles, parseProbeOutput,
 } from "../mods/dg-changes/quick-open.js";
@@ -148,10 +147,4 @@ test("quickRows for a ~ query uses the probe result", () => {
   const rows = quickRows({ files, filter: "~/p", ext: { query: "~/p", result } });
   assert.deepEqual(rows.map((r) => r.name), ["sub", "z.txt"]);
   assert.deepEqual(quickRows({ files, filter: "~/p", ext: { query: "~/other", result } }), []);
-});
-
-test("the dg-changes and dg-file-picker copies are equal", () => {
-  const a = readFileSync(new URL("../mods/dg-changes/quick-open.js", import.meta.url));
-  const b = readFileSync(new URL("../../dg-file-picker/mods/dg-file-picker/quick-open.js", import.meta.url));
-  assert.ok(a.equals(b));
 });

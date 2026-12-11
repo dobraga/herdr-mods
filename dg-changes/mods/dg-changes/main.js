@@ -1052,7 +1052,7 @@ export default class ChangesTabs extends View {
     if (key() !== this.context) this.refresh(cx);
     else this.refreshIfDue(cx);
     const loc = location();
-    // A files-tabs.reveal for this space and folder (dg-file-picker Shift+Enter) switches to Files, in this same render
+    // A files-tabs.reveal for this space and folder (a Shift+Enter reveal) switches to Files, in this same render
     // (no notify from render); the tree applies it in body() below, after any re-root.
     const reveal = revealTarget(shared("files-tabs.reveal"), {
       spaceId: loc.space ?? spaces().find((s) => s.active)?.id,

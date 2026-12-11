@@ -29,10 +29,10 @@ function find(node, id) {
 }
 
 // Opens the Explorer's Files/Changes/Search panel with an ask; with no
-// `changes` child in the layout (no Explorer), runs `fallback` instead.
-function askChanges(ask, fallback) {
+// `changes` child in the layout (no Explorer), does nothing.
+function askChanges(ask) {
   const body = find(layout(), "panel-body");
-  if (!body?.children?.some((c) => c.id === "changes")) return fallback?.();
+  if (!body?.children?.some((c) => c.id === "changes")) return;
   run("layout.select", { stack: "panel-body", child: "changes" });
   run("layout.show", { id: "panel" });
   setShared("dg-changes.ask", { ...ask, at: Date.now() });
@@ -68,7 +68,7 @@ export default class TabsFolders extends View {
           const cmd = String(await nextCommand()).split(".").pop();
           if (cmd === "next" || cmd === "prev") this.step(cmd === "next" ? 1 : -1);
           if (cmd === "search") askChanges({ mode: "search" });
-          if (cmd === "quickopen") askChanges({ mode: "files", find: true }, () => run("mod.open", { name: "dg-file-picker" }));
+          if (cmd === "quickopen") askChanges({ mode: "files", find: true });
           cx.notify();
         }
       });
