@@ -5,6 +5,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, readTextFile, home, hc, exec, openOverlay, closeOverlay, props, window, layout } from "herdr";
 import { onMachine, nativeOn } from "./machine.js";
 import { readOn } from "./machine-io.js";
+import { allAlerts, buildAlerts, alertKey } from "./alerts.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -101,6 +102,7 @@ export default class Agents extends View {
     // Each agent's last state and when it changed (ms), kept across restarts.
     try { this.changed = JSON.parse(localStorage.getItem("changed") ?? "{}"); } catch { this.changed = {}; }
     if (!this.changed || typeof this.changed !== "object" || Array.isArray(this.changed)) this.changed = {};
+    try { this.dismissed = new Set(JSON.parse(localStorage.getItem("alerts.dismissed") ?? "[]")); } catch { this.dismissed = new Set(); }
     try { this.pendingPins = JSON.parse(localStorage.getItem("pins") ?? "[]"); } catch { this.pendingPins = []; }
     if (!Array.isArray(this.pendingPins)) this.pendingPins = [];
     if (!this.pendingPins.length) localStorage.removeItem("pins");
@@ -198,6 +200,51 @@ export default class Agents extends View {
     this.pendingPins = pending;
     if (pending.length) localStorage.setItem("pins", JSON.stringify(pending));
     else localStorage.removeItem("pins");
+  }
+
+  // Alert cards (at most 3, then "+N more") from shared("status.signals") and the agents' state ages.
+  alertCards(t, agentList, label, now) {
+    const sel = shared("space-folders.machine");
+    const raw = shared("status.signals");
+    // Usage and disk belong to the machine the status bar shows: skip them when the picked machine differs.
+    const signals = raw && !(typeof sel === "string" && (raw.machine ?? "") !== sel) ? raw : null;
+    const rows = agentList.map((a) => ({ address: a.address, name: a.space_name || label(a) || a.address, status: a.status, since: this.since(a) }));
+    const live = new Set(allAlerts(signals, rows, now).map(alertKey));
+    const kept = [...this.dismissed].filter((k) => live.has(k));
+    if (kept.length !== this.dismissed.size) {
+      this.dismissed = new Set(kept);
+      localStorage.setItem("alerts.dismissed", JSON.stringify(kept));
+    }
+    const { cards, more } = buildAlerts(signals, rows, now, this.dismissed);
+    if (!cards.length) return null;
+    const accent = (k) => (k === "usage" || k === "disk" ? t.ansi1 : k === "waiting" ? t.blocked : t.dim);
+    return v_flex().id("ag-alerts").px(8).pb(4).gap(3).flex_none()
+      .children(cards.map((c) => h_flex()
+        .id(`al-${c.key}`)
+        .px(8).py(4).gap(6)
+        .rounded(6)
+        .items_center()
+        .border_l(2)
+        .border_color(accent(c.kind))
+        .bg(t.raised ?? t.hover)
+        .when(c.go != null, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => {
+          if (c.terminal) run("agent.focus", { terminal: c.terminal });
+          run(`dg-nav.view:${c.go}`);
+        }))
+        .child(v_flex().flex_1().min_w(0)
+          .child(div().truncate().text_size(12).text_color(t.foreground).child(c.text))
+          .child(div().truncate().text_size(10.5).text_color(t.dim).child(c.sub)))
+        .child(div().id(`al-x-${c.key}`).flex_none().px(4).rounded(4).text_size(13).text_color(t.dim).cursor_pointer()
+          .hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .tooltip("Dismiss")
+          .on_click((_e, cx) => {
+            cx.stop_propagation();
+            this.dismissed.add(c.key);
+            localStorage.setItem("alerts.dismissed", JSON.stringify([...this.dismissed]));
+            cx.notify();
+          })
+          .child("×"))))
+      .when(more > 0, (el) => el.child(div().px(8).text_size(10.5).text_color(t.dim).child(`+${more} more`)));
   }
 
   since(a) {
@@ -336,6 +383,7 @@ export default class Agents extends View {
     const now = Date.now();
     this.track(list, now);
     list = onMachine(list, shared("space-folders.machine"));
+    const onList = list;
     // A kept sub-agent (one with a pane) is in agents() too: where a tree shows
     // it, it gets no row of its own, unless it's pinned.
     const nested = new Set(collapsed ? [] : list.flatMap((a) => this.tree(all, a.address).map((s) => s.t.address)));
@@ -532,6 +580,7 @@ export default class Agents extends View {
           .when(worst && worst !== "idle", (el) => el.child(this.status(t, { status: worst }, true)))
           .child(svg("mods/workspace-chrome/chevron-right.svg").size(11).flex_none().text_color(t.dim)));
     };
+    const alertCards = collapsed ? null : this.alertCards(t, onList, label, now);
     const rows = collapsed
       ? list.flatMap(withKids)
       : groups.flatMap((g) => [header(g), ...(this.folded.has(g.id) ? [] : g.members.flatMap(withKids))]);
@@ -558,6 +607,7 @@ export default class Agents extends View {
       .when(list.length === 0 && !collapsed, (el) =>
         el.child(div().px(12).text_size(12).text_color(t.dim).child("No agent status yet. Agents show up here when they report their status. Older versions and agents inside tmux may not.")),
       )
+      .when(Boolean(alertCards), (el) => el.child(alertCards))
       .child(v_flex().id("ag-list").flex_1().min_h(0).px(collapsed ? 0 : 8).overflow_y_scrollbar().mode("always").children(rows))
       .when(collapsed, (el) =>
         el.child(

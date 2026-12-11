@@ -9,7 +9,7 @@ import { TOOLS, SCAN_SCRIPT, buildSpecs, flattenSpecs, parseRecords, pluginSpecs
 import { annotate, toggleClick, toggleExpired, pluginToggleArgs, toggleSuccessText, parseToggleResult, TOGGLE_DISARM_MS, MCP_HINT, MCP_COPY, PROJECT_SCOPE_HINT, SCOPE_LABEL } from "./toggles.js";
 import { sh, tasksOn } from "./machine-io.js";
 import { WC, tile, header, iconButton, segmented, pill, tag, caption, emptyState, button, cardRow, field } from "./look.js";
-import { parseReport, parseDoctor, parsePrune, parseLog, matchSkill, badge, actions, archiveClick, passesFilter, maintenanceView, consolidateOutcome } from "./usage.js";
+import { parseReport, parseDoctor, parsePrune, parseLog, matchSkill, skillCost, costLine, badge, actions, archiveClick, passesFilter, maintenanceView, consolidateOutcome } from "./usage.js";
 
 function location() {
   const space = spaces().find((s) => s.active), live = focused();
@@ -111,6 +111,8 @@ export default class Skills extends View {
     this.archivedOpen = true;
     this.maintMachine = null;
     this.em = new WeakMap();
+    // Token cost per skill from the scanner ledger (this computer's logs); null until the first scan.
+    this.cost = { ledger: null, at: 0, loading: false };
     this.scroll = ScrollHandle.new();
     this.scrollMaint = false;
     this.rescan = false;
@@ -123,6 +125,7 @@ export default class Skills extends View {
     this.tabSeq = req && typeof req.seq === "number" && Date.now() - req.seq > 15000 ? req.seq : null;
     this.refresh(cx, true, true);
     this.refreshMaint(cx);
+    this.refreshCost(cx);
     if (!checking()) this.syncTasks();
     // Skipped while another app is in front. The maintenance report (two python3 runs) is rebuilt only while its
     // section is open, or when the last try is 5 min old (skill rows use it too).
@@ -130,6 +133,28 @@ export default class Skills extends View {
       if (window()?.active === false) return;
       this.refresh(cx, true);
       if (this.maintOpen || Date.now() - (this.maint.at ?? 0) >= MAINT_TTL) this.refreshMaint(cx);
+      this.refreshCost(cx);
+    });
+  }
+
+  // dg-nav does not pause a hidden view, so scanning checks shared("nav.view") itself. Same cadence as the maintenance report.
+  shown() { return shared("nav.view")?.id === "skills"; }
+
+  // Same arguments as dg-usage (default projects, providers and days) so the two share one cache; --max-age 60 reuses its ledger.
+  refreshCost(cx) {
+    const c = this.cost;
+    if (c.loading || !this.shown() || Date.now() - c.at < MAINT_TTL) return;
+    c.loading = true;
+    c.at = Date.now();
+    cx.spawn(async (cx) => {
+      try {
+        const res = await exec("python3", ["-I", `${appHome()}/mods/dg-skills/usage-scan.py`, "--max-age", "60"], { timeout: 120000 });
+        const ledger = res.code === 0 ? tryJson(res.stdout) : null;
+        if (ledger) c.ledger = ledger;
+      } catch {} finally {
+        c.loading = false;
+        cx.notify();
+      }
     });
   }
 
@@ -415,6 +440,7 @@ export default class Skills extends View {
     const why = r.why || "plugin disabled";
     const entry = this.entryOf(r);
     const bd = entry ? badge(entry) : null;
+    const costText = entry ? costLine(skillCost(this.cost.ledger, entry.name)) : "";
     const sb = bd && bd.state !== "active" ? bd : null; // "active" is the default: no badge, the uses line stays
     const act = entry ? actions(entry, this.confirming) : null;
     const busy = Boolean(this.maint.busy);
@@ -453,6 +479,7 @@ export default class Skills extends View {
       )
       .when(off, (el) => el.child(div().pl(38).text_size(10.5).text_color(t.dim).child(why)))
       .when(Boolean(bd), (el) => el.child(div().pl(38).text_size(10.5).text_color(t.dim).child(bd.tip)))
+      .when(Boolean(costText), (el) => el.child(div().pl(38).text_size(10.5).text_color(t.dim).child(costText)))
       .when(open, (el) =>
         el.child(
           v_flex().gap(4).pt(4).pl(38)

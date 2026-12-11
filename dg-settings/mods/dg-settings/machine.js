@@ -8,3 +8,21 @@ export function profilesOn(sf, m, defaults) {
 }
 
 export const machineLabel = (m) => (m ? m : "This computer");
+
+// The next `herdr-space-folders.json` after Settings saves profiles. It edits only list/spaceProfiles/profiles/at and keeps
+// every other key (pinnedSpaces, sections, a folder's `section`, keys not known yet) from the file and the shared copy.
+export function mergeSpaceFolders(onDisk, current, nextProfiles, cleanDeletedId = null, at = Date.now()) {
+  const keep = { ...(onDisk ?? {}), ...(current ?? {}) };
+  const list = keep.list ?? [];
+  const spaceProfiles = keep.spaceProfiles ?? {};
+  return {
+    ...keep,
+    list: cleanDeletedId ? list.map((f) => (f.profile === cleanDeletedId ? { ...f, profile: null } : f)) : list,
+    of: keep.of ?? {},
+    spaceProfiles: cleanDeletedId
+      ? Object.fromEntries(Object.entries(spaceProfiles).filter(([, v]) => v !== cleanDeletedId))
+      : spaceProfiles,
+    profiles: nextProfiles,
+    at,
+  };
+}

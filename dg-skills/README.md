@@ -2,7 +2,7 @@
 
 ![Skills in Herdr](preview.png)
 
-A side-panel inventory of the skills, MCP servers and plugins your AI coding tools have configured for the folder you are working in, plus a maintenance section for your global skills: which are used, which went stale, pin, archive, restore, a weekly check and an install health check.
+A full-page inventory of the skills, MCP servers and plugins your AI coding tools have configured for the folder you are working in, plus a maintenance section for your global skills: which are used, which went stale, pin, archive, restore, a weekly check and an install health check.
 
 dg-skills scans the active folder and your home-directory configs for Claude, Antigravity, Codex and Gemini. Each row shows where it comes from (project, global, plugin or builtin), so you can see at a glance what an agent will have available here. Filter by text, scope and tool, and click a skill to open its `SKILL.md`.
 
@@ -11,8 +11,8 @@ dg-skills never edits files itself. Maintenance actions run `skill_usage.py`; pl
 ## Quick start
 
 1. Install the mod (see below).
-2. Add it as a block in a panel stack of your layout (see "Place it").
-3. Open the panel: the Skills tab lists the skills of the focused folder, with a `project` or `global` badge.
+2. Add it as a block in the `views` stack of your layout (see "Place it").
+3. Open Skills in the nav: the Skills tab lists the skills of the focused folder, with a `project` or `global` badge.
 4. Optional, for maintenance: have `~/.claude/hooks/skill_usage.py` (the skill usage engine from the author's dotfiles) and `herdr-tasks` installed. Without the script the Maintenance section is simply not shown.
 
 ## Install
@@ -32,13 +32,13 @@ cd herdr-mods
 
 This links the mod into `~/.config/herdr-app/mods`; run `git pull` to update it.
 
-**Place it.** dg-skills has `"place": "none"`, so it does not show up by itself. It is a panel body: add it as a block in a layout stack, for example:
+**Place it.** dg-skills has `"place": "none"`, so it does not show up by itself. It is a view: add it as a block in the `views` stack of a layout (see [dg-nav](../dg-nav/README.md)), for example:
 
 ```json
-{ "id": "loadout", "type": "block", "content": { "mod": "dg-skills" } }
+{ "id": "skills", "type": "block", "content": { "mod": "dg-skills" } }
 ```
 
-The block id stays `loadout` even though the mod is called dg-skills, so panels remembered under that id keep working. In the author's layout this block sits in the `panel-body` stack next to Files, Changes, PRs, Tasks and Inbox, and the `dg-tabs` mod shows a panel button for it.
+The block id is `skills`: it is the `skills` view of dg-nav, reached from the nav or with `ctrl-space 8`. In the author's layout it sits in the `views` stack next to Terminals, Changes, PRs, Tasks, Inbox, Dashboard and Usage.
 
 </details>
 
@@ -70,6 +70,7 @@ Shown on the active space's machine (a remote needs `skill_usage.py` and `herdr-
 - **MAINTENANCE line** above the Skills list, collapsed by default: a count per state (`active`, `stale`, `archive`, `pinned`, `scheduled`; click one to filter the list to it, click again to clear), `last weekly check: 3d ago`, `auto-archive on|off`, and a doctor dot (green all ok, yellow warnings, red failing). Click `MAINTENANCE` to expand.
 - **Expanded**: the doctor rows with a fix hint for each warning or failure, an `Auto-archive: on|off` toggle (`skill_usage.py config auto_archive`), `Propose consolidation` (runs the `dg-skills.consolidate` task: `claude -p` limited to `Read,Grep,Glob` reads the usage report and writes a Markdown proposal as the run output, visible in Inbox > Tasks; nothing is changed; the button reports failed, running or done from `herdr-tasks history`), and the last 10 activity lines of the log.
 - **Badges.** A global skill that lives in your skills folder (also through `~/.claude/skills` or `~/.gemini/skills`) gets a dim `N uses · last used 3d ago` line, and a state badge only when the state is not `active`: `stale` is unused for 14 days, `archive` for 30 days, `pinned` is kept by `skills/.pinned`, `scheduled` is named by a task that has a schedule.
+- **Cost line.** Under a global skill's uses line, `14 loads (30d) · ~21K tok · ~$0.31`: loads in the last 30 days, estimated tokens (the characters of the skill text, divided by 4) and an estimated cost at the session model's input price, read from your Claude session logs by `usage-scan.py` (a copy of the scanner in [dg-usage](../dg-usage); keep the two identical). It is matched by skill name, and the line is left out for an unknown skill or when the scan failed. The scan runs when the view is open and then every 5 minutes, and pauses while another view is shown.
 - **Actions**, in the `ⓘ` details of such a skill: `Pin` / `Unpin`, and `Archive` (the second click confirms, it disarms after 5 s). Archive is disabled with "unpin first" for a pinned skill and "used by a scheduled task" for a scheduled one.
 - **ARCHIVED (n)** group at the end of the list: skills moved to `<skills_dir>/.trash`, newest first, each with `Restore` (the skill gets a fresh 30-day grace). The group follows the text filter and hides while a state filter is on.
 - The weekly check is the `dg-skills.weekly` task (Mondays 9:00, run by `herdr-tasks`, pausable in Tasks). It logs a check, and archives due skills only when auto-archive is on.

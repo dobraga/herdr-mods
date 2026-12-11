@@ -18,7 +18,6 @@ import {
   appHome,
   notify,
   nextCommand,
-  layout,
   shared,
   setShared,
   checking,
@@ -31,26 +30,18 @@ import { cfg, applySettings, usageColor } from "./usage-settings.js";
 import { mediaCard } from "./media-card.js";
 import { readPlayers, pickActive, signature, sendCommand, pillLabel } from "./media.js";
 import { resolveFocusedAgent } from "./agent-focus.js";
-import { readStats, readDetail, readDiskTop, pushHist, fmtRate, pollDelay, sampleFailed } from "./sysstats.js";
+import { readStats, readDetail, readDiskBytes, readDiskTop, pushHist, fmtRate, pollDelay, sampleFailed } from "./sysstats.js";
 import { sysCard, pillPct, systemItems, ui } from "./sys-card.js";
 import { machineOn, machineEnv, agentsOn, forgeStale, forgeFailure } from "./machine-env.js";
 import { pythonRunner, readOn } from "./machine-io.js";
 import { SEGMENTS, describe } from "./segments/index.js";
 import usageSeg from "./segments/usage.js";
+import { buildSignals, DISK_SAMPLE_MS } from "./signals.js";
 import { limited, isBusy } from "./exec-limit.js";
 
 const exec = limited(hostExec, { max: 3 });
 
 const usageUi = { ...ui, usageColor };
-
-function findNode(node, id) {
-  if (node?.id === id) return node;
-  for (const child of node?.children ?? []) {
-    const found = findNode(child, id);
-    if (found) return found;
-  }
-  return null;
-}
 
 function normalizeRemoteSlug(url) {
   const s = (url ?? "").trim();
@@ -245,8 +236,7 @@ export default class WorkspaceStatusUsage extends View {
         if (cmd === "open-pr" || cmd.startsWith("open-pr:")) {
           const prKey = cmd.startsWith("open-pr:") ? cmd.slice(8) : null;
           if (prKey) setShared("forge.focusPrKey", { key: prKey, seq: Date.now() });
-          run("layout.select", { stack: "panel-body", child: "prs" });
-          run("layout.show", { id: "panel" });
+          run("dg-nav.view:prs");
         }
       }
     });
@@ -271,6 +261,8 @@ export default class WorkspaceStatusUsage extends View {
     this.sysHist = null;
     for (const k of ["pillHovered", "cardHovered", "pinned", "open"]) setShared(`sys.${k}`, false);
     cx.timer.every(1500, (cx) => this.pollSys(cx));
+    this.diskSampling = false;
+    cx.timer.every(30000, (cx) => this.pollDisk(cx));
     // Safety net: hover-leave is unreliable for the popup layer, so close an unpinned card when the pointer is
     // geometrically outside both its trigger and the card, or when no hover flag is left.
     cx.timer.every(500, () => {
@@ -388,6 +380,7 @@ export default class WorkspaceStatusUsage extends View {
         opencode: opencode?.error && (prev.opencode?.go || prev.opencode?.budgets?.length) ? { ...prev.opencode, staleError: opencode.error } : opencode,
         updatedAt: Date.now(),
       });
+      this.publishSignals();
     } finally {
       this.refreshing = false;
       setShared("usage.loading", false);
@@ -567,6 +560,43 @@ export default class WorkspaceStatusUsage extends View {
         setShared("sys.diskScanning", false);
       }
     });
+  }
+
+  // Free disk space for the alert cards: one `df` every 10 minutes (no `ps`), whether or not the popup is open.
+  pollDisk(cx) {
+    if (this.diskSampling || checking()) return;
+    const on = machineOn(shared("space-folders.machine"));
+    if (on === this.diskOn && Date.now() - (this.diskSampleAt ?? 0) < DISK_SAMPLE_MS) return;
+    this.diskSampling = true;
+    this.diskSampleAt = Date.now();
+    cx.spawn(async () => {
+      try {
+        let mac = window()?.platform === "macos";
+        if (on) {
+          if (!(on in this.unames)) {
+            let out = "";
+            try { out = (await exec("uname", ["-s"], { on })).stdout ?? ""; } catch {}
+            this.unames[on] = /^Darwin/.test(out.trim());
+          }
+          mac = this.unames[on];
+        }
+        const d = await readDiskBytes(machineEnv({ mac, exec, readTextFile }, on, mac));
+        this.disk = d ? { free: d.total - d.used, total: d.total } : null;
+      } catch {
+        this.disk = null;
+      } finally {
+        this.diskOn = on;
+        this.diskSampling = false;
+        this.publishSignals();
+      }
+    });
+  }
+
+  // What dg-agents turns into alert cards: the usage windows and the free disk, with their levels.
+  publishSignals() {
+    const on = machineOn(shared("space-folders.machine"));
+    const disk = this.diskOn === on ? this.disk ?? null : null;
+    setShared("status.signals", buildSignals(shared("usage.data"), cfg, disk, on ?? "", Date.now()));
   }
 
   pollSys(cx) {
@@ -871,10 +901,7 @@ export default class WorkspaceStatusUsage extends View {
       }
       return { total, mine, review, alert, configured };
     })();
-    const rootLayout = layout();
-    const sidePanel = findNode(rootLayout, "panel");
-    const panelBody = findNode(rootLayout, "panel-body");
-    const prsPanelOpen = Boolean(sidePanel && !sidePanel.hidden && panelBody?.active === "prs");
+    const prsPanelOpen = shared("nav.view")?.id === "prs";
     const list = agentsOn(agents(), shared("space-folders.machine"));
     const needs = list.filter((a) => a.status === "blocked").length;
     const usageOn = machineOn(shared("space-folders.machine"));
@@ -923,8 +950,7 @@ export default class WorkspaceStatusUsage extends View {
             .hover((s) => s.bg(t.hover).text_color(t.foreground))
             .on_click(() => {
               setShared("forge.focusPrKey", { key: branchPr.key, seq: Date.now() });
-              run("layout.select", { stack: "panel-body", child: "prs" });
-              run("layout.show", { id: "panel" });
+              run("dg-nav.view:prs");
             })
             .child(div().font_medium().text_color(t.foreground).child(`#${branchPr.number}`))
             .when(Boolean(ciMark), (e2) => e2.child(div().text_color(ciCol).child(ciMark)))
@@ -1005,15 +1031,8 @@ export default class WorkspaceStatusUsage extends View {
           .cursor_pointer()
           .when(prsPanelOpen, (el) => el.bg(t.selected))
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
-          .tooltip("Toggle Pull Requests panel")
-          .on_click(() => {
-            if (prsPanelOpen) {
-              run("layout.hide", { id: "panel" });
-            } else {
-              run("layout.select", { stack: "panel-body", child: "prs" });
-              run("layout.show", { id: "panel" });
-            }
-          })
+          .tooltip("Open Pull Requests")
+          .on_click(() => run("dg-nav.view:prs"))
           .child(
             div().size(6).rounded(3).bg(
               shared("forge.loading")
