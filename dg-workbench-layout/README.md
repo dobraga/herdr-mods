@@ -9,7 +9,7 @@ It is built from the `dg-*` mods of this repo, each installed from its own folde
 ## Quick start
 
 1. Install the layout and its mods (see below).
-2. Pick `dg-workbench-layout` in Settings > Look.
+2. Pick `dg-workbench-layout` in Herdr's own Settings (Ctrl+, then Native settings, Look page).
 3. Open a project in a space, and click Explorer, PRs, Loadout, Tasks or Inbox in the tab bar to open a panel. In the Explorer panel, the Files, Changes and History chips switch its mode.
 
 ## Install

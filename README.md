@@ -28,7 +28,7 @@ Each mod is a top-level folder with a `README.md` (everything it does), a `RECIP
 | [`dg-new-tab`](dg-new-tab/README.md) · [`dg-new-menu`](dg-new-menu/README.md) | The new-tab dialog and the "+" menu |
 | [`dg-status-bar`](dg-status-bar/README.md) | Bottom bar: branch, PR and CI, agents, usage, load |
 | [`dg-workspace-chrome`](dg-workspace-chrome/README.md) | The strip at the top of the sidebar and its Settings footer |
-| [`dg-settings`](dg-settings/README.md) | A modal Settings with a left nav, replacing the native one |
+| [`dg-settings`](dg-settings/README.md) | A modal Settings with a left nav for these mods; Herdr's own settings open from its Native settings entry |
 | [`dg-desktop-toast`](dg-desktop-toast/README.md) | A replacement for Herdr's notification toast |
 | [`dg-session-restore`](dg-session-restore/README.md) | Offers to resume Claude sessions after a restart |
 | [`dg-workbench-layout`](dg-workbench-layout/README.md) | The layout that puts them all together |
@@ -108,7 +108,7 @@ Mods (`<name>/mods/<name>/`) are symlinked into `~/.config/herdr-app/mods/`, so 
 
 ### The layout
 
-The mods are built for [dg-workbench-layout](dg-workbench-layout/README.md). After `./install.sh --setup`, pick `dg-workbench-layout` in Settings > Look. If you already have a `keys.json`, merge `dg-workbench-layout/keys.json` into it by hand. `setup/` and `tools/sync-layout.sh` keep that folder in step with the dotfiles repo, which owns the layout.
+The mods are built for [dg-workbench-layout](dg-workbench-layout/README.md). After `./install.sh --setup`, pick `dg-workbench-layout` in Herdr's own Settings, on its Look page (Ctrl+, then Native settings). If you already have a `keys.json`, merge `dg-workbench-layout/keys.json` into it by hand. `setup/` and `tools/sync-layout.sh` keep that folder in step with the dotfiles repo, which owns the layout.
 
 ### The Tasks scheduler
 

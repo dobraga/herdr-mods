@@ -68,7 +68,7 @@ install_setup() {
     echo "  backed up existing $layout -> $backup"
   fi
   ln -sfn "$root/dg-workbench-layout/layouts/dg-workbench-layout.json" "$layout"
-  echo "  linked layout dg-workbench-layout (pick it in Settings > Look)"
+  echo "  linked layout dg-workbench-layout (pick it in Herdr's Settings: Ctrl+, then Native settings, Look page)"
   if [ ! -e "$home/keys.json" ]; then
     ln -s "$root/dg-workbench-layout/keys.json" "$home/keys.json"
     echo "  linked keys.json"
