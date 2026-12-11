@@ -19,7 +19,7 @@ Each mod is a top-level folder with a `README.md` (everything it does), a `RECIP
 | [`dg-inbox`](dg-inbox/README.md) | One ranked list of what needs you: blocked agents, PR alerts, task runs, ask cards |
 | [`dg-files`](dg-files/README.md) | Icons and the tab menu of the file tree (the tree itself is the Files tab of `dg-changes`) |
 | [`dg-file-view`](dg-file-view/README.md) | One tab per file: code editor, Markdown, image, audio, video, PDF, git diff |
-| [`dg-file-picker`](dg-file-picker/README.md) | Ctrl+P popup to find a file in the active space |
+| [`dg-file-picker`](dg-file-picker/README.md) | Quick Open popup, the fallback of Ctrl+P |
 | [`dg-changes`](dg-changes/README.md) | Files, Git changes and commit history of the active space: a file tree, changes staged apart from unstaged, and a commit history with a lane graph |
 | [`dg-prs`](dg-prs/README.md) | Your open GitHub and Bitbucket Cloud pull requests across profiles |
 | [`dg-skills`](dg-skills/README.md) | Skills, MCP servers and plugins configured for the folder (Claude, Antigravity, Codex, Gemini) |
@@ -54,7 +54,7 @@ The commit history in `dg-changes` is adapted from the `git-panel` package of [h
 
 ### Files and the file viewer
 
-**Browse, find, open.** The lazy tree is the Files tab of `dg-changes` (its icons come from `dg-files`), `dg-file-picker` finds a file with Ctrl+P, Explorer Search (the Search mode of `dg-changes`, Ctrl+Shift+F) finds text inside files and jumps to the line, and `dg-file-view` opens it the right way: editor, Markdown, image, audio, video, PDF or git diff.
+**Browse, find, open.** The lazy tree is the Files tab of `dg-changes` (its icons come from `dg-files`), Go to file (Ctrl+P) in the Files tab finds a file (`dg-file-picker` is its popup fallback), Explorer Search (the Search mode of `dg-changes`, Ctrl+Shift+F) finds text inside files and jumps to the line, and `dg-file-view` opens it the right way: editor, Markdown, image, audio, video, PDF or git diff.
 
 ![dg-files](dg-files/preview.png)
 ![dg-file-picker](dg-file-picker/preview.png)

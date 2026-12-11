@@ -1,6 +1,6 @@
 # Quick Open
 
-A popup that drops from the top of the window (Ctrl+P) with a search box and a list of files in the active space's folder. You type a few letters, arrow to a file, press Enter, and it opens in a file tab. Typing a path starting with `~` or `/` browses any folder on the machine instead.
+The fallback Quick Open popup (Ctrl+P opens the Explorer's Go to file field via `dg-tabs.quickopen`; this popup opens when the layout has no Explorer, or when `mod.open:dg-file-picker` is bound). It drops from the top of the window with a search box and a list of files in the active space's folder. You type a few letters, arrow to a file, press Enter, and it opens in a file tab. Typing a path starting with `~` or `/` browses any folder on the machine instead.
 
 ![Quick Open](preview.png)
 
@@ -20,7 +20,7 @@ A popup anchored at the top, 40px below the edge, 640px wide, 80% of the window 
 - **Empty query:** at the top level it lists files already open in this space first, then top-level folders, then files. Inside a folder it lists direct subfolders, direct files, then nested files.
 - **Typing:** space-separated tokens, all must match. Per token: `!x` excludes paths containing x, `'x` exact substring, `^x` path starts with x, `x$` path ends with x, otherwise: file name equal (best), name starts with, name contains, path contains, then a subsequence match with a bonus at word boundaries (`/ _ - .`) and for consecutive letters. Ranked by score, then shorter path. A leading `./` or the root path is stripped.
 - **Direct paths:** a query starting with `~`, `~/` or `/` (also quoted or `file://`) probes the disk: a file shows as the single result, a folder lists its entries (folders first), `dir/partial` filters that folder's entries fuzzily. Folder listings are cached while you keep typing in the same folder; stale lookups are dropped.
-- **Keys:** Down / Ctrl+N and Up / Ctrl+P move (wrapping); Enter opens the row; Shift, Ctrl or Cmd+Enter pins it; Tab on a folder enters it; Backspace on an empty box goes up one folder; Esc closes. Mouse: click selects and opens; double click or Shift+click pins; the wheel scrolls; Esc chip and breadcrumb chips click.
+- **Keys:** Down / Ctrl+N and Up / Ctrl+P move (wrapping); Enter opens the row (handled once, by the search box's `submit`; the popup's key handler has no Enter branch, or Enter on a folder would run twice); Shift, Ctrl or Cmd+Enter pins it; Tab on a folder enters it; Backspace on an empty box goes up one folder; Esc closes. Mouse: click selects and opens; double click or Shift+click pins; the wheel scrolls; Esc chip and breadcrumb chips click.
 - **Opening a file:** closes the popup, then reuses a tab already showing that file (selecting it, and un-previewing it if pinned), else replaces the space's current preview tab (rename + select), else creates a new `dg-file-view` tab. A plain open makes a preview tab, a pinned open makes a permanent one.
 - **Folders:** Enter or click enters the folder (scope, breadcrumb appears). Shift+Enter on a folder closes the popup, shows the layout node `panel`, and selects child `changes` of stack `panel-body` so the Files tab of `dg-changes` reveals that folder.
 - **Ignore list:** names or `*.ext` globs matched against any path segment are dropped. Default: `*.pyc, __pycache__, .venv, venv, node_modules, .git, .DS_Store, .mypy_cache, .pytest_cache, .ruff_cache`. A user setting overrides it.
@@ -36,6 +36,8 @@ Imports: `View, div, svg` from `gpui-kit`; `v_flex, h_flex, InputState, Input` f
 
 Commands run with `run(...)`: `tab.new {name, space, mod:"dg-file-view", props:{slotId, ...slot, beforeTabs}}`, `tab.select {id}`, `tab.rename {id, name}`, `layout.show {id:"panel"}`, `layout.select {stack:"panel-body", child:"changes"}`.
 
+The pure helpers (ranking, listing, path probing, `quickRows`, `rowAction`, `openTarget`) live in `mods/dg-file-picker/quick-open.js`, a byte-identical copy of `dg-changes/mods/dg-changes/quick-open.js` (the source of truth, tested by `dg-changes/tests/quick-open.test.mjs`); `main.js` only does the view and passes `exec`, the home folder and the Windows flag in.
+
 Programs run with `exec` (on the focused machine via `on`):
 - `git rev-parse --show-toplevel`, then `git ls-files --cached --others --exclude-standard -z` (with `--no-optional-locks -c core.fsmonitor=false`) in the repo root.
 - `sh -c 'find . -maxdepth 3 -name .git ...'` to find up to 20 nested repos under the root, each listed with `git ls-files`.
@@ -48,7 +50,7 @@ Programs run with `exec` (on the focused machine via `on`):
 
 Mods it needs: `dg-file-view` (the tab that actually shows the file; must read `file-view.slots` and the `slotId` prop), `dg-changes` (layout child `changes`, stack `panel-body`, node `panel`; its Files tab consumes `files-tabs.reveal`), `dg-files` (supplies `mods/dg-files/folder.svg`), `dg-settings` (writes `files-tabs.settings`, the "Ignored names" setting). Shipped mods used for art: `mods/files/file.svg` and `mods/workspace-chrome/search.svg`.
 
-Keys (in the person's `keys.json`, not shipped here): `"global": {"ctrl-p": "mod.open:dg-file-picker"}`.
+Keys (in the person's `keys.json`, not shipped here): `"global": {"ctrl-p": "dg-tabs.quickopen"}` when the Explorer is installed (this popup is its fallback), else `"global": {"ctrl-p": "mod.open:dg-file-picker"}`.
 
 Network: none. Reads outside its own folder: only through the programs above, so it can list any folder the person types (`~`, `/...`) and the space's cwd; it writes nothing to disk.
 
@@ -69,9 +71,9 @@ Network: none. Reads outside its own folder: only through the programs above, so
 
 - `herdr-app check mods/dg-file-picker` passes.
 - `mod.json` has `place: "none"` and a top popup overlay 640 wide, 0.8 tall, offset 40.
-- With `ctrl-p` bound to `mod.open:dg-file-picker`, the popup opens with the search box focused and lists files of the active space's folder, ignoring `node_modules`, `.git` and the other default names.
+- With `ctrl-p` bound to `mod.open:dg-file-picker` (or `dg-tabs.quickopen` in a layout with no Explorer), the popup opens with the search box focused and lists files of the active space's folder, ignoring `node_modules`, `.git` and the other default names.
 - Typing `^src main.js$` or `!test foo` filters as described; Down/Up wrap; Esc closes.
 - Enter on a file opens a preview `dg-file-view` tab; Shift+Enter opens a pinned one; choosing the same file again selects the existing tab.
-- Enter or Tab on a folder shows the breadcrumb; Backspace on an empty box goes up.
+- Enter or Tab on a folder shows the breadcrumb once (the popup stays open on that folder); Backspace on an empty box goes up.
 - Typing `~/` lists the home folder's entries; choosing a file there opens it; choosing a folder fills the box with it.
 - Setting `files-tabs.settings.quickOpenIgnore` changes what is hidden.

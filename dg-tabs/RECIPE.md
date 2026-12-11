@@ -29,6 +29,7 @@ One bar, `size_full`, `bg t.chrome`, 1px bottom border `t.border`, 10px side pad
 - Wheel or touchpad: pans the strip only, one tab per notch or per 40px of swipe; never selects. The strip scrolls to keep the active tab visible and tracks its own pixel offset (`scroll_to_item` leaves visible items alone).
 - Mod commands `*.next` / `*.prev` (via `nextCommand()`, skipped when `checking()`): select the next/previous tab in the shown list, wrapping, skipping tabs with `settled` true, selecting its space first if needed.
 - Mod command `*.search` (bound to Ctrl+Shift+F): opens the panel on the `changes` child of `panel-body` and sets `dg-changes.ask` to `{mode: "search"}`. With no `changes` child (no Explorer in the layout), nothing happens.
+- Mod command `*.quickopen` (bound to Ctrl+P): the same `askChanges` route as `*.search`, with `{mode: "files", find: true}`, so the Explorer's Files tab opens its "Go to file" field. With no `changes` child (no Explorer in the layout), it runs `mod.open:dg-file-picker` instead, the popup fallback.
 - Drag a tab:
   - Dropped on the edge quarters of another tab: reorder (`tab.move` with index = target index + 1 within a space; `space.move` across spaces).
   - Dropped on the middle half of another tab in the same space: joins it as a split to its right, or under it with Shift. The target is then selected.

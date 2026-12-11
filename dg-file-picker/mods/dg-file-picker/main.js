@@ -3,30 +3,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { spaces, panes, focused, exec, run, theme, settings, props, closeOverlay, shared, setShared, window, home, checking } from "herdr";
 
-const MAX_FILES = 10000;
-// Settings > Files > "Ignored names". Names match any path segment; "*.ext" style globs match the file name.
-const DEFAULT_IGNORE = ["*.pyc", "__pycache__", ".venv", "venv", "node_modules", ".git", ".DS_Store", ".mypy_cache", ".pytest_cache", ".ruff_cache"];
-
-function ignoreFilter() {
-  const list = shared("files-tabs.settings")?.quickOpenIgnore;
-  const pats = (Array.isArray(list) ? list : DEFAULT_IGNORE).map((x) => String(x).trim().replace(/\/+$/, "")).filter(Boolean);
-  const names = new Set(), globs = [];
-  for (const x of pats) {
-    if (x.includes("*")) globs.push(new RegExp("^" + x.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*") + "$"));
-    else names.add(x);
-  }
-  if (!names.size && !globs.length) return () => true;
-  return (path) => {
-    const segs = path.split("/");
-    for (const seg of segs) if (names.has(seg) || globs.some((g) => g.test(seg))) return false;
-    return true;
-  };
-}
-
-function capFiles(list) {
-  return list.filter(ignoreFilter()).slice(0, MAX_FILES);
-}
-const MAX_SHOWN = 80;
+import { buildEntries, listFiles, cleanPathInput, isDirectPath, joinFullPath, splitParent, shortDir, expandLocalPath, probePath, quickRows, rowAction, openTarget } from "./quick-open.js";
 
 function location() {
   const space = spaces().find((s) => s.active), live = focused();
@@ -95,305 +72,6 @@ function openFileTab({ spaceId, kind, path, root, on, name, pin }) {
   run("tab.new", { name, space: spaceId, mod: "dg-file-view", props: { slotId, ...entry, beforeTabs: [...spaceTabIds] } });
 }
 
-function parseTokens(q) {
-  return q
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((raw) => {
-      let s = raw;
-      let neg = false;
-      let exact = false;
-      let prefix = false;
-      let suffix = false;
-      if (s.startsWith("!") && s.length > 1) { neg = true; s = s.slice(1); }
-      if (s.startsWith("'") && s.length > 1) { exact = true; s = s.slice(1); }
-      if (s.startsWith("^") && s.length > 1) { prefix = true; s = s.slice(1); }
-      if (s.endsWith("$") && s.length > 1) { suffix = true; s = s.slice(0, -1); }
-      return { neg, exact, prefix, suffix, text: s };
-    })
-    .filter((t) => t.text.length > 0);
-}
-
-function fuzzyScore(tokens, lp, ln) {
-  let total = 0;
-  const lpLen = lp.length;
-  const lnLen = ln.length;
-
-  for (let t = 0; t < tokens.length; t++) {
-    const { neg, exact, prefix, suffix, text: tok } = tokens[t];
-    const tokLen = tok.length;
-
-    if (neg) {
-      if (lp.includes(tok)) return -1;
-      continue;
-    }
-    if (tokLen > lpLen) return -1;
-    if (prefix) {
-      if (!lp.startsWith(tok)) return -1;
-      total += 320 - lpLen * 0.1;
-      continue;
-    }
-    if (suffix) {
-      if (!lp.endsWith(tok) && !ln.endsWith(tok)) return -1;
-      total += 300 - lpLen * 0.1;
-      continue;
-    }
-    if (exact) {
-      const idx = lp.indexOf(tok);
-      if (idx < 0) return -1;
-      total += 220 - idx * 0.5 - lpLen * 0.1;
-      continue;
-    }
-    if (ln === tok) { total += 500; continue; }
-    if (ln.startsWith(tok)) { total += 350 - lnLen; continue; }
-    const nIdx = ln.indexOf(tok);
-    if (nIdx >= 0) { total += 250 - nIdx * 2 - lnLen * 0.2; continue; }
-    const pIdx = lp.indexOf(tok);
-    if (pIdx >= 0) { total += 160 - pIdx * 0.5 - lpLen * 0.1; continue; }
-
-    // Subsequence match on path, rewarding word boundaries.
-    let qi = 0, score = 0, prevMatch = -2;
-    for (let i = 0; i < lpLen && qi < tokLen; i++) {
-      if (lp.charCodeAt(i) === tok.charCodeAt(qi)) {
-        let boundary = i === 0;
-        if (!boundary) {
-          const prev = lp.charCodeAt(i - 1);
-          boundary = prev === 47 || prev === 95 || prev === 45 || prev === 46; // / _ - .
-        }
-        score += 10 + (boundary ? 12 : 0) + (i === prevMatch + 1 ? 8 : 0);
-        prevMatch = i;
-        qi++;
-      }
-    }
-    if (qi < tokLen) return -1;
-    total += score - lpLen * 0.1;
-  }
-  return total;
-}
-
-function buildEntries(filePaths) {
-  const dirChildren = new Map();
-  const files = [];
-  for (let idx = 0; idx < filePaths.length; idx++) {
-    const p = filePaths[idx];
-    const slash = p.lastIndexOf("/");
-    const name = slash >= 0 ? p.slice(slash + 1) : p;
-    const dir = slash >= 0 ? p.slice(0, slash) : "";
-    files.push({
-      kind: "file",
-      path: p,
-      name,
-      dir,
-      lp: p.toLowerCase(),
-      ln: name.toLowerCase(),
-    });
-    let child = p;
-    let cur = dir;
-    while (cur) {
-      let set = dirChildren.get(cur);
-      if (!set) {
-        set = new Set();
-        dirChildren.set(cur, set);
-      }
-      set.add(child);
-      child = cur;
-      const prevSlash = cur.lastIndexOf("/");
-      cur = prevSlash >= 0 ? cur.slice(0, prevSlash) : "";
-    }
-  }
-  const dirs = [];
-  for (const [d, children] of dirChildren.entries()) {
-    const slash = d.lastIndexOf("/");
-    const name = slash >= 0 ? d.slice(slash + 1) : d;
-    const parent = slash >= 0 ? d.slice(0, slash) : "";
-    dirs.push({
-      kind: "dir",
-      path: d,
-      name,
-      dir: parent,
-      lp: d.toLowerCase(),
-      ln: name.toLowerCase(),
-      count: children.size,
-    });
-  }
-  dirs.sort((a, b) => a.path.localeCompare(b.path));
-  return [...dirs, ...files];
-}
-
-async function listFiles(cwd, on) {
-  const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on }).catch(() => null);
-  if (top?.code === 0) {
-    const root = top.stdout.trim();
-    const res = await exec("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", "ls-files", "--cached", "--others", "--exclude-standard", "-z"], { cwd: root, on });
-    if (res.code === 0) {
-      const files = res.stdout.split("\0").filter(Boolean).filter((f) => !f.endsWith("/"));
-      // Sub-repos (ignored or untracked in this repo, e.g. a scaffold folder holding several services) are invisible to the parent's git: list each on its own.
-      const found = await exec("sh", ["-c", 'cd "$1" && find . -maxdepth 3 -name .git -not -path "./.git" -not -path "*/node_modules/*" -not -path "*/.venv/*" 2>/dev/null | sed "s|^\\./||; s|/\\.git$||"', "file-picker", root], { on }).catch(() => null);
-      const nested = (found?.stdout ?? "").split("\n").filter(Boolean).slice(0, 20);
-      const parts = await Promise.all(nested.map((dir) =>
-        exec("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", "ls-files", "--cached", "--others", "--exclude-standard", "-z"], { cwd: `${root}/${dir}`, on })
-          .then((r) => (r.code === 0 ? r.stdout.split("\0").filter(Boolean).map((f) => `${dir}/${f}`) : []))
-          .catch(() => [])));
-      return { root, files: capFiles([...files, ...parts.flat()]) };
-    }
-  }
-  const rgRes = await exec("rg", ["--files", "--null", "--hidden", "--glob", "!.git"], { cwd, on }).catch(() => null);
-  if (rgRes?.code === 0) {
-    return {
-      root: cwd,
-      files: capFiles(rgRes.stdout.split("\0").filter(Boolean)),
-    };
-  }
-  if (!on && window()?.platform === "windows") {
-    const r = await exec("powershell", ["-NoProfile", "-Command", "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); & { param($p) Get-ChildItem -LiteralPath $p -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '\\\\\\.git\\\\' } | Select-Object -First 4000 | ForEach-Object { $_.FullName.Substring($p.Length).TrimStart('\\') -replace '\\\\','/' } } '" + cwd.replace(/['‘’‚‛]/g, "$&$&") + "'"], { on });
-    if (r.code !== 0) throw new Error(r.stderr || "Cannot list files");
-    return { root: cwd, files: r.stdout.split(/\r?\n/).filter(Boolean).slice(0, MAX_FILES) };
-  }
-  const r = await exec("sh", ["-c", 'cd "$1" && find . -maxdepth 6 -not -path "./.git/*" -not -path "*/node_modules/*" -type f 2>/dev/null | sed "s|^\\./||" | head -n 5000', "file-picker", cwd], { on });
-  if (r.code !== 0) throw new Error(r.stderr || "Cannot list files");
-  return { root: cwd, files: capFiles(r.stdout.split("\n").filter(Boolean)) };
-}
-
-function cleanPathInput(raw) {
-  let s = raw.trim();
-  if (s.length >= 2 && ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'")))) {
-    s = s.slice(1, -1).trim();
-  }
-  if (s.startsWith("file://")) s = s.slice(7);
-  return s;
-}
-
-function isDirectPath(q) {
-  return q === "~" || q.startsWith("~/") || q.startsWith("/");
-}
-
-function shortDir(dir, on) {
-  if (!dir) return "";
-  if (!on) {
-    const h = home();
-    if (h && dir === h) return "~";
-    if (h && dir.startsWith(h + "/")) return "~" + dir.slice(h.length);
-  }
-  return dir;
-}
-
-function expandLocalPath(q, on) {
-  if (on) return q;
-  const h = home();
-  if (!h) return q;
-  if (q === "~") return h;
-  if (q.startsWith("~/")) return h + q.slice(1);
-  return q;
-}
-
-function joinFullPath(root, rel) {
-  if (!root) return rel;
-  if (root === "/") return "/" + rel;
-  return `${root.replace(/[\\/]+$/, "")}/${rel}`;
-}
-
-function splitParent(absPath) {
-  const trimmed = absPath.length > 1 ? absPath.replace(/\/+$/, "") : absPath;
-  const slash = trimmed.lastIndexOf("/");
-  if (slash < 0) return { dir: "", base: trimmed };
-  return { dir: slash === 0 ? "/" : trimmed.slice(0, slash), base: trimmed.slice(slash + 1) };
-}
-
-const PATH_PROBE_SCRIPT = [
-  'p="$1"',
-  'case "$p" in "~") p="$HOME" ;; "~/"*) p="$HOME/${p#??}" ;; esac',
-  'if [ -f "$p" ]; then',
-  '  d=$(dirname -- "$p")',
-  '  rd=$(cd -- "$d" 2>/dev/null && pwd) || rd="$d"',
-  '  printf "F\\t%s\\t%s\\n" "$rd" "$(basename -- "$p")"',
-  'elif [ -d "$p" ]; then',
-  '  rd=$(cd -- "$p" 2>/dev/null && pwd) || rd="$p"',
-  '  printf "D\\t%s\\t\\n" "$rd"',
-  '  LC_ALL=C ls -1Ap -- "$rd" 2>/dev/null | head -n 2000',
-  'else',
-  '  d=$(dirname -- "$p")',
-  '  b=$(basename -- "$p")',
-  '  if [ -d "$d" ]; then',
-  '    rd=$(cd -- "$d" 2>/dev/null && pwd) || rd="$d"',
-  '    printf "P\\t%s\\t%s\\n" "$rd" "$b"',
-  '    LC_ALL=C ls -1Ap -- "$rd" 2>/dev/null | head -n 2000',
-  '  fi',
-  'fi',
-].join("\n");
-
-function parseProbeOutput(stdout, on) {
-  if (!stdout) return null;
-  const lines = stdout.split("\n");
-  const header = lines[0] ?? "";
-  const [kind, dir, name] = header.split("\t");
-  if (!kind || !dir) return null;
-  const displayDir = shortDir(dir, on);
-  if (kind === "F" && name) {
-    return {
-      kind: "file",
-      dir,
-      entries: [
-        {
-          kind: "file",
-          path: name,
-          name,
-          dir: displayDir,
-          externalRoot: dir,
-          lp: name.toLowerCase(),
-          ln: name.toLowerCase(),
-        },
-      ],
-    };
-  }
-  if (kind === "D" || kind === "P") {
-    const dirs = [];
-    const files = [];
-    for (let i = 1; i < lines.length; i++) {
-      const raw = lines[i];
-      if (!raw) continue;
-      const isDir = raw.endsWith("/");
-      const entryName = isDir ? raw.slice(0, -1) : raw;
-      if (!entryName) continue;
-      const entry = isDir
-        ? {
-            kind: "dir",
-            path: entryName,
-            name: entryName,
-            dir: displayDir,
-            externalPath: joinFullPath(dir, entryName),
-            lp: entryName.toLowerCase(),
-            ln: entryName.toLowerCase(),
-            count: null,
-          }
-        : {
-            kind: "file",
-            path: entryName,
-            name: entryName,
-            dir: displayDir,
-            externalRoot: dir,
-            lp: entryName.toLowerCase(),
-            ln: entryName.toLowerCase(),
-          };
-      if (isDir) dirs.push(entry);
-      else files.push(entry);
-    }
-    return {
-      kind: kind === "D" ? "dir" : "partial",
-      dir,
-      partial: name || "",
-      entries: [...dirs, ...files],
-    };
-  }
-  return null;
-}
-
-async function probePath(rawPath, on) {
-  if (!on && window()?.platform === "windows") return null;
-  const res = await exec("sh", ["-c", PATH_PROBE_SCRIPT, "file-picker-path", rawPath], { on }).catch(() => null);
-  if (!res || res.code !== 0) return null;
-  return parseProbeOutput(res.stdout, on);
-}
 
 export default class FilePicker extends View {
   init(_props, cx) {
@@ -447,7 +125,7 @@ export default class FilePicker extends View {
     }
     cx.spawn(async (cx) => {
       try {
-        const res = await listFiles(loc.cwd, loc.on);
+        const res = await listFiles(exec, loc.cwd, loc.on, { ignore: shared("files-tabs.settings")?.quickOpenIgnore, windows: window()?.platform === "windows" });
         this.root = res.root;
         this.files = buildEntries(res.files);
         this.cachedFiles = null;
@@ -477,7 +155,7 @@ export default class FilePicker extends View {
   }
 
   enterExternalDir(absDir, cx) {
-    const label = shortDir(absDir, this.on);
+    const label = shortDir(absDir, this.on, home());
     const next = label === "/" ? "/" : label.replace(/\/+$/, "") + "/";
     this.scopeDir = "";
     this.filter = next;
@@ -501,7 +179,7 @@ export default class FilePicker extends View {
     }
 
     if (!this.on && this.extDirCache) {
-      const expanded = expandLocalPath(q, this.on);
+      const expanded = expandLocalPath(q, this.on, home());
       const norm = expanded.length > 1 ? expanded.replace(/\/+$/, "") : expanded;
       if (norm === this.extDirCache.dir) {
         this.extSeq++;
@@ -539,7 +217,7 @@ export default class FilePicker extends View {
     this.extQuery = q;
     this.extLoading = true;
     cx.spawn(async (cx) => {
-      const res = await probePath(q, this.on);
+      const res = await probePath(exec, q, this.on, { windows: window()?.platform === "windows", homeDir: home() });
       if (seq !== this.extSeq) return;
       this.extLoading = false;
       this.extResult = res;
@@ -572,135 +250,49 @@ export default class FilePicker extends View {
   }
 
   rows() {
-    let q = this.filter.trim();
+    const q = this.filter.trim();
     const scope = this.scopeDir;
-    const scopePrefix = scope ? scope + "/" : "";
-
-    if (!q) {
-      if (scope) {
-        // Inside a folder: direct children first (dirs then files), then nested files.
-        const directDirs = [];
-        const directFiles = [];
-        const nested = [];
-        for (let i = 0; i < this.files.length; i++) {
-          const f = this.files[i];
-          if (!f.path.startsWith(scopePrefix)) continue;
-          if (f.dir === scope) {
-            if (f.kind === "dir") directDirs.push(f);
-            else directFiles.push(f);
-          } else if (f.kind === "file") {
-            nested.push(f);
-          }
-        }
-        return [...directDirs, ...directFiles, ...nested].slice(0, MAX_SHOWN);
-      }
-      // At root: already-open files first, then top-level dirs, then files.
-      const openPaths = new Set(
-        Object.values(shared("file-view.slots") ?? {})
-          .filter((s) => s?.spaceId === this.spaceId && s?.root === this.root)
-          .map((s) => s.path),
-      );
-      const open = [];
-      const topDirs = [];
-      const rest = [];
-      for (let i = 0; i < this.files.length; i++) {
-        const f = this.files[i];
-        if (f.kind === "file" && openPaths.has(f.path)) open.push(f);
-        else if (f.kind === "dir" && !f.dir) topDirs.push(f);
-        else if (f.kind === "file") rest.push(f);
-      }
-      return [...open, ...topDirs, ...rest].slice(0, MAX_SHOWN);
-    }
-
-    const rawQ = cleanPathInput(this.filter);
-    if (!scope && isDirectPath(rawQ)) {
-      if (this.extQuery !== rawQ || !this.extResult) return [];
-      const res = this.extResult;
-      if (res.kind === "file") return res.entries;
-      if (res.kind === "dir") return res.entries.slice(0, MAX_SHOWN);
-      const tokens = parseTokens(res.partial || "");
-      if (!tokens.length) return res.entries.slice(0, MAX_SHOWN);
-      const scored = [];
-      for (let i = 0; i < res.entries.length; i++) {
-        const e = res.entries[i];
-        const s = fuzzyScore(tokens, e.lp, e.ln);
-        if (s >= 0) scored.push({ f: e, s });
-      }
-      scored.sort((a, b) => b.s - a.s || a.f.name.length - b.f.name.length || a.f.name.localeCompare(b.f.name));
-      return scored.slice(0, MAX_SHOWN).map((x) => x.f);
-    }
-
-    if (this.cachedQuery === q && this.cachedScope === scope && this.cachedFiles === this.files) {
+    const direct = !scope && isDirectPath(cleanPathInput(this.filter));
+    const cacheable = q && !direct;
+    if (cacheable && this.cachedQuery === q && this.cachedScope === scope && this.cachedFiles === this.files) {
       return this.cachedRows;
     }
-
-    if (this.root && q.startsWith(this.root + "/")) {
-      q = q.slice(this.root.length + 1);
-    } else if (q.startsWith("./")) {
-      q = q.slice(2);
+    const openPaths = new Set(
+      Object.values(shared("file-view.slots") ?? {})
+        .filter((s) => s?.spaceId === this.spaceId && s?.root === this.root)
+        .map((s) => s.path),
+    );
+    const result = quickRows({ files: this.files, filter: this.filter, scope, openPaths, root: this.root, ext: { query: this.extQuery, result: this.extResult } });
+    if (cacheable) {
+      this.cachedQuery = q;
+      this.cachedScope = scope;
+      this.cachedFiles = this.files;
+      this.cachedRows = result;
     }
-    const tokens = parseTokens(q);
-    if (!tokens.length) return [];
-
-    const scopePrefixLen = scopePrefix.length;
-    const scored = [];
-    for (let i = 0; i < this.files.length; i++) {
-      const f = this.files[i];
-      if (scopePrefix && !f.path.startsWith(scopePrefix)) continue;
-      const relLp = scopePrefixLen ? f.lp.slice(scopePrefixLen) : f.lp;
-      const s = fuzzyScore(tokens, relLp, f.ln);
-      if (s >= 0) scored.push({ f, s });
-    }
-    scored.sort((a, b) => b.s - a.s || a.f.path.length - b.f.path.length || a.f.path.localeCompare(b.f.path));
-    const result = scored.slice(0, MAX_SHOWN).map((x) => x.f);
-    this.cachedQuery = this.filter.trim();
-    this.cachedScope = scope;
-    this.cachedFiles = this.files;
-    this.cachedRows = result;
     return result;
   }
 
   choose(row, secondary, cx) {
     if (!row || !this.spaceId) return;
-    if (row.kind === "dir") {
-      if (row.externalPath) {
-        this.enterExternalDir(row.externalPath, cx);
-        return;
-      }
+    const action = rowAction(row, secondary);
+    if (action === "enter-external") {
+      this.enterExternalDir(row.externalPath, cx);
+      return;
+    }
+    if (action === "reveal" || action === "enter") {
       if (!this.root) return;
-      if (secondary) this.revealDir(row.path);
+      if (action === "reveal") this.revealDir(row.path);
       else this.enterDir(row.path, cx);
       return;
     }
-    let root = this.root;
-    let path = row.path;
-    if (row.externalRoot) {
-      const full = joinFullPath(row.externalRoot, row.path);
-      if (this.root && full.startsWith(this.root + "/")) {
-        root = this.root;
-        path = full.slice(this.root.length + 1);
-      } else {
-        root = row.externalRoot;
-        path = row.path;
-      }
-    }
-    if (!root) return;
-    // The Files tab keys files by the space's cwd, not the git toplevel the picker lists from;
-    // re-root so the same file is recognised (and reuses its tab) whichever way it is opened.
-    const cwd = this.cwd?.replace(/[\\/]+$/, "");
-    if (cwd && root !== cwd) {
-      const full = joinFullPath(root, path);
-      if (full.startsWith(cwd + "/")) {
-        root = cwd;
-        path = full.slice(cwd.length + 1);
-      }
-    }
+    const target = openTarget(row, { root: this.root, cwd: this.cwd });
+    if (!target) return;
     this.close();
     openFileTab({
       spaceId: this.spaceId,
       kind: "file",
-      path,
-      root,
+      path: target.path,
+      root: target.root,
       on: this.on,
       name: row.name,
       pin: secondary,
@@ -824,9 +416,6 @@ export default class FilePicker extends View {
           if (rows.length) this.at = (this.at + 1) % rows.length;
         } else if (k === "up" || (k === "p" && e.modifiers.control)) {
           if (rows.length) this.at = (this.at + rows.length - 1) % rows.length;
-        } else if (k === "enter" && rows[this.at]) {
-          this.choose(rows[this.at], Boolean(e.modifiers?.shift || e.modifiers?.control || e.modifiers?.platform), cx);
-          return;
         } else return;
         cx.stop_propagation();
         cx.notify();
