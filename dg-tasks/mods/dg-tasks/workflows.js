@@ -1,6 +1,6 @@
-// Task sets: an ordered list of steps (shell commands and agent prompts) where a step may use the results of earlier
+// Workflows: an ordered list of steps (shell commands and agent prompts) where a step may use the results of earlier
 // ones through {{steps.<id>.<field>}} templates. Pure: no I/O. The daemon plugs in how a step really runs (`execStep`);
-// the Tasks panel uses the same module (copied into the mod by scripts/sync-mod.sh) to validate and to offer variables.
+// the Tasks panel uses the same module, kept byte-identical by hand with the copy in dg-tasks (cmp in the plan), to validate and to offer variables.
 //
 // How a result reaches the next step depends on what the next step is:
 //   - prompt: {{steps.<id>.<field>}} in the prompt text is replaced by the value (no shell is involved).
@@ -8,7 +8,7 @@
 //     exported as environment variables instead, $HERDR_<ID>_<FIELD> (HERDR_S1_STDOUT, HERDR_S2_RESPONSE, ...), so the
 //     shell treats them as data: `echo "$HERDR_S1_STDOUT"`.
 //
-// Step:   { id, kind: "command" | "prompt", command?, prompt?, agent?, model?, effort?, cwd?,
+// Step:   { id, kind: "command" | "prompt" | "task" | "workflow", command?, prompt?, agent?, model?, effort?, cwd?,
 //           when: "always" | "prev_ok" | "prev_output", onFailure: "stop" | "continue" }
 // Result: command -> { stdout, stderr, exit_code, failed }   prompt -> { response, exit_code, failed }
 
@@ -16,13 +16,36 @@ export const ID_RE = /^[a-z][a-z0-9_]{0,31}$/;
 export const FIELDS = {
   command: ["stdout", "stderr", "exit_code", "failed"],
   prompt: ["response", "exit_code", "failed"],
-  // A nested set answers with its last step's output.
-  set: ["response", "stdout", "exit_code", "failed"],
+  // A nested workflow answers with its last step's output.
+  workflow: ["response", "stdout", "exit_code", "failed"],
 };
 const REF_RE = /\{\{\s*steps\.([a-z][a-z0-9_]{0,31})\.([a-z_]+)\s*\}\}/g;
 
 // A task step has no text of its own; its optional `input` (extra context for a referenced prompt) is what can use results.
 export const textOf = (s) => (s.kind === "prompt" ? s.prompt : s.kind === "task" ? s.input : s.command) ?? "";
+
+/** The step of a workflow whose only step is a command or prompt step (a one-step workflow), else null. */
+export const soleStep = (task) => (task?.steps?.length === 1 && (task.steps[0].kind === "command" || task.steps[0].kind === "prompt") ? task.steps[0] : null);
+
+// legacy kind: tasks saved before workflows
+/**
+ * A stored task as a workflow. Legacy kinds (`command`, `script`, `prompt`, `set`) become `kind: "workflow"` with `steps`;
+ * a legacy kind wins over stale `steps`. Nested `set` steps become `workflow` steps. Unknown kinds come back unchanged.
+ */
+export function migrateTask(task) {
+  if (!task || typeof task !== "object") return task;
+  const { command, cwd, prompt, agent, model, effort, permission, ...rest } = task;
+  if (task.kind === "command" || task.kind === "script") {
+    return { ...rest, kind: "workflow", steps: [{ id: "s1", kind: "command", command, ...(cwd ? { cwd } : {}) }] };
+  }
+  if (task.kind === "prompt") {
+    return { ...rest, kind: "workflow", steps: [{ id: "s1", kind: "prompt", prompt, agent, ...(model ? { model } : {}), ...(effort ? { effort } : {}), permission: permission ?? "read-only" }] };
+  }
+  if (task.kind === "set" || task.kind === "workflow") {
+    return { ...task, kind: "workflow", steps: (task.steps ?? []).map((s) => (s?.kind === "set" ? { ...s, kind: "workflow" } : s)) };
+  }
+  return task;
+}
 
 /** Give every step without a valid, unique id the next free `sN`. Returns new step objects. */
 export function assignIds(steps) {
@@ -77,19 +100,19 @@ export function insertionFor(targetKind, id, field) {
   return targetKind === "prompt" ? `{{steps.${id}.${field}}}` : `"$${envName(id, field)}"`;
 }
 
-/** Problems that would make the set fail at run time, found before saving. [] means fine. */
-export function validateSet(steps) {
+/** Problems that would make the workflow fail at run time, found before saving. [] means fine. */
+export function validateWorkflow(steps) {
   const problems = [];
-  if (!steps.length) return ["The set has no steps."];
+  if (!steps.length) return ["The workflow has no steps."];
   const seen = new Map();
   steps.forEach((s, i) => {
     const at = `Step ${i + 1}`;
     if (!ID_RE.test(String(s.id ?? ""))) problems.push(`${at}: id "${s.id}" must match [a-z][a-z0-9_]{0,31}.`);
     else if (seen.has(s.id)) problems.push(`${at}: id "${s.id}" is already used by step ${seen.get(s.id) + 1}.`);
     else seen.set(s.id, i);
-    if (!["command", "prompt", "set", "task"].includes(s.kind)) problems.push(`${at}: unknown kind "${s.kind}".`);
+    if (!["command", "prompt", "workflow", "task"].includes(s.kind)) problems.push(`${at}: unknown kind "${s.kind}".`);
     if (s.kind === "task" && !s.ref) problems.push(`${at}: no task chosen.`);
-    if (s.kind !== "task" && s.kind !== "set" && !String(textOf(s)).trim()) problems.push(`${at}: ${s.kind === "prompt" ? "the prompt" : "the command"} is empty.`);
+    if (s.kind !== "task" && s.kind !== "workflow" && !String(textOf(s)).trim()) problems.push(`${at}: ${s.kind === "prompt" ? "the prompt" : "the command"} is empty.`);
     if (!["always", "prev_ok", "prev_output"].includes(s.when ?? "always")) problems.push(`${at}: unknown "run when" value "${s.when}".`);
     if (!["stop", "continue"].includes(s.onFailure ?? "stop")) problems.push(`${at}: unknown "on failure" value "${s.onFailure}".`);
     if ((s.when === "prev_ok" || s.when === "prev_output") && i === 0) problems.push(`${at}: the first step has no previous step to depend on.`);
@@ -117,17 +140,17 @@ export function render(text, results) {
 }
 
 /**
- * Run a set. `execStep(step, text, env)` really runs one step and resolves to a result object, or rejects. For a prompt,
+ * Run a workflow. `execStep(step, text, env)` really runs one step and resolves to a result object, or rejects. For a prompt,
  * `text` is the prompt with {{steps...}} substituted and `env` is {}; for a command, `text` is the command exactly as
  * written and `env` holds the previous results as HERDR_<ID>_<FIELD> variables. Returns { status, steps: [{ id, status, result?, reason? }] }.
- * Retry: `hooks.from` (index) and `hooks.seed` (results by step id) resume a set at a step.
- * Step status: "done" | "failed" | "skipped". Set status: "done" | "failed".
+ * Retry: `hooks.from` (index) and `hooks.seed` (results by step id) resume a workflow at a step.
+ * Step status: "done" | "failed" | "skipped". Workflow status: "done" | "failed".
  *   - `when` decides whether a step runs: "prev_ok" needs the previous step to have run and succeeded;
  *     "prev_output" additionally needs its stdout/response to be non-empty.
- *   - `onFailure: "stop"` ends the set at a failed step (later steps are recorded "skipped: set stopped"); "continue" goes on.
- *     A set with any failed step is failed, even when it continued.
+ *   - `onFailure: "stop"` ends the workflow at a failed step (later steps are recorded "skipped: workflow stopped"); "continue" goes on.
+ *     A workflow with any failed step is failed, even when it continued.
  */
-export async function runSet(steps, execStep, hooks = {}) {
+export async function runWorkflow(steps, execStep, hooks = {}) {
   const results = {};
   const records = [];
   let stopped = false;
@@ -143,7 +166,7 @@ export async function runSet(steps, execStep, hooks = {}) {
       records.push({ id: step.id, status: kept && !kept.failed ? "done" : "skipped", reason: "kept from the previous run", result: kept, kept: true });
       continue;
     }
-    if (stopped) { records.push({ id: step.id, status: "skipped", reason: "set stopped" }); continue; }
+    if (stopped) { records.push({ id: step.id, status: "skipped", reason: "workflow stopped" }); continue; }
     const when = step.when ?? "always";
     if (when !== "always") {
       const out = prev?.result?.stdout ?? prev?.result?.response ?? "";

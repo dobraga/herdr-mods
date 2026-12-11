@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// herdr-tasks: scheduler for shell commands, scripts and sets of steps (see NOTICE.md for the design it is ported from).
+// herdr-tasks: scheduler for workflows: shell commands, scripts and agent prompts as steps (see NOTICE.md for the design it is ported from).
 //
 //   herdr-tasks daemon [--standby]        run the scheduler (the login service does this)
 //   herdr-tasks ls --json                 our tasks with next run and last run, and the scheduler's pid (0 = stopped)
@@ -105,7 +105,7 @@ async function main() {
       const run_id = newRunId(task.id);
       const started = new Date().toISOString();
       append(p.history, { run_id, task: task.id, name: task.name, status: "running", trigger: "manual", started, pid: process.pid });
-      // Retry: `--from <step-id> --retry-of <run-id>` resumes a set at a step with the earlier run's results and worktree.
+      // Retry: `--from <step-id> --retry-of <run-id>` resumes a workflow at a step with the earlier run's results and worktree.
       const from = opt("--from"), retryOf = opt("--retry-of");
       const prior = retryOf ? readRunResults(p.runs, retryOf) : null;
       if (from && !prior?.results) die(`run ${retryOf ?? "(none)"} has no saved results to resume from`);

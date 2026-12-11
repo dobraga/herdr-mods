@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { executeTask, stepsOf } from "../src/exec.ts";
@@ -17,17 +17,18 @@ function fakeClaude(extra = "") {
   chmodSync(join(bin, "claude"), 0o755);
   return { env: { PATH: `${bin}:${process.env.PATH}` }, calls: () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []) };
 }
-const prompt = (extra: Partial<Task> = {}): Task => ({ id: "p", name: "Triage", kind: "prompt", folder: dir(), prompt: "triage the issues", agent: "claude", permission: "edit", ...extra });
+// A one-step workflow: `step` overrides the prompt step, the rest the task.
+const prompt = (extra: Partial<Task> = {}, step: Record<string, any> = {}): Task => ({ id: "p", name: "Triage", kind: "workflow", folder: dir(), steps: [{ id: "s1", kind: "prompt", prompt: "triage the issues", agent: "claude", permission: "edit", ...step }], ...extra });
 
-describe("prompt tasks run as one-step sets", () => {
+describe("prompt tasks run as one-step workflows", () => {
   test("a prompt task becomes a single prompt step carrying agent, model, effort and a read-only default", () => {
-    const [s] = stepsOf(prompt({ model: "claude-opus-5-5", effort: "high", permission: undefined }));
+    const [s] = stepsOf({ id: "p", name: "t", kind: "prompt", folder: "/tmp", prompt: "triage the issues", agent: "claude", model: "claude-opus-5-5", effort: "high" } as any);
     expect(s).toMatchObject({ id: "s1", kind: "prompt", agent: "claude", model: "claude-opus-5-5", effort: "high", permission: "read-only" });
   });
 
   test("runs headless in the folder with the chosen flags, and the answer becomes the run's output", async () => {
     const f = fakeClaude();
-    const task = prompt({ model: "claude-sonnet-5-5", effort: "low", permission: "edit" });
+    const task = prompt({}, { model: "claude-sonnet-5-5", effort: "low", permission: "edit" });
     const r = await executeTask(task, { env: f.env });
     expect(r.status).toBe("done");
     expect(r.tail).toBe("answer for: triage the issues");
@@ -40,10 +41,10 @@ describe("prompt tasks run as one-step sets", () => {
 
   test("read-only is the default permission, never plan mode, and only runs in a worktree", async () => {
     const f = fakeClaude();
-    const refused = await executeTask(prompt({ permission: undefined }), { env: f.env });
+    const refused = await executeTask(prompt({}, { permission: undefined }), { env: f.env });
     expect(refused.status).toBe("failed");
     expect(f.calls()).toEqual([]);
-    const ok = await executeTask(prompt({ permission: undefined, folder: repo(), workspace: "worktree" }), { env: f.env, worktrees: dir("ex-wt-") });
+    const ok = await executeTask(prompt({ folder: repo(), workspace: "worktree" }, { permission: undefined }), { env: f.env, worktrees: dir("ex-wt-") });
     expect(ok.status).toBe("done");
     expect(f.calls()[0]).not.toContain("--permission-mode");
   });
@@ -76,11 +77,11 @@ describe("prompt tasks run as one-step sets", () => {
   });
 });
 
-describe("sets with prompt steps", () => {
+describe("workflows with prompt steps", () => {
   test("a command's output reaches a prompt (template), and the prompt's answer reaches a command (environment)", async () => {
     const f = fakeClaude();
     const folder = dir();
-    const task: Task = { id: "s", name: "chain", kind: "set", permission: "edit", folder, steps: [
+    const task: Task = { id: "s", name: "chain", kind: "workflow", permission: "edit", folder, steps: [
       { id: "s1", kind: "command", command: "echo diff-text" },
       { id: "s2", kind: "prompt", agent: "claude", prompt: "summarise {{steps.s1.stdout}}" },
       { id: "s3", kind: "command", command: 'echo "final: $HERDR_S2_RESPONSE"' },
@@ -98,7 +99,7 @@ describe("sets with prompt steps", () => {
     // The "agent" answers with text that would run `touch pwned` if it were pasted into a shell command.
     writeFileSync(join(bin, "claude"), `#!/bin/sh\nprintf '{"result":"ok; touch ${marker}; echo \\"$(touch ${marker})\\""}'\n`);
     chmodSync(join(bin, "claude"), 0o755);
-    const task: Task = { id: "i", name: "inject", kind: "set", permission: "edit", folder, steps: [
+    const task: Task = { id: "i", name: "inject", kind: "workflow", permission: "edit", folder, steps: [
       { id: "s1", kind: "prompt", agent: "claude", prompt: "anything" },
       { id: "s2", kind: "command", command: 'echo "$HERDR_S1_RESPONSE"' },
     ] };
@@ -117,7 +118,7 @@ describe("agents whose read-only mode is not reliable (agy)", () => {
     chmodSync(join(bin, "agy"), 0o755);
     return { env: { PATH: `${bin}:${process.env.PATH}` }, calls: () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []) };
   }
-  const agyTask = (extra: Partial<Task> = {}): Task => ({ id: "a", name: "agy job", kind: "prompt", folder: dir(), prompt: "do", agent: "agy", ...extra });
+  const agyTask = (extra: Partial<Task> = {}, step: Record<string, any> = {}): Task => ({ id: "a", name: "agy job", kind: "workflow", folder: dir(), steps: [{ id: "s1", kind: "prompt", prompt: "do", agent: "agy", ...step }], ...extra });
 
   test("read-only outside a worktree is refused with an explanation, and nothing runs", async () => {
     const f = fakeAgy();
@@ -136,7 +137,7 @@ describe("agents whose read-only mode is not reliable (agy)", () => {
 
   test("an explicit edit permission runs in the folder", async () => {
     const f = fakeAgy();
-    const res = await executeTask(agyTask({ permission: "edit" }), { env: f.env });
+    const res = await executeTask(agyTask({}, { permission: "edit" }), { env: f.env });
     expect(res.status).toBe("done");
     expect(f.calls()[0]).toContain("--mode accept-edits");
   });
@@ -155,34 +156,68 @@ describe("default time limit from settings", () => {
 });
 
 import { resolveSteps } from "../src/exec.ts";
-describe("sets of references", () => {
+describe("workflows of references", () => {
   const mk = (o: any) => ({ folder: "/tmp", ...o });
-  test("a deleted task fails the set before anything runs", async () => {
-    const set = mk({ id: "S", name: "set", kind: "set", steps: [{ id: "s1", kind: "task", ref: "gone" }] });
-    const r = await executeTask(set as any, { tasks: [set as any] });
+  test("a deleted task fails the workflow before anything runs", async () => {
+    const wf = mk({ id: "S", name: "outer", kind: "workflow", steps: [{ id: "s1", kind: "task", ref: "gone" }] });
+    const r = await executeTask(wf as any, { tasks: [wf as any] });
     expect(r.status).toBe("failed");
     expect(r.error).toContain("no longer exists");
   });
   test("a loop is rejected", async () => {
-    const a = mk({ id: "A", name: "a", kind: "set", steps: [{ id: "s1", kind: "task", ref: "B" }] });
-    const b = mk({ id: "B", name: "b", kind: "set", steps: [{ id: "s1", kind: "task", ref: "A" }] });
+    const a = mk({ id: "A", name: "a", kind: "workflow", steps: [{ id: "s1", kind: "task", ref: "B" }] });
+    const b = mk({ id: "B", name: "b", kind: "workflow", steps: [{ id: "s1", kind: "task", ref: "A" }] });
     const r = await executeTask(a as any, { tasks: [a, b] as any });
     expect(r.status).toBe("failed");
     expect(r.error).toContain("loop");
   });
-  test("a command task, then a set that holds it, passing the output on", async () => {
-    const c = mk({ id: "C", name: "c", kind: "command", command: "echo from-c" });
-    const inner = mk({ id: "I", name: "inner", kind: "set", steps: [{ id: "s1", kind: "task", ref: "C" }] });
-    const d = mk({ id: "D", name: "d", kind: "command", command: 'echo "got:$HERDR_S1_RESPONSE"' });
-    const outer = mk({ id: "O", name: "outer", kind: "set", steps: [{ id: "s1", kind: "task", ref: "I" }, { id: "s2", kind: "task", ref: "D" }] });
+  test("a command task, then a workflow that holds it, passing the output on", async () => {
+    const c = mk({ id: "C", name: "c", kind: "workflow", steps: [{ id: "s1", kind: "command", command: "echo from-c" }] });
+    const inner = mk({ id: "I", name: "inner", kind: "workflow", steps: [{ id: "s1", kind: "task", ref: "C" }] });
+    const d = mk({ id: "D", name: "d", kind: "workflow", steps: [{ id: "s1", kind: "command", command: 'echo "got:$HERDR_S1_RESPONSE"' }] });
+    const outer = mk({ id: "O", name: "outer", kind: "workflow", steps: [{ id: "s1", kind: "task", ref: "I" }, { id: "s2", kind: "task", ref: "D" }] });
     const r = await executeTask(outer as any, { tasks: [c, inner, d, outer] as any });
     expect(r.status).toBe("done");
     expect(r.steps?.[1].tail).toBe("got:from-c");
   });
   test("resolveSteps appends extra context to a referenced prompt", () => {
-    const p = mk({ id: "P", name: "p", kind: "prompt", prompt: "summarise", agent: "claude", permission: "read-only" });
-    const set = mk({ id: "S", name: "s", kind: "set" });
-    const out = resolveSteps(set as any, [{ id: "s1", kind: "task", ref: "P", input: "{{steps.s0.stdout}}" }] as any, { tasks: [p, set] as any }) as any[];
+    const p = mk({ id: "P", name: "p", kind: "workflow", steps: [{ id: "s1", kind: "prompt", prompt: "summarise", agent: "claude", permission: "read-only" }] });
+    const wf = mk({ id: "S", name: "s", kind: "workflow", steps: [] });
+    const out = resolveSteps(wf as any, [{ id: "s1", kind: "task", ref: "P", input: "{{steps.s0.stdout}}" }] as any, { tasks: [p, wf] as any }) as any[];
     expect(out[0]).toMatchObject({ kind: "prompt", prompt: "summarise\n\n{{steps.s0.stdout}}", permission: "read-only" });
+  });
+});
+
+describe("one run path", () => {
+  test("a one-step command workflow runs through the workflow engine", async () => {
+    const folder = dir();
+    mkdirSync(join(folder, "sub"));
+    const task = { id: "c", name: "one", kind: "workflow", folder, steps: [{ id: "s1", kind: "command", command: "echo hi; echo oops >&2; pwd", cwd: "sub" }] } as Task;
+    const r = await executeTask(task);
+    expect(r).toMatchObject({ status: "done", exit_code: 0 });
+    expect(r.tail).toContain("hi");
+    expect(r.tail).toContain("oops");
+    expect(r.tail).toContain("sub");
+    expect(r.steps?.map((s) => s.id)).toEqual(["s1"]);
+    expect(r.output).toContain("## Input");
+    expect(r.output).toContain("## Output");
+    expect(r.output).not.toContain("s1 (command)");
+    const failing = await executeTask({ ...task, steps: [{ id: "s1", kind: "command", command: "exit 3" }] } as Task);
+    expect(failing).toMatchObject({ status: "failed", exit_code: 3 });
+  });
+
+  test("a stored legacy command task still runs", async () => {
+    const r = await executeTask({ id: "c", name: "old", kind: "command", folder: dir(), command: "echo legacy" } as any);
+    expect(r).toMatchObject({ status: "done", tail: "legacy" });
+  });
+
+  test("a referenced one-step prompt runs in place with its input", async () => {
+    const f = fakeClaude();
+    const ref = { id: "P", name: "p", kind: "workflow", folder: "/tmp", steps: [{ id: "s1", kind: "prompt", prompt: "summarise", agent: "claude", permission: "edit" }] };
+    const outer = { id: "O", name: "outer", kind: "workflow", folder: dir(), steps: [{ id: "s1", kind: "command", command: "echo diff-text" }, { id: "s2", kind: "task", ref: "P", input: "{{steps.s1.stdout}}" }] };
+    const r = await executeTask(outer as any, { env: f.env, tasks: [ref, outer] as any });
+    expect(r.status).toBe("done");
+    expect(f.calls().join("\n")).toContain("summarise\n\ndiff-text");
+    expect(r.steps?.map((x) => x.id)).toEqual(["s1", "s2"]);
   });
 });

@@ -1,14 +1,15 @@
 // Reads the task store the Tasks panel writes (~/.config/herdr-app/data/tasks/tasks.json: folders -> tasks).
-// Only command, script and set tasks are ours; prompt tasks belong to herdr-automations.
+// Every task is a workflow (`kind: "workflow"`, `steps`, `schedule`); tasks saved before workflows are migrated on read.
 
 import { homedir } from "node:os";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { migrateTask } from "./workflows.js";
 
 export interface Step {
   id: string;
-  /** "task": a reference (`ref`) to a saved task or set; resolved when the set runs. */
-  kind: "command" | "prompt" | "task" | "set";
+  /** "task": a reference (`ref`) to a saved workflow; resolved when the workflow runs. "workflow" is a resolved nested reference. */
+  kind: "command" | "prompt" | "task" | "workflow";
   ref?: string;
   /** Extra context appended to a referenced prompt; the only place results can be inserted for a reference. */
   input?: string;
@@ -26,17 +27,11 @@ export interface Step {
 export interface Task {
   id: string;
   name: string;
-  kind: "command" | "script" | "set" | "prompt";
+  kind: "workflow";
   /** The folder the task was defined for (its key in the store). */
   folder: string;
-  command?: string;
-  cwd?: string;
-  steps?: Step[];
-  /** Prompt tasks (one-step sets): what to ask, who, and how freely it may act. */
-  prompt?: string;
-  agent?: string;
-  model?: string;
-  effort?: string;
+  steps: Step[];
+  /** A default for prompt steps without their own: how freely the agent may act. */
   permission?: "read-only" | "edit" | "full";
   /** "worktree" (a new git worktree and branch per run) or "root" (the folder itself). */
   workspace?: "worktree" | "root";
@@ -52,7 +47,7 @@ export function parseTasks(text: string): Task[] {
   const out: Task[] = [];
   for (const [folder, list] of Object.entries<any>(j?.folders ?? {})) {
     if (!Array.isArray(list)) continue;
-    for (const t of list) if (t && typeof t.id === "string" && typeof t.name === "string") out.push({ ...t, folder: folder.startsWith("@") ? homedir() : folder }); // "@work": a space-profile task, runs from home
+    for (const t of list) if (t && typeof t.id === "string" && typeof t.name === "string") out.push({ ...migrateTask(t), folder: folder.startsWith("@") ? homedir() : folder }); // "@work": a space-profile task, runs from home
   }
   return out;
 }
@@ -80,7 +75,7 @@ export function setPaused(file: string, id: string, paused: boolean): boolean {
 export interface OwnSpec { folder: string; tasks: any[] }
 
 /** Fields a mod owns and overwrites on every sync; everything else (schedule, paused, catchUpMinutes, ...) is the user's once the task exists. */
-export const MANAGED_FIELDS = ["name", "kind", "command", "prompt", "agent", "permission", "workspace"] as const;
+export const MANAGED_FIELDS = ["name", "kind", "command", "prompt", "agent", "permission", "workspace", "steps"] as const;
 
 /**
  * Pure: the store after a mod syncs the tasks it owns (ids starting `<owner>.`). Upserts spec.tasks under folders[spec.folder],
