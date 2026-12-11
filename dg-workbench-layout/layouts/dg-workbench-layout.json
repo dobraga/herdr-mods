@@ -133,6 +133,17 @@
       "resizable": false,
       "children": [
         {
+          "id": "tabs",
+          "type": "block",
+          "size": {
+            "px": 42
+          },
+          "window_drag": true,
+          "content": {
+            "mod": "dg-tabs"
+          }
+        },
+        {
           "id": "views",
           "type": "stack",
           "active": "terminals",
@@ -144,17 +155,6 @@
               "id": "terminals",
               "type": "column",
               "children": [
-                {
-                  "id": "tabs",
-                  "type": "block",
-                  "size": {
-                    "px": 42
-                  },
-                  "window_drag": true,
-                  "content": {
-                    "mod": "dg-tabs"
-                  }
-                },
                 {
                   "id": "work-body",
                   "type": "row",

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildAlerts, allAlerts, liveAlerts, alertKey, diskState } from "../mods/dg-agents/alerts.js";
+import { buildAlerts, allAlerts, liveAlerts, alertKey, diskState, attentionOf } from "../mods/dg-agents/alerts.js";
 
 const GB = 2 ** 30;
 const MIN = 60000;
@@ -97,4 +97,11 @@ test("liveAlerts: a stale dismissed id is pruned from kept", () => {
   const r = liveAlerts(s, list.slice(1), now, [id, "waiting:gone:1"]);
   assert.deepEqual(r.kept, []);
   assert.equal(r.cards.length, 4);
+});
+
+test("attentionOf counts blocked, error and done; idle and working do not", () => {
+  const r = (status) => ({ status });
+  assert.deepEqual(attentionOf([]), { blocked: 0, done: 0, count: 0 });
+  assert.deepEqual(attentionOf(null), { blocked: 0, done: 0, count: 0 });
+  assert.deepEqual(attentionOf([r("blocked"), r("error"), r("done"), r("done"), r("idle"), r("working")]), { blocked: 2, done: 2, count: 4 });
 });

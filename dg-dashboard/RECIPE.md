@@ -1,10 +1,10 @@
 # Dashboard
 
-The `dashboard` view of the main area: a grid of cards, one per agent the person follows. Each card shows a Markdown file the agent writes (as plain text) and a request; "Ask update" types the request into the agent's terminal with `hc send`, which refuses an agent that is waiting for the person.
+The `dashboard` view, opened as a page tab in the tab bar: a grid of cards, one per agent the person follows. Each card shows a Markdown file the agent writes (as plain text) and a request; "Ask update" types the request into the agent's terminal with `hc send`, which refuses an agent that is waiting for the person.
 
 ## What you see
 
-A full-page view on the theme `background`, 13px text.
+A page-tab view on the theme `background`, 13px text.
 
 - **Header** (46px, bottom border): bold 14px "Dashboard" over a dim 11px line `N cards · ask an agent for an update`, and a `+ Card` button (26px, `raised`, border) on the right.
 - **Agent list** (only after `+ Card`, 14px side margin, `popover` background, 8px radius): one 28px row per running agent without a card: its terminal title, then dim `<space name> · <status>`; a click adds the card and closes the list. With none: "Every agent has a card." or "No agent is running."

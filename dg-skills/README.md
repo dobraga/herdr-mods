@@ -2,7 +2,7 @@
 
 ![Skills in Herdr](preview.png)
 
-A full-page inventory of the skills, MCP servers and plugins your AI coding tools have configured for the folder you are working in, plus a maintenance section for your global skills: which are used, which went stale, pin, archive, restore, a weekly check and an install health check.
+A page tab that inventories the skills, MCP servers and plugins your AI coding tools have configured for the folder you are working in, plus a maintenance section for your global skills: which are used, which went stale, pin, archive, restore, a weekly check and an install health check.
 
 dg-skills scans the active folder and your home-directory configs for Claude, Antigravity, Codex and Gemini. Each row shows where it comes from (project, global, plugin or builtin), so you can see at a glance what an agent will have available here. Filter by text, scope and tool, and click a skill to open its `SKILL.md`.
 
@@ -38,7 +38,7 @@ This links the mod into `~/.config/herdr-app/mods`; run `git pull` to update it.
 { "id": "skills", "type": "block", "content": { "mod": "dg-skills" } }
 ```
 
-The block id is `skills`: it is the `skills` view of dg-nav, reached from the rail or with `ctrl-space 9`. In the author's layout it sits in the `views` stack next to Terminals, Dashboard and Usage.
+The block id is `skills`: it is the `skills` view of dg-nav, opened as a page tab from the rail or with `ctrl-space 8`. In the author's layout it sits in the `views` stack next to Terminals, Dashboard and Usage.
 
 </details>
 

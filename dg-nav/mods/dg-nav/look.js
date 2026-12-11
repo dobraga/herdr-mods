@@ -73,8 +73,8 @@ export function iconButton(t, id, icon, tip, onClick, { color = null, disabled =
 }
 
 /**
- * One framed row of options, the chosen one raised. options: [{ value, label, id?, count?, tip?, dot?, menu? }]; an
- * option's id defaults to `${id}-${value}`. `dot`: a colour, drawn as a 5 px dot after the label (an alert). `menu(cx)`:
+ * One framed row of options, the chosen one raised. options: [{ value, label, id?, count?, badge?, tip?, dot?, menu? }]; an
+ * option's id defaults to `${id}-${value}`. `badge`: a number above 0 is drawn as the red count pill of the rail (it replaces `count`). `dot`: a colour, drawn as a 5 px dot after the label (an alert). `menu(cx)`:
  * called on a right-click of that option. Every option keeps a 1 px border and one weight, so switching moves nothing.
  * The row never wraps; it overflows only if the labels are too wide.
  */
@@ -89,7 +89,8 @@ export function segmented(t, id, options, value, pick) {
         .when(Boolean(o.tip), (el) => el.tooltip(o.tip))
         .on_click((_e, cx) => pick(o.value, cx))
         .child(String(o.label))
-        .when(o.count > 0, (el) => el.child(div().text_size(10.5).text_color(t.dim).child(String(o.count))))
+        .when(o.count > 0 && !(o.badge > 0), (el) => el.child(div().text_size(10.5).text_color(t.dim).child(String(o.count))))
+        .when(o.badge > 0, (el) => el.child(div().min_w(14).h(14).px(3).flex_none().rounded(s.r(7)).bg(t.ansi1).flex().items_center().justify_center().text_size(9.5).font_semibold().text_color(t.background).child(String(o.badge))))
         .when(Boolean(o.dot), (el) => el.child(div().size(5).flex_none().rounded_full().bg(o.dot)))
         .when(typeof o.menu === "function", (el) => el.on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); o.menu(cx); }));
     }));

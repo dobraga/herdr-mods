@@ -301,3 +301,14 @@ Before these, run `install.sh` (or `herdr-app do layout.switch {"name":"dg-workb
 - [ ] Manual M1-M7 (live)
 
 ## As built at close
+- Session edit in `dg-nav/mods/dg-nav/main.js` (T1's file): after our own layout ops the state is trusted for 1 s (`settleUntil`), so a stale `layout()` cannot re-add a page tab just closed. M4 checks it live: close Usage with the x, its tab must not return.
+- Gaps for the manual steps: the tab strip does not auto-scroll to an active page tab that is off-screen (M4); dg-prs shows no file count on its Changes chip (cosmetic); `dg-tasks/README.md:5` still says `ctrl-space 5` (Tasks is 4), fixed after the verify run.
+- Open question 4 (`ctrl-space 9` opens PRs) kept its default, yes.
+
+## Baseline
+```text
+973a8e5dd55731e7c23956510bd65db48ac766d2
+ M docs/tasks/plan-session-hibernate.spec.md
+?? docs/tasks/archive/2026-12-remote-media-preview.md
+?? docs/tasks/plan-workflow-canvas.md
+```

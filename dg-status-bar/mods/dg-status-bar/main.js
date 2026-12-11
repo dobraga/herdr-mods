@@ -38,6 +38,7 @@ import { SEGMENTS, describe } from "./segments/index.js";
 import usageSeg from "./segments/usage.js";
 import { buildSignals, DISK_SAMPLE_MS } from "./signals.js";
 import { limited, isBusy } from "./exec-limit.js";
+import { prTotals, prAttention } from "./pr-attention.js";
 
 const exec = limited(hostExec, { max: 3 });
 
@@ -879,28 +880,15 @@ export default class WorkspaceStatusUsage extends View {
     const branchPr = repoSlug && branch ? forgeState?.byBranch?.[`${repoSlug}::${branch}`] ?? null : null;
     const activeProf = shared("space-folders.profile") || null;
     const prSummary = (() => {
-      const byProf = forgeState?.summaryByProfile;
-      if (!byProf) return { total: 0, mine: 0, review: 0, alert: false, configured: false };
-      if (activeProf && byProf[activeProf]) {
-        const s = byProf[activeProf];
-        return {
-          total: s.total ?? 0,
-          mine: s.mine ?? 0,
-          review: s.review ?? 0,
-          alert: (s.failingCi ?? 0) > 0 || (s.changesRequested ?? 0) > 0,
-          configured: Boolean(s.configured),
-        };
-      }
-      let total = 0, mine = 0, review = 0, alert = false, configured = false;
-      for (const s of Object.values(byProf)) {
-        total += s.total ?? 0;
-        mine += s.mine ?? 0;
-        review += s.review ?? 0;
-        if ((s.failingCi ?? 0) > 0 || (s.changesRequested ?? 0) > 0) alert = true;
-        if (s.configured) configured = true;
-      }
-      return { total, mine, review, alert, configured };
+      const { total, mine, review, failingCi, changesRequested, configured } = prTotals(forgeState, activeProf);
+      return { total, mine, review, alert: failingCi > 0 || changesRequested > 0, configured };
     })();
+    // The PR pin of the rail Git item and the PRs chip: published only when it changed (dg-prs and dg-nav read it).
+    const prCount = JSON.stringify(prAttention(forgeState, activeProf));
+    if (prCount !== this.prCountJson) {
+      this.prCountJson = prCount;
+      setShared("prs.count", JSON.parse(prCount));
+    }
     const nav = shared("nav.view");
     const prsPanelOpen = nav?.side === "prs" && !nav?.collapsed;
     const list = agentsOn(agents(), shared("space-folders.machine"));

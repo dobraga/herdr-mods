@@ -5,7 +5,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, readTextFile, home, hc, exec, openOverlay, closeOverlay, props, window, layout, nextCommand, checking } from "herdr";
 import { onMachine, nativeOn } from "./machine.js";
 import { readOn } from "./machine-io.js";
-import { liveAlerts } from "./alerts.js";
+import { liveAlerts, attentionOf } from "./alerts.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -245,6 +245,13 @@ export default class Agents extends View {
       label = (a) => labelOf(a, tabs, leads, tabCounts);
     }
     const rows = onList.map((a) => ({ address: a.address, name: a.space_name || label(a) || a.address, status: a.status, since: this.since(a) }));
+    // Published before the alert-list early return below: an unchanged card list must not freeze the Spaces pin.
+    const attention = attentionOf(rows);
+    const attJson = JSON.stringify(attention);
+    if (attJson !== this.attentionJson) {
+      this.attentionJson = attJson;
+      setShared("agents.attention", attention);
+    }
     const { cards, kept } = liveAlerts(signals, rows, now, this.dismissed);
     if (kept.length !== this.dismissed.size) {
       this.dismissed = new Set(kept);

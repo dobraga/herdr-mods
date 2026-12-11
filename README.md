@@ -4,7 +4,7 @@ Keep your projects, agents, files, Git changes and pull requests in one [Herdr](
 
 ![The dg-workbench-layout: spaces in folders, agents by urgency, an icon rail with a side bar and a status bar](dg-workbench-layout/preview.png)
 
-**What you get.** An icon rail that switches a resizable side bar (spaces in folders, every running agent ranked by urgency, Files, Changes, PRs, Tasks and Inbox), and full-page Dashboard, Usage and Skills views in the main area. Also a file viewer and editor, and a status bar with branch, PR and CI state.
+**What you get.** An icon rail that switches a resizable side bar (spaces in folders, every running agent ranked by urgency, Files, Git, Tasks and Inbox), and Dashboard, Usage and Skills that open as closable page tabs in the tab bar. Also a file viewer and editor, and a status bar with branch, PR and CI state.
 
 [Install](#install) · [The layout](#the-layout) · [Mods](#whats-here) · [Tour](#the-tour) · [Development](#development)
 
@@ -24,7 +24,7 @@ Each mod is a top-level folder with a `README.md` (everything it does), a `RECIP
 | [`dg-skills`](dg-skills/README.md) | Skills, MCP servers and plugins configured for the folder (Claude, Antigravity, Codex, Gemini) |
 | [`dg-tasks`](dg-tasks/README.md) | Scripts and scheduled tasks for the folder (needs the scheduler) |
 | [`dg-tabs`](dg-tabs/README.md) | The top tab bar |
-| [`dg-nav`](dg-nav/README.md) | The icon rail: side items (Spaces, Files, Changes, PRs, Tasks, Inbox) pick the side bar's panel, and page items (Dashboard, Usage, Skills) cover the main area |
+| [`dg-nav`](dg-nav/README.md) | The icon rail: side items (Spaces, Files, Git, Tasks, Inbox) pick the side bar's panel, and page items (Dashboard, Usage, Skills) open as page tabs in the tab bar |
 | [`dg-usage`](dg-usage/README.md) | A full page of plan limits and Claude Code token use and cost, by day, space, session, model or skill |
 | [`dg-dashboard`](dg-dashboard/README.md) | A page of cards, one per agent, with its own status report and an Ask update button |
 | [`dg-new-tab`](dg-new-tab/README.md) · [`dg-new-menu`](dg-new-menu/README.md) | The new-tab dialog and the "+" menu |
@@ -43,7 +43,7 @@ The commit history in `dg-changes` is adapted from the `git-panel` package of [h
 
 ### Rail, side bar and pages
 
-**The rail picks the side bar; pages cover the main area.** The icon rail (`dg-nav`) lists Spaces, Files, Changes, PRs, Tasks and Inbox, then Dashboard, Usage and Skills, then Settings and Add machine. A side item shows its panel in the resizable side bar (Files and Changes share the Changes panel); clicking the current side icon again collapses the side bar. A page item covers only the main area, so the side bar and the Inbox stay visible. Terminals is the main area when no page is shown, and your terminals keep running under a page. Keys `ctrl-space 1` to `ctrl-space 9` pick the rail items in that order, and `ctrl-space 0` toggles the side bar. Alerts sit at the top of the Inbox panel. [More](dg-nav/README.md)
+**The rail picks the side bar; pages open as tabs.** The icon rail (`dg-nav`) lists Spaces, Files, Git, Tasks and Inbox, then Dashboard, Usage and Skills, then Settings and Add machine. Git has Changes, History and PRs chips; the Git icon and the PRs chip show a pin for PRs that need attention, and the Spaces icon shows a pin for agents that are blocked or finished-unseen. A side item shows its panel in the resizable side bar; clicking the current side icon again collapses the side bar. Dashboard, Usage and Skills open as page tabs in the tab bar over the main area, so the side bar and the Inbox stay visible. × or `ctrl-w` closes the page in front, and opening a page that is already open focuses its tab. Terminals show when no page is shown, and your terminals keep running under a page. Keys `ctrl-space 1` to `ctrl-space 8` pick Spaces, Files, Git, Tasks, Inbox, Dashboard, Usage and Skills in that order, `ctrl-space 9` opens Git on the PRs chip, and `ctrl-space 0` toggles the side bar. Alerts sit at the top of the Inbox panel. [More](dg-nav/README.md)
 
 ### Spaces and agents
 

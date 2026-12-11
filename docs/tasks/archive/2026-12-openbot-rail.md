@@ -1,6 +1,7 @@
 # Plan: an icon rail and a resizable side bar replace the text nav
 
-Status: checks pass (V1, V2, V3, V4, V5, V6, owns) on 2026-12-11; validated by checks only, NOT tested live.
+Status: superseded by plan-rail-git-tabs on 2026-12-11; manual M1-M8 moved or carried
+Superseded by: plan-rail-git-tabs
 
 ## Goal
 
@@ -267,3 +268,12 @@ Planner: strong/medium, 208k tokens, explorers 6, follow-ups 0, consult 0, plan-
 ?? docs/tasks/plan-quick-open-files-tab.md
 ?? docs/tasks/plan-workflow-canvas.md
 ```
+
+## Mapping
+
+Superseded by plan-rail-git-tabs (2026-12-11). Old ids map to the new plan as follows (old checks are `V<n>`, new ones `plan-rail-git-tabs V<n>`):
+
+- Old check 2 (keys `ctrl-space 4` = prs ... `9` = skills; the `work` and `terminals` layout tests) → plan-rail-git-tabs V1.
+- Old checks 5 and 6 name `dg-file-picker`, retired in PR #12, so their `dg-file-picker` clauses are void. The rest of check 5 (`dg-nav.view:files` in dg-tabs, the status bar pins, `dg-nav.toggle-side`) is carried by plan-rail-git-tabs V2, V3 and V5; check 6's file list loses `dg-file-picker`.
+- Old checks 1, 3 (`modeForSide`, `chipsForSide` kept) and 4 (the dg-agents suite grows) still hold.
+- Manual steps: M1 → M1 (the rail spike recorded `rail-render: needs-live`, so it applies); M2 → M2 (new key map, Git, `ctrl-w`); M3 → M6 (adds the Git chip row); M4 → M4 (pages are tabs); M5-M8 → M7 (carried unchanged).

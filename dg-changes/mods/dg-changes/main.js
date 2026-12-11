@@ -8,6 +8,7 @@ import { sameTarget, retarget } from "./slots.js";
 import { newHistory, sync, loadMore, detail, resolve, FILES } from "./history.js";
 import { historyBody } from "./history-view.js";
 import { parseMode, revealTarget, repoFor, folderName, takeAsk, modeForSide, chipsForSide } from "./files-model.js";
+import { gitChipOptions } from "./git-chips.js";
 import { FileTree } from "./files-tree.js";
 import { QuickOpen } from "./quick-open-panel.js";
 import { rgArgs, gitGrepArgs, parseOutput, groupByFile, highlightRanges } from "./search.js";
@@ -534,6 +535,12 @@ export default class ChangesTabs extends View {
       name,
       pin,
     });
+  }
+
+  // A click on the Git chip row: Changes and History are this panel's modes, PRs is the rail's other Git panel.
+  pickGitChip(value, cx) {
+    if (value === "prs") run("dg-nav.view:prs");
+    else this.setMode(value, cx);
   }
 
   setMode(mode, cx) {
@@ -1374,6 +1381,9 @@ export default class ChangesTabs extends View {
         );
     };
 
+    // Git (rail side "changes"): the Changes · History · PRs chip row is the first row and replaces the changes-mode row.
+    const gitChips = this.navSide === "changes";
+
     return v_flex()
       .id("changes-tabs")
       .size_full()
@@ -1402,11 +1412,16 @@ export default class ChangesTabs extends View {
         else return;
         cx.stop_propagation();
       })
+      .when(gitChips, (el) => el.child(
+        h_flex().flex_none().flex_wrap().px(14).pt(10).pb(10).child(
+          segmented(t, "git-chips", gitChipOptions({ changes: fileCount, prs: shared("prs.count")?.attention ?? 0 }), this.mode, (v, cx) => this.pickGitChip(v, cx)),
+        ),
+      ))
       .child(header(t, {
         icon: "mods/dg-changes/changes.svg",
         title: "Explorer",
         subtitle: `${this.on ?? "This computer"} · ${folderName(loc.cwd)}`,
-        border: false,
+        border: gitChips,
         right: [
           multi && changesMode
             ? iconButton(t, "changes-toggle-all", WC + (allCollapsed ? "chevron-right.svg" : "chevron-down.svg"), allCollapsed ? "Expand all repos" : "Collapse all repos", (cx) => {
@@ -1425,7 +1440,7 @@ export default class ChangesTabs extends View {
           div().text_size(11).text_color(t.ansi1).child(`−${del}`),
         ],
       }))
-      .child(
+      .when(!gitChips, (el) => el.child(
         h_flex().flex_none().flex_wrap().px(14).pb(10).border_b(1).border_color(t.border).child(
           segmented(t, "changes-mode", [
             { value: "files", label: "Files", id: "changes-mode-files" },
@@ -1434,7 +1449,7 @@ export default class ChangesTabs extends View {
             { value: "search", label: "Search", id: "changes-mode-search" },
           ].filter((o) => chipsForSide(this.navSide).includes(o.value)), this.mode, (v, cx) => this.setMode(v, cx)),
         ),
-      )
+      ))
       .when(changesMode && Boolean(single) && !single.error, (el) => el.child(branchBar(single)))
       .when(filesMode && Boolean(fileRepo) && !fileRepo?.error, (el) => el.child(branchBar(fileRepo)))
       .when(filesMode, (el) => el.child(this.quick.field(t)).child(this.quick.open ? this.quick.body(t, cx) : this.tree.body(t, cx)))

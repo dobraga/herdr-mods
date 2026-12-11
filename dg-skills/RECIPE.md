@@ -1,6 +1,6 @@
 # Skills
 
-A full-page inventory of everything an AI coding setup has configured for the folder you are working in: skills, MCP servers and installed plugins, across Claude, Antigravity, Codex and Gemini. Each row says where it comes from (project, global or plugin), you can filter by text, scope and tool, and a click opens a skill's `SKILL.md` in the file viewer. On the local machine it also maintains your global skills (state, pin, archive, restore, weekly check, doctor) through `skill_usage.py`.
+An inventory opened as a page tab of everything an AI coding setup has configured for the folder you are working in: skills, MCP servers and installed plugins, across Claude, Antigravity, Codex and Gemini. Each row says where it comes from (project, global or plugin), you can filter by text, scope and tool, and a click opens a skill's `SKILL.md` in the file viewer. On the local machine it also maintains your global skills (state, pin, archive, restore, weekly check, doctor) through `skill_usage.py`.
 
 dg-skills never edits files itself. Maintenance actions run `skill_usage.py`; plugin Enable/Disable runs `claude plugin enable|disable --scope …`, which writes `enabledPlugins` in that settings file; its tasks are synced through `herdr-tasks own`.
 
@@ -93,7 +93,7 @@ Shared state and sibling mods:
 - Reads `shared("nav.view")` (`{id}`; the token scan runs only while it is `skills`).
 - Reads `shared("loadout.tab")` (see How it behaves). Needs `mods/dg-inbox` only if you want its click to land here.
 - Reads and writes `shared("file-view.slots")` (the same slot map the `dg-files` and `dg-file-view` mods use) and opens tabs with `mod: "dg-file-view"` and props `{slotId, spaceId, tabId: null, kind: "file", path, root, on, name, preview: true, updatedAt, beforeTabs}`. Needs `mods/dg-file-view` (and ideally `dg-files`) present; without them skill/Open clicks create a tab for a missing mod.
-- Provides: the `dg-skills` view. `dg-nav` shows it as the `skills` view (rail entry, `ctrl-space 9`) when the layout's `views` stack has a `skills` block holding `dg-skills`.
+- Provides: the `dg-skills` view. `dg-nav` shows it as the `skills` view (page tab from the rail entry, `ctrl-space 8`) when the layout's `views` stack has a `skills` block holding `dg-skills`.
 
 Art: one SVG icon, no images, no network assets.
 

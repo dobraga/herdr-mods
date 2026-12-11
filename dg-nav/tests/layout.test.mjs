@@ -72,11 +72,20 @@ test("exactly one dg-changes block", () => {
   assert.equal(all(root).filter((n) => n.content?.mod === "dg-changes").length, 1);
 });
 
-test("work is the views stack above the status bar", () => {
+test("work is the tab bar, the views stack, then the status bar", () => {
   const work = find("work");
   assert.equal(work.type, "column");
-  assert.deepEqual(childIds(work), ["views", "status"]);
+  assert.deepEqual(childIds(work), ["tabs", "views", "status"]);
   assert.equal(find("status").content?.mod, "dg-status-bar");
+});
+
+test("tabs: a 42 px dg-tabs block with window_drag, above every view (pages are drawn under it)", () => {
+  const tabs = find("work").children[0];
+  assert.equal(tabs.id, "tabs");
+  assert.equal(tabs.type, "block");
+  assert.equal(tabs.size?.px, 42);
+  assert.equal(tabs.window_drag, true);
+  assert.equal(tabs.content?.mod, "dg-tabs");
 });
 
 test("views: terminals then the pages, each page with its mod", () => {
@@ -88,12 +97,10 @@ test("views: terminals then the pages, each page with its mod", () => {
   assert.deepEqual(mods, { dashboard: "dg-dashboard", usage: "dg-usage", skills: "dg-skills" });
 });
 
-test("terminals: the dg-tabs bar over work-body, which holds only the terminal pane", () => {
+test("terminals: only work-body, which holds only the terminal pane", () => {
   const terminals = find("terminals");
   assert.equal(terminals.type, "column");
-  assert.deepEqual(childIds(terminals), ["tabs", "work-body"]);
-  assert.equal(find("tabs").content?.mod, "dg-tabs");
-  assert.equal(find("tabs").window_drag, true);
+  assert.deepEqual(childIds(terminals), ["work-body"]);
   assert.deepEqual(childIds(find("work-body")), ["main"]);
   assert.equal(find("main").content?.tab, "active");
 });
@@ -113,12 +120,20 @@ test("node ids are unique except the spaces panel and its dg-spaces block", () =
   assert.equal(ids.filter((id) => id === "spaces").length, 2);
 });
 
-test("keys: ctrl-space 1..9 in rail order, 0 folds the side bar, no Terminals key", () => {
+test("keys: ctrl-space 1..8 in rail order, 9 is Git on PRs, 0 folds the side bar, no Terminals key", () => {
   ITEMS.forEach((item) => assert.equal(keys.global[`ctrl-space ${item.key}`], `dg-nav.view:${item.id}`));
+  assert.deepEqual(ITEMS.map((i) => i.key), [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.equal(keys.global["ctrl-space 3"], "dg-nav.view:git");
+  assert.equal(keys.global["ctrl-space 9"], "dg-nav.view:prs");
   assert.equal(keys.global["ctrl-space 0"], "dg-nav.toggle-side");
   assert.ok(!Object.values(keys.global).includes("dg-nav.view:terminals"));
   assert.equal(keys.global["ctrl-shift-e"], "pane.split:down");
   assert.equal(keys.global["ctrl-shift-f"], "dg-tabs.search");
+});
+
+test("keys: ctrl-w and ctrl-shift-w run dg-nav.close (the shown page tab, else the terminal tab)", () => {
+  assert.equal(keys.global["ctrl-w"], "dg-nav.close");
+  assert.equal(keys.global["ctrl-shift-w"], "dg-nav.close");
 });
 
 test("the gallery copies match setup/ (tools/sync-layout.sh)", () => {

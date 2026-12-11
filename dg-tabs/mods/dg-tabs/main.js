@@ -4,6 +4,7 @@ import { iconFor, iconPath } from "./icon-for.js";
 import { spaces, agents, panes, run, openOverlay, theme, window, shared, setShared, layout, settings, nextCommand, checking, exec, hc, notify } from "herdr";
 import { randomBytes } from "crypto";
 import { dropPlace, mergeTab, terminalsOf, findTab } from "./move.js";
+import { pageTabs, pageShown, pageClickAction, closeAction, tabDrawnActive } from "./pages.js";
 
 // One request to the core over `hc connect` (as herdr-chat's hostpane.js): its
 // result, or a thrown error with the core's `kind` ("conflict" on a stale doc.set).
@@ -193,6 +194,8 @@ export default class TabsFolders extends View {
     const button = (id, label, action) => div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", stop).on_click(action).child(label);
     const fileSlots = Object.entries(shared("file-view.slots") ?? {});
+    const navView = shared("nav.view");
+    const pageIsShown = pageShown(navView);
     const blockedByTab = new Map();
     const doneByTab = new Map();
     for (const a of agents()) {
@@ -201,7 +204,7 @@ export default class TabsFolders extends View {
     }
     const item = (entry, i) => {
       const { space: sp, tab: c, indexInSpace } = entry;
-      const isActive = sp.active && c.active;
+      const isActive = tabDrawnActive(sp.active && c.active, pageIsShown);
       const blockedCount = blockedByTab.get(c.id) ?? (c.status === "blocked" ? 1 : 0);
       const doneCount = doneByTab.get(c.id) ?? (c.status === "done" ? 1 : 0);
       const lead = ps.find(p => p.tab === c.id && p.program?.agent) ?? ps.find(p => p.tab === c.id);
@@ -264,6 +267,7 @@ export default class TabsFolders extends View {
           } else {
             if (space && sp.id !== space.id) run("space.select", { id: sp.id });
             if (!c.active) run("tab.select", { id: c.id });
+            if (pageClickAction({ kind: isFileTab ? "file" : "terminal", id: c.id, active: c.active }, pageIsShown) === "terminals") run("dg-nav.view:terminals");
           }
         })
         .on_mouse_down("right", (_e, cx) => {
@@ -282,7 +286,21 @@ export default class TabsFolders extends View {
         .child(div().max_w(Number(shared("files-tabs.settings")?.tabMaxWidth) || 170).truncate().when(isPreview, el => el.italic()).child(c.zoomed ? `${name} Z` : name))
         // Every tab has its ✕, so switching tabs doesn't change their widths.
         .child(div().id(`close-${c.id}`).size(12).flex_none().rounded(3).text_color(t.dim).hover(s => s.text_color(t.foreground))
-          .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id, confirmed: true }); })
+          .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); if (closeAction({ kind: isFileTab ? "file" : "terminal", id: c.id }) === "tab.close") run("tab.close", { id: c.id, confirmed: true }); })
+          .child(svg("mods/pane/close.svg").size(12)));
+    };
+    // Page tabs (Usage, Skills, ...) from dg-nav: same look as a file tab; no drag, rename or menu.
+    const pageItem = (pt) => {
+      const tab = { kind: "page", id: pt.id, active: pt.active };
+      return h_flex().id(`page-${pt.id}`).h(29).px(10).gap(7).rounded(7).items_center().flex_none().text_size(12.8)
+        .border(1).border_color(pt.active ? t.border : t.chrome).bg(pt.active ? t.raised : t.chrome).text_color(pt.active ? t.foreground : t.muted)
+        .hover(s => s.bg(t.hover))
+        .on_mouse_down("left", stop)
+        .on_mouse_up("left", () => { if (pageClickAction(tab, pageIsShown) === "focus-page") run(`dg-nav.view:${pt.id}`); })
+        .when(Boolean(pt.icon), el => el.child(svg(pt.icon).size(13).flex_none().text_color(pt.active ? t.foreground : t.muted)))
+        .child(div().max_w(Number(shared("files-tabs.settings")?.tabMaxWidth) || 170).truncate().child(pt.label))
+        .child(div().id(`close-page-${pt.id}`).size(12).flex_none().rounded(3).text_color(t.dim).hover(s => s.text_color(t.foreground))
+          .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); if (closeAction(tab) === "close-page") run(`dg-nav.close-page:${pt.id}`); })
           .child(svg("mods/pane/close.svg").size(12)));
     };
     const root = layout(), sidebar = find(root, "sidebar"), w = window();
@@ -318,7 +336,7 @@ export default class TabsFolders extends View {
       .on_scroll_wheel((e, cx) => { this.wheel(e); cx?.notify?.(); })
       .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scrollbar().track_scroll(this.scroll)
         .on_size_change((size, cx) => { this.barW = size.width; if (active >= 0) { this.scroll.scroll_to_item(active); this.reveal(active); cx.notify(); } })
-        .children(shown.map(item)))
+        .children([...shown.map(item), ...pageTabs(navView).map(pageItem)]))
       .child(button("tab-new", "+", () => openOverlay({ mod: "dg-new-menu", kind: "popup", width: 250, height: 512 })))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/dg-tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/dg-tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))

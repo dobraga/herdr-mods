@@ -1,13 +1,13 @@
 # Usage
 
-A full page for how much of your plans you have used, and what your Claude sessions cost.
+A page tab for how much of your plans you have used, and what your Claude sessions cost.
 
 Usage is the `usage` view of [dg-nav](../dg-nav). The top shows your plan limits as bars with a pace tick: Claude's 5-hour and 7-day windows and Antigravity's limits. Below them it shows Claude Code token usage read from your local session logs: totals, a bar per day for the last 30 days, and a table grouped by space, session, model, skill or provider. Every cost is an estimate ("est."), from list prices.
 
 ## Quick start
 
 1. Install the mod (see below) and use a layout whose `views` stack has a `usage` child holding `dg-usage` (`dg-workbench-layout` has it).
-2. Click Usage on the rail, or press `ctrl-space 8`.
+2. Click Usage on the rail, or press `ctrl-space 7`. It opens as a page tab; × or `ctrl-w` closes it.
 3. Pick a period (Today, 7 days, 30 days) and a grouping. The first scan of 30 days of logs takes around 10 seconds. Later scans read only what is new.
 
 ## Install

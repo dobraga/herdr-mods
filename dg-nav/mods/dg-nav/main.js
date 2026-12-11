@@ -1,19 +1,21 @@
 // Rail: the 44 px icon column at the window's left edge. Its side icons pick the panel of the side
-// bar (Spaces, Files, Changes, PRs, Tasks, Inbox); its page icons cover the main area with a page
-// (Dashboard, Usage, Skills); Settings and Add machine sit at the bottom. It is the only mod that
-// knows these layout ids: others run("dg-nav.view:<id>") or "dg-nav.toggle-side" and read
-// shared("nav.view") = {id, side, collapsed, at}.
+// bar (Spaces, Files, Git, Tasks, Inbox; Git shows Changes or PRs); its page icons open a page in
+// the main area under the tab bar (Dashboard, Usage, Skills), each with a page tab drawn by
+// dg-tabs; Settings and Add machine sit at the bottom. It is the only mod that knows these layout
+// ids: others run("dg-nav.view:<id>"), "dg-nav.close-page:<page>", "dg-nav.close" or
+// "dg-nav.toggle-side" and read shared("nav.view") = {id, side, collapsed, pages, at}.
 //
 // Layout it drives: the stack `sidebar-body` (layout.select), the column `sidebar` (layout.hide /
 // layout.show) and the stack `views` (layout.select). The state is read from layout() before every
 // change, so a key, a CLI command or Herdr's restore never leaves the rail on a stale pick. The
-// model logic lives in nav.js (tested in Node).
+// model logic lives in nav.js (tested in Node). `side` and `git` survive a restart in
+// localStorage "rail.state"; open pages do not.
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { theme, run, layout, shared, setShared, nextCommand, checking, focused, updates, appHome, readTextFile } from "herdr";
+import { theme, run, layout, shared, setShared, nextCommand, checking, focused, updates, appHome, readTextFile, spaces } from "herdr";
 import { style } from "./look.js";
-import { ITEMS, CAPS, initialState, parseCommand, reduce, layoutOps, focusChanged, findNode, stateFromLayout, navView, sameView, tooltipOf, inboxBadge, usageCritical } from "./nav.js";
+import { ITEMS, CAPS, initialState, parseCommand, reduce, layoutOps, focusChanged, findNode, stateFromLayout, navView, sameView, tooltipOf, groupOf, inboxBadge, prsBadge, spacesBadge, usageCritical } from "./nav.js";
 
 const WC = "mods/workspace-chrome/";
 const stop = (_e, cx) => cx.stop_propagation();
@@ -21,6 +23,13 @@ const focusNow = () => {
   const f = focused();
   return f ? { space: f.space, tab: f.tab } : null;
 };
+// The side bar pick kept across restarts: {side, git}. Pages are never kept.
+const RAIL_KEY = "rail.state";
+const readRail = () => {
+  try { return JSON.parse(localStorage.getItem(RAIL_KEY) ?? "null"); } catch { return null; }
+};
+// The active tab of the shown space, the one ctrl-w closes when no page is shown.
+const activeTab = () => spaces().find((sp) => sp.active)?.tabs?.find((tb) => tb.active)?.id ?? null;
 
 export default class Rail extends View {
   init(_props, cx) {
@@ -29,7 +38,10 @@ export default class Rail extends View {
     // A page is never restored: after a start or a layout switch the main area is Terminals.
     const pick = findNode(layout(), "views")?.active;
     if (pick && pick !== "terminals") run("layout.select", { stack: "views", child: "terminals" });
-    this.state = { ...stateFromLayout(layout()), page: null, focus: null };
+    // rail.state breaks the Files/Changes tie after a restart and brings back the last Git side.
+    const saved = readRail();
+    this.railJson = saved ? JSON.stringify({ side: saved.side, git: saved.git }) : null;
+    this.setState({ ...stateFromLayout(layout(), saved), page: null, pages: [], focus: null });
     this.publish(this.state);
     // The Style page (dg-settings) is not running at start: seed style.settings from its file (the dg-changes pattern).
     if (shared("style.settings") === undefined) {
@@ -43,31 +55,45 @@ export default class Rail extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         const action = parseCommand(String(await nextCommand()));
-        if (action) this.apply(action);
+        if (action?.type === "close") this.close();
+        else if (action) this.apply(action);
         cx.notify();
       }
     });
     // Picks made outside the rail (ctrl-shift-b, the CLI) reach nav.view; while a page is shown,
     // a change of space or tab returns to Terminals.
     cx.timer.every(500, (cx) => {
-      const cur = this.current();
+      let cur = this.current();
       if (cur.page !== null) {
         const now = focusNow();
         if (!cur.focus) {
-          this.state = { ...cur, focus: now }; // a page picked outside the rail: watch from here
+          cur = { ...cur, focus: now }; // a page picked outside the rail: watch from here
         } else if (focusChanged(cur.focus, now)) {
           this.apply({ type: "focus-change" });
           cx.notify();
           return;
         }
       }
+      this.setState(cur);
       if (this.publish(cur)) cx.notify();
     });
   }
 
-  // What the window shows now; this.state only breaks the Files/Changes tie and keeps the focus.
+  // What the window shows now; this.state breaks the Files/Changes tie and keeps git, pages and focus.
   current() {
+    // Right after our own layout ops, layout() may still show the old pick; trust the state we just set,
+    // or a closed page tab would be added back by the next tick.
+    if (Date.now() < (this.settleUntil ?? 0)) return this.state;
     return stateFromLayout(layout(), this.state);
+  }
+
+  // Keeps the state; writes rail.state when side or git changed.
+  setState(next) {
+    this.state = next;
+    const json = JSON.stringify({ side: next.side, git: next.git });
+    if (json === this.railJson) return;
+    this.railJson = json;
+    try { localStorage.setItem(RAIL_KEY, json); } catch {}
   }
 
   // True when nav.view changed (the time alone is no change).
@@ -81,13 +107,23 @@ export default class Rail extends View {
   apply(action) {
     const prev = this.current();
     const next = reduce(prev, { ...action, focus: focusNow() });
-    for (const [command, args] of layoutOps(prev, next, CAPS)) run(command, args);
-    this.state = next;
+    const ops = layoutOps(prev, next, CAPS);
+    for (const [command, args] of ops) run(command, args);
+    if (ops.length) this.settleUntil = Date.now() + 1000;
+    this.setState(next);
     this.publish(next);
   }
 
+  // dg-nav.close (ctrl-w): the shown page's tab, else the active terminal tab; nothing without one.
+  close() {
+    const cur = this.current();
+    if (cur.page !== null) return this.apply({ type: "close-page", id: cur.page });
+    const id = activeTab();
+    if (id) run("tab.close", { id, confirmed: true });
+  }
+
   icon(t, item, cur, badge) {
-    const on = item.kind === "side" ? cur.side === item.id : cur.page === item.id;
+    const on = item.kind === "side" ? groupOf(cur.side) === item.id : cur.page === item.id;
     const bar = on && (item.kind === "page" || (cur.page === null && !cur.collapsed));
     return div().id(`rail-${item.id}`).relative().w(44).h(40).flex_none().flex().items_center().justify_center()
       .cursor_pointer().text_color(on ? t.foreground : t.muted).hover((s) => s.text_color(t.foreground))
@@ -112,13 +148,16 @@ export default class Rail extends View {
   render() {
     const t = theme();
     const cur = checking() ? this.state : this.current();
-    const inbox = inboxBadge(shared("inbox.count"));
+    const counts = {
+      spaces: spacesBadge(shared("agents.attention"), cur),
+      git: prsBadge(shared("prs.count")),
+      inbox: inboxBadge(shared("inbox.count")),
+    };
     const usageHot = usageCritical(shared("status.signals"));
     const dot = (color) => div().absolute().top(9).right(10).size(7).rounded(4).bg(color);
-    const badgeOf = (id) => id === "inbox" && inbox > 0
-      ? div().absolute().top(4).right(5).min_w(14).h(14).px(3).rounded(7).bg(t.ansi1)
-        .flex().items_center().justify_center().text_size(9.5).font_semibold().text_color(t.background).child(String(inbox))
-      : id === "usage" && usageHot ? dot(t.ansi1) : null;
+    const pill = (count) => div().absolute().top(4).right(5).min_w(14).h(14).px(3).rounded(style().r(7)).bg(t.ansi1)
+      .flex().items_center().justify_center().text_size(9.5).font_semibold().text_color(t.background).child(String(count));
+    const badgeOf = (id) => counts[id] > 0 ? pill(counts[id]) : id === "usage" && usageHot ? dot(t.ansi1) : null;
     const items = (kind) => ITEMS.filter((i) => i.kind === kind).map((i) => this.icon(t, i, cur, badgeOf(i.id)));
 
     return v_flex().id("rail").size_full().pb(8).items_center().bg(t.chrome).text_size(13)

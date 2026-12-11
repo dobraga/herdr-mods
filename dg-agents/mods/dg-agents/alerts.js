@@ -25,6 +25,17 @@ export function fmtDur(ms) {
 
 const fmtGb = (b) => `${(b / GB).toFixed(1)} GB`;
 
+/** The agents needing you: `blocked` (status blocked or error), `done` (finished, not yet looked at), `count` = both. `rows`: [{status}]. */
+export function attentionOf(rows) {
+  let blocked = 0;
+  let done = 0;
+  for (const r of rows ?? []) {
+    if (r.status === "blocked" || r.status === "error") blocked++;
+    else if (r.status === "done") done++;
+  }
+  return { blocked, done, count: blocked + done };
+}
+
 /** Every alert, most urgent first, dismissed or not. `agents`: [{address, name, status, since}] (since in ms, 0 = unknown). */
 export function allAlerts(signals, agents, now) {
   const out = [];
