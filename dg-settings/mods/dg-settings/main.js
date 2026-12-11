@@ -598,7 +598,7 @@ export default class SettingsCustom extends View {
   }
 
   async loadFilesSettings() {
-    const next = { accordion: true, followActive: true, materialIcons: true, closePreview: true, diffTint: 10, tabMaxWidth: 170 };
+    const next = { accordion: true, followActive: true, materialIcons: true, closePreview: true, diffTint: 10, tabMaxWidth: 170, diffLayout: "auto" };
     try {
       const parsed = JSON.parse((await readTextFile(this.filesSettingsFile())) || "{}");
       if (typeof parsed?.accordion === "boolean") next.accordion = parsed.accordion;
@@ -607,6 +607,7 @@ export default class SettingsCustom extends View {
       if (typeof parsed?.closePreview === "boolean") next.closePreview = parsed.closePreview;
       const tint = Number(parsed?.diffTint);
       if (Number.isFinite(tint) && tint >= 0 && tint <= 30) next.diffTint = tint;
+      if (["auto", "unified", "split"].includes(parsed?.diffLayout)) next.diffLayout = parsed.diffLayout;
       const tw = Number(parsed?.tabMaxWidth);
       if (Number.isFinite(tw) && tw >= 80 && tw <= 400) next.tabMaxWidth = tw;
       if (Array.isArray(parsed?.quickOpenIgnore)) next.quickOpenIgnore = parsed.quickOpenIgnore.map(String);
@@ -619,7 +620,7 @@ export default class SettingsCustom extends View {
   }
 
   updateFilesSettings(patch, cx) {
-    const next = { ...(this.filesSettings ?? { accordion: true, followActive: true, materialIcons: true, closePreview: true, diffTint: 10, tabMaxWidth: 170 }), ...patch };
+    const next = { ...(this.filesSettings ?? { accordion: true, followActive: true, materialIcons: true, closePreview: true, diffTint: 10, tabMaxWidth: 170, diffLayout: "auto" }), ...patch };
     this.filesSettings = next;
     this.filesError = null;
     setShared("files-tabs.settings", next);
@@ -916,9 +917,16 @@ export default class SettingsCustom extends View {
   // Files ----------------------------------------------------------------
 
   filesTab(t) {
-    const st = this.filesSettings ?? { accordion: true, followActive: true, materialIcons: true, closePreview: true, diffTint: 10, tabMaxWidth: 170 };
+    const st = this.filesSettings ?? { accordion: true, followActive: true, materialIcons: true, closePreview: true, diffTint: 10, tabMaxWidth: 170, diffLayout: "auto" };
     const tint = st.diffTint ?? 10;
     const tabW = st.tabMaxWidth ?? 170;
+    const layoutPill = (value, label) => {
+      const on = (st.diffLayout ?? "auto") === value;
+      return div()
+        .id(`st-files-diff-layout-${value}`).px(10).py(5).rounded(7).cursor_pointer().text_size(12.5).border_1()
+        .border_color(on ? t.accent : t.border).bg(on ? t.selected : t.raised).text_color(on ? t.foreground : t.muted)
+        .hover((x) => x.bg(t.hover)).on_click((_e, cx) => this.updateFilesSettings({ diffLayout: value }, cx)).child(label);
+    };
     return v_flex()
       .w_full()
       .child(this.heading(t, "Files"))
@@ -988,6 +996,14 @@ export default class SettingsCustom extends View {
             (_e, cx) => this.updateFilesSettings({ diffTint: Math.max(0, tint - 1) }, cx),
             (_e, cx) => this.updateFilesSettings({ diffTint: Math.min(30, tint + 1) }, cx),
           ),
+        ),
+      )
+      .child(
+        this.row(
+          t,
+          "Diff layout",
+          "Default layout of the Diff view. Auto picks Split when the pane is wide enough. Clicking Unified or Split in a diff overrides it until you change this or restart Herdr.",
+          h_flex().gap(6).children([layoutPill("auto", "Auto"), layoutPill("unified", "Unified"), layoutPill("split", "Split")]),
         ),
       )
       .child(

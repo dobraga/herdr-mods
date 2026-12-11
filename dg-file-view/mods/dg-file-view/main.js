@@ -67,21 +67,25 @@ function shortRoot(root) {
   return root === h ? "~" : root.startsWith(h + "/") ? "~" + root.slice(h.length) : root;
 }
 
-// Diff layout mode ("unified" | "split" | "auto"), kept in localStorage and shared by every view of this mod.
-const DIFF_MODE_KEY = "dg-file-view.diffLayout";
+// Diff layout mode ("unified" | "split" | "auto"), shared by every view of this mod. The default comes from the
+// Files setting `diffLayout` (dg-settings) and follows it when it changes; a chip click or `s` overrides it for the
+// session only (not persisted) until the setting changes again.
 const DIFF_MODES = ["unified", "split", "auto"];
-let diffMode = (() => {
-  try {
-    const v = localStorage.getItem(DIFF_MODE_KEY);
-    return DIFF_MODES.includes(v) ? v : "auto";
-  } catch {
-    return "auto";
-  }
-})();
+const DIFF_CHIPS = ["unified", "split"];
+const settingDiffLayout = () => {
+  const v = shared("files-tabs.settings")?.diffLayout;
+  return DIFF_MODES.includes(v) ? v : "auto";
+};
+let lastDiffSetting = settingDiffLayout();
+let diffMode = lastDiffSetting;
+function syncDiffMode() {
+  const v = settingDiffLayout();
+  if (v === lastDiffSetting) return;
+  lastDiffSetting = v;
+  diffMode = v;
+}
 function setDiffMode(mode) {
-  if (!DIFF_MODES.includes(mode)) return;
-  diffMode = mode;
-  try { localStorage.setItem(DIFF_MODE_KEY, mode); } catch {}
+  if (DIFF_MODES.includes(mode)) diffMode = mode;
 }
 
 // Colours (syntax tokens) and word marks for diff rows (unified rows, or split rows with a left and a right side).
@@ -2826,6 +2830,7 @@ export default class FileView extends View {
   }
 
   render(cx) {
+    syncDiffMode();
     const t = theme();
     const slot = this.slot();
     if (!slot) {
@@ -3119,8 +3124,8 @@ export default class FileView extends View {
                 .border(1)
                 .border_color(t.border)
                 .children(
-                  DIFF_MODES.map((m) =>
-                    chip(`fv-layout-${m}`, m[0].toUpperCase() + m.slice(1), diffMode === m, (_e, cx) => {
+                  DIFF_CHIPS.map((m) =>
+                    chip(`fv-layout-${m}`, m[0].toUpperCase() + m.slice(1), (diffMode === "auto" ? this.diffRowsLayout : diffMode) === m, (_e, cx) => {
                       setDiffMode(m);
                       cx.notify();
                     }),
