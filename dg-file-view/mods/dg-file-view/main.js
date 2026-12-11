@@ -2179,26 +2179,34 @@ export default class FileView extends View {
     cx.notify();
   }
 
-  // Syntax tokens for every line of the file being searched (block comments carry over), cached per lines array.
-  // Null when the language is unknown or the file is huge: the lines are then drawn plain.
-  codeTokensFor(lines, path) {
-    if (this.codeTok?.lines === lines) return this.codeTok.tokens;
-    const lang = languageOf(path);
-    let tokens = null;
-    if (lang && lines.length <= 20000) {
-      tokens = [];
-      let open = null;
-      for (const l of lines) {
-        if (l.length > 400) { tokens.push(null); continue; }
-        try { const r = tokenize(l, lang, open); open = r.open; tokens.push(r.tokens); } catch { tokens.push(null); }
+  // Syntax tokens for the lines of the file being searched (block comments carry over), cached per lines array.
+  // Tokenizing is spread over renders (about 12 ms each, then a short timer and a redraw): a render that runs
+  // too long is interrupted by Herdr. Lines not tokenized yet are drawn plain. Null when the language is
+  // unknown or the file is huge: the lines are then drawn plain.
+  codeTokensFor(lines, path, cx) {
+    let c = this.codeTok;
+    if (!c || c.lines !== lines) {
+      const lang = languageOf(path);
+      c = this.codeTok = { lines, lang: lang && lines.length <= 20000 ? lang : null, tokens: [], open: null, timer: false };
+    }
+    if (!c.lang) return null;
+    if (c.tokens.length < lines.length) {
+      const stop = Date.now() + 12;
+      while (c.tokens.length < lines.length && Date.now() < stop) {
+        const l = lines[c.tokens.length];
+        if (l.length > 400) { c.tokens.push(null); continue; }
+        try { const r = tokenize(l, c.lang, c.open); c.open = r.open; c.tokens.push(r.tokens); } catch { c.tokens.push(null); }
+      }
+      if (c.tokens.length < lines.length && !c.timer) {
+        c.timer = true;
+        cx.timer.after(16, (cx2) => { c.timer = false; cx2.notify(); });
       }
     }
-    this.codeTok = { lines, tokens };
-    return tokens;
+    return c.tokens;
   }
 
   // While searching code, draw lines ourselves (the Editor cannot show or scroll to a match).
-  renderCodeSearchView(t) {
+  renderCodeSearchView(t, cx) {
     const q = this.fileSearchQuery.toLowerCase();
     if (!this.searchLines.length) this.recomputeFileMatches({ notify() {} });
     const lines = this.searchLines;
@@ -2208,7 +2216,7 @@ export default class FileView extends View {
       if (!byLine.has(m.line)) byLine.set(m.line, []);
       byLine.get(m.line).push({ col: m.col, cur: idx === this.fileMatchIdx });
     });
-    const tokens = this.codeTokensFor(lines, this.slot()?.path);
+    const tokens = this.codeTokensFor(lines, this.slot()?.path, cx);
     const tone = syntaxTone(t);
     // The Editor's gutter is as wide as the largest line number needs; match it so the code does not shift on Ctrl+F.
     const numW = String(lines.length).length * 7.5;
@@ -3374,7 +3382,7 @@ export default class FileView extends View {
                   ? this.renderMdSearchView(t)
                   : this.renderMdPreview(cx, slot, fullPath)
                 : this.code && ((this.fileSearchOpen && this.fileSearchQuery.trim()) || this.ownSyntax)
-                  ? this.renderCodeSearchView(t)
+                  ? this.renderCodeSearchView(t, cx)
                   : this.code
                   ? Editor.new(this.code).flex_1().min_h(0)
                   : div().p(16).text_color(t.dim).child(this.loading ? "Loading file…" : ""),
