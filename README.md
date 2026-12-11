@@ -2,9 +2,9 @@
 
 Keep your projects, agents, files, Git changes and pull requests in one [Herdr](https://herdr.dev) window. Install the whole workbench or pick the mods you need.
 
-![The dg-workbench-layout: spaces in folders, agents by urgency, a tab bar with tool panels and a status bar](dg-workbench-layout/preview.png)
+![The dg-workbench-layout: spaces in folders, agents by urgency, a left nav of views and a status bar](dg-workbench-layout/preview.png)
 
-**What you get.** A sidebar of spaces grouped in folders, every running agent ranked by urgency, a tab bar with Explorer (files, changes, history), PRs, Loadout, Tasks and Inbox panels, a file viewer and editor, and a status bar with branch, PR and CI state.
+**What you get.** A sidebar of spaces grouped in folders, every running agent ranked by urgency, and a left nav that shows the main area as full-page views: Terminals, Changes, PRs, Tasks, Inbox, Dashboard, Usage and Skills. Also a file viewer and editor, and a status bar with branch, PR and CI state.
 
 [Install](#install) · [The layout](#the-layout) · [Mods](#whats-here) · [Tour](#the-tour) · [Development](#development)
 
@@ -25,6 +25,9 @@ Each mod is a top-level folder with a `README.md` (everything it does), a `RECIP
 | [`dg-skills`](dg-skills/README.md) | Skills, MCP servers and plugins configured for the folder (Claude, Antigravity, Codex, Gemini) |
 | [`dg-tasks`](dg-tasks/README.md) | Scripts and scheduled tasks for the folder (needs the scheduler) |
 | [`dg-tabs`](dg-tabs/README.md) | The top tab bar |
+| [`dg-nav`](dg-nav/README.md) | The left nav: sections of views (Terminals, Changes, PRs, Tasks, Inbox, Dashboard, Usage, Skills) shown full-page in the main area |
+| [`dg-usage`](dg-usage/README.md) | A full page of plan limits and Claude Code token use and cost, by day, space, session, model or skill |
+| [`dg-dashboard`](dg-dashboard/README.md) | A page of cards, one per agent, with its own status report and an Ask update button |
 | [`dg-new-tab`](dg-new-tab/README.md) · [`dg-new-menu`](dg-new-menu/README.md) | The new-tab dialog and the "+" menu |
 | [`dg-status-bar`](dg-status-bar/README.md) | Bottom bar: branch, PR and CI, agents, usage, load |
 | [`dg-workspace-chrome`](dg-workspace-chrome/README.md) | The strip at the top of the sidebar and its Settings footer |
@@ -39,40 +42,42 @@ The commit history in `dg-changes` is adapted from the `git-panel` package of [h
 
 ## The tour
 
+### Left nav and views
+
+**Terminals first, then the views.** The left nav (`dg-nav`) shows one view at a time across the main area, above the status bar: Terminals (the tab bar and the terminal panes, with an optional Changes split beside them), then Changes, PRs, Tasks under Work; Inbox and Dashboard under Agents; Usage and Skills under Insights. Keys `ctrl-space 1` to `ctrl-space 8` open them in that order. Your terminals keep running while another view is shown. [More](dg-nav/README.md)
+
 ### Spaces and agents
 
-**Projects in folders.** `dg-spaces` groups spaces in colored folders and profiles; `dg-agents` lists every running agent under it, by urgency (Needs you, Done, Working, Idle).
+**Projects in folders.** `dg-spaces` groups spaces in colored folders and profiles, and pins spaces to the top or into sections of your own; `dg-agents` lists every running agent under it, by urgency (Needs you, Done, Working, Idle), with up to three alert cards for a usage window at critical, low disk, or an agent that has waited too long.
 
 ![dg-spaces](dg-spaces/preview.png)
 ![dg-agents](dg-agents/preview.png)
 
-### Inbox
+### Changes and pull requests
 
-**One list of what needs you.** Blocked or finished agents, PR alerts and task runs, with ask cards to answer a waiting agent from the list. [More](dg-inbox/README.md)
-
-![dg-inbox](dg-inbox/preview.png)
-
-### Files and the file viewer
-
-**Browse, find, open.** The lazy tree is the Files tab of `dg-changes` (its icons come from `dg-files`), `dg-file-picker` finds a file with Ctrl+P, Explorer Search (the Search mode of `dg-changes`, Ctrl+Shift+F) finds text inside files and jumps to the line, and `dg-file-view` opens it the right way: editor, Markdown, image, audio, video, PDF or git diff.
-
-![dg-files](dg-files/preview.png)
-![dg-file-picker](dg-file-picker/preview.png)
-![dg-file-view](dg-file-view/preview.png)
-
-### Git and pull requests
-
-**Files, changes, history and PRs of the folder.** `dg-changes` browses the folder's files in its Files tab, separates staged from unstaged and shows the commit graph (click a commit's file for its diff), and `dg-prs` lists GitHub and Bitbucket Cloud pull requests across profiles.
+**Files, changes, history and PRs of the folder.** The Changes view (`dg-changes`) browses the folder's files in its Files tab, separates staged from unstaged and shows the commit graph (click a commit's file for its diff). The PRs view (`dg-prs`) lists GitHub and Bitbucket Cloud pull requests across profiles. The lazy file tree's icons come from `dg-files`, `dg-file-picker` finds a file with Ctrl+P, and `dg-file-view` opens it as editor, Markdown, image, audio, video, PDF or git diff.
 
 ![dg-changes](dg-changes/preview.png)
 ![dg-prs](dg-prs/preview.png)
+![dg-file-view](dg-file-view/preview.png)
+![dg-file-picker](dg-file-picker/preview.png)
 
-### Loadout and tasks
+### Tasks and inbox
 
-**What your AI setup has, and what runs on a schedule.** `dg-skills` inventories skills, MCP servers and plugins; `dg-tasks` runs scripts and scheduled tasks.
+**What runs on a schedule, and what needs you.** `dg-tasks` runs scripts and scheduled tasks. `dg-inbox` is one ranked list of blocked or finished agents, PR alerts and task runs, with ask cards to answer a waiting agent from the list. [More](dg-inbox/README.md)
+
+![dg-tasks](dg-tasks/preview.png)
+![dg-inbox](dg-inbox/preview.png)
+
+### Dashboard
+
+**A card per agent, with its own report.** `dg-dashboard` shows one card for each agent you follow, with the last answer it wrote. **Ask update** types a request into the agent's terminal and the card updates when the agent answers. [More](dg-dashboard/README.md)
+
+### Usage and skills
+
+**How much of your plans you have used, and what it cost.** `dg-usage` shows plan limits as bars with a pace tick, and Claude Code token use and estimated cost from your local session logs. `dg-skills` inventories skills, MCP servers and plugins, and each global skill shows its load count and an estimated cost over 30 days.
 
 ![dg-skills](dg-skills/preview.png)
-![dg-tasks](dg-tasks/preview.png)
 
 ### Window chrome
 

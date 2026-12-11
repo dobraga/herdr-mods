@@ -1,12 +1,12 @@
 # Files Tabs
 
-A side panel that lists the folder you are working in as a lazy file tree. Single-click a file and it opens as a preview tab in the main area (VS Code style: the next single click reuses that tab); double-click pins it. Files get Material-style icons, git status letters, and the tree follows whichever file tab is active. The workbench layout shows this tree through the Files tab of `dg-changes`, a copy of this code; this mod keeps the icons and the tab popup.
+A lazy file tree of the folder you are working in. In the workbench it opens from the left nav (`dg-nav`), through the Files tab of `dg-changes`; mounted in your own layout it is a side panel. Single-click a file and it opens as a preview tab in the main area (VS Code style: the next single click reuses that tab); double-click pins it. Files get Material-style icons, git status letters, and the tree follows whichever file tab is active. The workbench layout shows this tree through the Files tab of `dg-changes`, a copy of this code; this mod keeps the icons and the tab popup.
 
 ![Files Tabs](preview.png)
 
 ## What you see
 
-- One rounded (10px) panel filling its slot: theme `background`, 1px `border`, `foreground` text at 13px.
+- One rounded (10px) box filling its slot: theme `background`, 1px `border`, `foreground` text at 13px.
 - Header, 42px tall, 14px side padding, bottom border: "Files" in semibold on the left; on the right the current folder's base name, 12px, `dim`, truncated, right-aligned.
 - Below it a vertically scrolling tree (6px padding). Rows are 28px high, 7px gap, 7px radius. Indent is 8px + 18px per depth level.
   - Folders: a 12px chevron (right when closed, down when open, `dim`), then an icon, then the name.
@@ -43,7 +43,7 @@ Files (all in `mods/dg-files/`):
 - `scripts/gen-icons.mjs`: Node script that regenerates `icon-map.js` and `icons/` from a checkout of the icon theme (`node gen-icons.mjs <checkout>`); not needed at runtime.
 - `chevron-right.svg`, `chevron-down.svg`, `file.svg`, `folder.svg` (14-line stroke icons used for the chevrons and the plain-icon fallback).
 
-Mod props: the same module serves two roles. With no props it is the panel. With a `contextMenu` prop (`{path, fullPath, spaceId, root, on, name, isDir, tabTarget?}` plus `overlay`) it renders the right-click popup (`openOverlay({mod: "dg-files", kind: "popup", ...})`).
+Mod props: the same module serves two roles. With no props it is the tree. With a `contextMenu` prop (`{path, fullPath, spaceId, root, on, name, isDir, tabTarget?}` plus `overlay`) it renders the right-click popup (`openOverlay({mod: "dg-files", kind: "popup", ...})`).
 
 Shipped mods used: `menu` (only via `tabTarget`).
 
@@ -95,7 +95,7 @@ Derived from Herdr's files mod (Apache-2.0), see ../NOTICE.
 ## Done when
 
 - `herdr-app check mods/dg-files` passes.
-- The panel shows "Files" and the current folder's base name, and a lazily loaded tree with folders first.
+- The tree shows "Files" and the current folder's base name, and a lazily loaded tree with folders first.
 - Clicking a folder expands it and loads children; with `accordion` on, siblings close.
 - Clicking a file opens a preview tab via `dg-file-view`; clicking another file retargets the same tab; double-click pins it.
 - Files show `A`/`M`/`D`/`U` marks inside a git repo, and no marks outside one.
