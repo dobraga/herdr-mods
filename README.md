@@ -2,9 +2,9 @@
 
 Keep your projects, agents, files, Git changes and pull requests in one [Herdr](https://herdr.dev) window. Install the whole workbench or pick the mods you need.
 
-![The dg-workbench-layout: spaces in folders, agents by urgency, a left nav of views and a status bar](dg-workbench-layout/preview.png)
+![The dg-workbench-layout: spaces in folders, agents by urgency, an icon rail with a side bar and a status bar](dg-workbench-layout/preview.png)
 
-**What you get.** A sidebar of spaces grouped in folders, every running agent ranked by urgency, and a left nav that shows the main area as full-page views: Terminals, Changes, PRs, Tasks, Inbox, Dashboard, Usage and Skills. Also a file viewer and editor, and a status bar with branch, PR and CI state.
+**What you get.** An icon rail that switches a resizable side bar (spaces in folders, every running agent ranked by urgency, Files, Changes, PRs, Tasks and Inbox), and full-page Dashboard, Usage and Skills views in the main area. Also a file viewer and editor, and a status bar with branch, PR and CI state.
 
 [Install](#install) · [The layout](#the-layout) · [Mods](#whats-here) · [Tour](#the-tour) · [Development](#development)
 
@@ -25,13 +25,13 @@ Each mod is a top-level folder with a `README.md` (everything it does), a `RECIP
 | [`dg-skills`](dg-skills/README.md) | Skills, MCP servers and plugins configured for the folder (Claude, Antigravity, Codex, Gemini) |
 | [`dg-tasks`](dg-tasks/README.md) | Scripts and scheduled tasks for the folder (needs the scheduler) |
 | [`dg-tabs`](dg-tabs/README.md) | The top tab bar |
-| [`dg-nav`](dg-nav/README.md) | The left nav: sections of views (Terminals, Changes, PRs, Tasks, Inbox, Dashboard, Usage, Skills) shown full-page in the main area |
+| [`dg-nav`](dg-nav/README.md) | The icon rail: side items (Spaces, Files, Changes, PRs, Tasks, Inbox) pick the side bar's panel, and page items (Dashboard, Usage, Skills) cover the main area |
 | [`dg-usage`](dg-usage/README.md) | A full page of plan limits and Claude Code token use and cost, by day, space, session, model or skill |
 | [`dg-dashboard`](dg-dashboard/README.md) | A page of cards, one per agent, with its own status report and an Ask update button |
 | [`dg-new-tab`](dg-new-tab/README.md) · [`dg-new-menu`](dg-new-menu/README.md) | The new-tab dialog and the "+" menu |
 | [`dg-status-bar`](dg-status-bar/README.md) | Bottom bar: branch, PR and CI, agents, usage, load |
 | [`dg-workspace-chrome`](dg-workspace-chrome/README.md) | The strip at the top of the sidebar and its Settings footer |
-| [`dg-settings`](dg-settings/README.md) | A modal Settings with a left nav for these mods; Herdr's own settings open from its Native settings entry |
+| [`dg-settings`](dg-settings/README.md) | A modal Settings with a section list for these mods; Herdr's own settings open from its Native settings entry |
 | [`dg-desktop-toast`](dg-desktop-toast/README.md) | A replacement for Herdr's notification toast |
 | [`dg-session-restore`](dg-session-restore/README.md) | Offers to resume Claude sessions after a restart |
 | [`dg-workbench-layout`](dg-workbench-layout/README.md) | The layout that puts them all together |
@@ -42,9 +42,9 @@ The commit history in `dg-changes` is adapted from the `git-panel` package of [h
 
 ## The tour
 
-### Left nav and views
+### Rail, side bar and pages
 
-**Terminals first, then the views.** The left nav (`dg-nav`) shows one view at a time across the main area, above the status bar: Terminals (the tab bar and the terminal panes, with an optional Changes split beside them), then Changes, PRs, Tasks under Work; Inbox and Dashboard under Agents; Usage and Skills under Insights. Keys `ctrl-space 1` to `ctrl-space 8` open them in that order. Your terminals keep running while another view is shown. [More](dg-nav/README.md)
+**The rail picks the side bar; pages cover the main area.** The icon rail (`dg-nav`) lists Spaces, Files, Changes, PRs, Tasks and Inbox, then Dashboard, Usage and Skills, then Settings and Add machine. A side item shows its panel in the resizable side bar (Files and Changes share the Changes panel); clicking the current side icon again collapses the side bar. A page item covers only the main area, so the side bar and the Inbox stay visible. Terminals is the main area when no page is shown, and your terminals keep running under a page. Keys `ctrl-space 1` to `ctrl-space 9` pick the rail items in that order, and `ctrl-space 0` toggles the side bar. Alerts sit at the top of the Inbox panel. [More](dg-nav/README.md)
 
 ### Spaces and agents
 

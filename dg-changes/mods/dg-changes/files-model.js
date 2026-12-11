@@ -80,3 +80,17 @@ export function folderName(path) {
   if (!path) return "";
   return String(path).replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "";
 }
+
+// The rail's side-bar panel picks the mode: files keeps files/search, changes keeps changes/history, anything else (no dg-nav) leaves it.
+export function modeForSide(side, mode) {
+  if (side === "files") return mode === "files" || mode === "search" ? mode : "files";
+  if (side === "changes") return mode === "changes" || mode === "history" ? mode : "changes";
+  return mode;
+}
+
+// The mode chips shown for a side-bar panel; every chip when there is no side (no dg-nav).
+export function chipsForSide(side) {
+  if (side === "files") return ["files", "search"];
+  if (side === "changes") return ["changes", "history"];
+  return MODES.slice();
+}

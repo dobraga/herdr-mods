@@ -38,7 +38,7 @@ Tests (`bun test dg-dashboard/tests`): `cards.test.mjs`: add, seed (skips agents
 
 Imports: `gpui-kit` (`View`, `div`), `gpui-base` (`h_flex`, `v_flex`, `InputState`, `Input`), `fs/promises` (`mkdir`, `unlink`), `herdr` (`agents`, `appHome`, `checking`, `hc`, `notify`, `readTextFile`, `shared`, `theme`, `watchFolder`, `writeTextFile`). The one `InputState` is made in `init` before the `checking()` return; `init` starts nothing else under `herdr-app check`.
 
-`shared()` keys: reads `nav.view` (`{id, at}`, from dg-nav). Writes none.
+`shared()` keys: reads `nav.view` (`{id, side, collapsed, at}`, from dg-nav). Writes none.
 
 ## Watch out
 

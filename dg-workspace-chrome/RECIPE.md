@@ -27,7 +27,7 @@ Both regions use the theme's `chrome` background and `text_size` 13 to 13.5. The
 ## How it behaves
 
 - "Collapsed" is decided by width, not a flag: the sidebar node in the live layout (`layout()`, node id `sidebar`) has `size.px < 160`. Dragging the sidebar edge narrow also gives the rail.
-- Toggle click:
+- Toggle click: if `find(layout(), "rail")` exists, it only runs `dg-nav.toggle-side` (dg-nav collapses or restores the side bar). Otherwise:
   - If not narrow, it saves the current sidebar width to `shared("sidebar.width")`.
   - It always sets `shared("sidebar.collapsed")` to the new collapsed state. This is kept for older mods that still read the flag.
   - It calls `layout.resize {id: "sidebar", px}` with the saved width (default 268) to expand, or 76 (macOS) / 44 (other) to collapse.

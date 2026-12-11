@@ -2,7 +2,7 @@
 
 ![Files Tabs in Herdr](preview.png)
 
-A lazy file tree of the folder you are working in. In the workbench it opens from the left nav (`dg-nav`), through the Files tab of [`dg-changes`](../dg-changes/README.md); mounted in your own layout it is a side panel. Single-click a file and it opens as a preview tab in the main area (the next single click reuses that tab); double-click pins it. Files get Material-style icons and git status letters, and the tree follows whichever file tab is active.
+A lazy file tree of the folder you are working in. In the workbench it opens from the rail (`dg-nav`'s Files item), through the Files tab of [`dg-changes`](../dg-changes/README.md); mounted in your own layout it is a side panel. Single-click a file and it opens as a preview tab in the main area (the next single click reuses that tab); double-click pins it. Files get Material-style icons and git status letters, and the tree follows whichever file tab is active.
 
 ## Quick start
 
@@ -40,7 +40,7 @@ The mod has `"place": "none"`, so it does not appear by itself. Add it to a bloc
 
 </details>
 
-> The workbench layout no longer mounts this mod as a panel: it shows the same tree through the Files tab of [`dg-changes`](../dg-changes/README.md), which opens from the left nav (`dg-nav`). `dg-files` stays installed, because it hosts the icons that `dg-changes` loads and the tab right-click popup that `dg-tabs` opens. You can still mount it in your own layout.
+> The workbench layout no longer mounts this mod as a panel: it shows the same tree through the Files tab of [`dg-changes`](../dg-changes/README.md), which opens from the rail (`dg-nav`). `dg-files` stays installed, because it hosts the icons that `dg-changes` loads and the tab right-click popup that `dg-tabs` opens. You can still mount it in your own layout.
 
 ## Usage
 

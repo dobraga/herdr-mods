@@ -7,7 +7,7 @@ Usage is the `usage` view of [dg-nav](../dg-nav). The top shows your plan limits
 ## Quick start
 
 1. Install the mod (see below) and use a layout whose `views` stack has a `usage` child holding `dg-usage` (`dg-workbench-layout` has it).
-2. Click Usage in the nav, or press `ctrl-space 7`.
+2. Click Usage on the rail, or press `ctrl-space 8`.
 3. Pick a period (Today, 7 days, 30 days) and a grouping. The first scan of 30 days of logs takes around 10 seconds. Later scans read only what is new.
 
 ## Install

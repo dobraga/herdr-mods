@@ -1,6 +1,6 @@
 # Files Tabs
 
-A lazy file tree of the folder you are working in. In the workbench it opens from the left nav (`dg-nav`), through the Files tab of `dg-changes`; mounted in your own layout it is a side panel. Single-click a file and it opens as a preview tab in the main area (VS Code style: the next single click reuses that tab); double-click pins it. Files get Material-style icons, git status letters, and the tree follows whichever file tab is active. The workbench layout shows this tree through the Files tab of `dg-changes`, a copy of this code; this mod keeps the icons and the tab popup.
+A lazy file tree of the folder you are working in. In the workbench it opens from the rail (`dg-nav`'s Files item), through the Files tab of `dg-changes`; mounted in your own layout it is a side panel. Single-click a file and it opens as a preview tab in the main area (VS Code style: the next single click reuses that tab); double-click pins it. Files get Material-style icons, git status letters, and the tree follows whichever file tab is active. The workbench layout shows this tree through the Files tab of `dg-changes`, a copy of this code; this mod keeps the icons and the tab popup.
 
 ![Files Tabs](preview.png)
 

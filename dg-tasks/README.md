@@ -2,7 +2,7 @@
 
 ![Tasks in Herdr](preview.png)
 
-A view that lists, runs and schedules the tasks of the folder you are working in. It opens from the left nav (`dg-nav`), under Work.
+A view that lists, runs and schedules the tasks of the folder you are working in. It is the Tasks panel of the side bar, opened from the rail (`dg-nav`, `ctrl-space 5`).
 
 Tasks follows the active space and shows the scripts it finds in that folder (npm, bun, pnpm, yarn, make, just, pyproject). You can also save your own shell commands, agent prompts and chained "sets" of them, run them now or on a cron schedule, and see what ran, what failed and what is coming next. Scheduling and background runs are done by a separate program, `herdr-tasks`; the view is its front end.
 

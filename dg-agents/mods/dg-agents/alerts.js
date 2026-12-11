@@ -53,3 +53,16 @@ export function buildAlerts(signals, agents, now, dismissed) {
   const live = allAlerts(signals, agents, now).filter((c) => !hidden.has(alertKey(c)));
   return { cards: live.slice(0, MAX_CARDS).map((c) => ({ ...c, key: alertKey(c) })), more: Math.max(0, live.length - MAX_CARDS) };
 }
+
+/**
+ * Every undismissed card, uncapped, as the cards dg-agents publishes in shared("agents.alerts"): `{id, kind, text, sub, action}`,
+ * `id` = alertKey, `action` = `{go, terminal}` (both null when a click does nothing). `kept` is `dismissed` without the keys
+ * that no longer match an alert (a card that went away takes its dismissal with it), for the caller to save.
+ */
+export function liveAlerts(signals, agents, now, dismissed) {
+  const hidden = dismissed instanceof Set ? dismissed : new Set(dismissed ?? []);
+  const all = allAlerts(signals, agents, now);
+  const present = new Set(all.map(alertKey));
+  const cards = all.filter((c) => !hidden.has(alertKey(c))).map((c) => ({ id: alertKey(c), kind: c.kind, text: c.text, sub: c.sub, action: { go: c.go ?? null, terminal: c.terminal ?? null } }));
+  return { cards, kept: [...hidden].filter((k) => present.has(k)) };
+}

@@ -2,12 +2,12 @@
 
 A page of cards, one per agent you follow, each showing the agent's own short status report.
 
-Dashboard is the `dashboard` view of the main area (Agents > Dashboard in the left nav). Each card names an agent, shows the last answer it wrote for that card, and holds a request such as "Summarize what you are working on and what is left". **Ask update** types that request into the agent's terminal; the agent writes its answer to the card's file and the card updates by itself.
+Dashboard is the `dashboard` view of the main area (Dashboard on the rail of `dg-nav`). Each card names an agent, shows the last answer it wrote for that card, and holds a request such as "Summarize what you are working on and what is left". **Ask update** types that request into the agent's terminal; the agent writes its answer to the card's file and the card updates by itself.
 
 ## Quick start
 
 1. Install the mod (see below) and use a layout whose `views` stack has a `dashboard` child holding `dg-dashboard` (`dg-workbench-layout` has it).
-2. Start one or two agents, then open Dashboard from the left nav (or `ctrl-space 6`). The first time, it makes one card per running agent.
+2. Start one or two agents, then open Dashboard from the rail (or `ctrl-space 7`). The first time, it makes one card per running agent.
 3. Click **Ask update** on a card. When the agent replies "done", its answer shows on the card.
 
 ## Install

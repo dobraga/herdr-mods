@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildAlerts, allAlerts, alertKey, diskState } from "../mods/dg-agents/alerts.js";
+import { buildAlerts, allAlerts, liveAlerts, alertKey, diskState } from "../mods/dg-agents/alerts.js";
 
 const GB = 2 ** 30;
 const MIN = 60000;
@@ -60,4 +60,41 @@ test("a dismissed card stays hidden until its key changes", () => {
   const again = [{ ...list[0], since: now - 11 * MIN }];
   assert.equal(buildAlerts(sig(), again, now, [first.key]).cards.length, 1);
   assert.notEqual(alertKey(first), alertKey(allAlerts(sig(), again, now)[0]));
+});
+
+const many = () => ({
+  s: sig({ disk: { free: 0.5 * GB, total: 512 * GB }, usage: [{ label: "Claude 5h", pct: 99, pace: 50, level: "critical", reset: "r" }] }),
+  list: [ag("a", "blocked", 20), ag("b", "idle", 90), ag("c", "working", 50)],
+});
+
+test("liveAlerts: every undismissed card, uncapped, as {id, kind, text, sub, action}", () => {
+  const { s, list } = many();
+  const { cards, kept } = liveAlerts(s, list, now, []);
+  assert.deepEqual(cards.map((c) => c.kind), ["usage", "disk", "waiting", "idle", "long run"]);
+  assert.deepEqual(kept, []);
+  assert.equal(cards[0].id, alertKey(allAlerts(s, list, now)[0]));
+  assert.deepEqual(cards[0].action, { go: "usage", terminal: null });
+  assert.deepEqual(cards[1].action, { go: null, terminal: null });
+  assert.deepEqual(cards[2].action, { go: "terminals", terminal: "a" });
+  assert.match(cards[2].sub, /blocked 20m/);
+  assert.deepEqual(JSON.parse(JSON.stringify(cards)), cards);
+});
+
+test("liveAlerts: a dismissed id is dropped, a list or a Set both work", () => {
+  const { s, list } = many();
+  const id = liveAlerts(s, list, now, []).cards[2].id;
+  for (const d of [[id], new Set([id])]) {
+    const r = liveAlerts(s, list, now, d);
+    assert.equal(r.cards.length, 4);
+    assert.ok(!r.cards.some((c) => c.id === id));
+    assert.deepEqual(r.kept, [id]);
+  }
+});
+
+test("liveAlerts: a stale dismissed id is pruned from kept", () => {
+  const { s, list } = many();
+  const id = liveAlerts(s, list, now, []).cards[2].id;
+  const r = liveAlerts(s, list.slice(1), now, [id, "waiting:gone:1"]);
+  assert.deepEqual(r.kept, []);
+  assert.equal(r.cards.length, 4);
 });

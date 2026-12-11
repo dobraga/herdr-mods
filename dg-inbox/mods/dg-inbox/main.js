@@ -11,8 +11,9 @@ import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
 import * as fs from "fs/promises";
 import { agents, spaces, appHome, checking, exec, hc, home, notify, readTextFile, run, setShared, shared, theme, writeTextFile } from "herdr";
 import { onOf, sh, tasksOn } from "./machine-io.js";
+import { inboxCounts } from "./counts.js";
 import { WC, tile, header, iconButton, segmented, tag, caption, emptyState, button, cardRow, field } from "./look.js";
-import { skillItems, parseMarker, parseMaintenanceLog, newSkillItems, buildItems, rank, autoSeenItems, profilesOfFolder, hiddenElsewhere, inProfile, normalizeSettings, parseState, serializeState, pruneState, profileOf, forMachine, classifierFor, needsYouCount, SECTIONS } from "./items.js";
+import { skillItems, parseMarker, parseMaintenanceLog, newSkillItems, buildItems, rank, autoSeenItems, profilesOfFolder, hiddenElsewhere, inProfile, normalizeSettings, parseState, serializeState, pruneState, profileOf, forMachine, classifierFor, SECTIONS } from "./items.js";
 import { parseDialog, lastMessage, parseStopped, classifyPrompt, parseClassifier, answerPlan, composeAnswers, decisionLine, dialogId, hash, SUPPORTED_APPS } from "./asks.js";
 
 const FILTERS = [["all", "All"], ["asks", "Asks"], ["agents", "Agents"], ["prs", "PRs"], ["tasks", "Tasks"], ["skills", "Skills"]];
@@ -58,6 +59,33 @@ export default class Inbox extends View {
     cx.timer.every(30000, async (cx) => { await Promise.all([this.loadRuns(), this.loadSkills()]); cx.notify(); });
     cx.timer.every(60000, (cx) => cx.notify());
     cx.timer.every(1000, (cx) => this.autoSeen(cx));
+    // The badge counts run while another side panel hides the Inbox, and the alert cards it draws follow agents.alerts.
+    cx.timer.every(1000, (cx) => {
+      const changed = this.publishCount();
+      if (changed) cx.notify();
+    });
+  }
+
+  // inbox.count = {needsYou, alerts}: shared only when it changed. True when it or the alert cards changed.
+  publishCount(items = this.items()) {
+    const cards = this.alertCards();
+    const counts = inboxCounts({ items, alerts: cards, profile: this.activeProfile() });
+    this.counts = counts;
+    const key = JSON.stringify([counts, cards]);
+    const changed = key !== this.countKey;
+    this.countKey = key;
+    const countJson = JSON.stringify(counts);
+    if (countJson !== this.countJson) {
+      this.countJson = countJson;
+      setShared("inbox.count", counts);
+    }
+    return changed;
+  }
+
+  // The cards dg-agents publishes: every undismissed alert, uncapped.
+  alertCards() {
+    const cards = shared("agents.alerts")?.cards;
+    return Array.isArray(cards) ? cards : [];
   }
 
   // The runtime has no setTimeout: waits go through the view's timer.
@@ -368,9 +396,10 @@ export default class Inbox extends View {
     return reacted(6000);
   }
 
-  // The Inbox is on screen when dg-nav shows the inbox view.
+  // The Inbox is on screen when the side bar shows it and is not collapsed (a page covers only the main area).
   visible() {
-    return shared("nav.view")?.id === "inbox";
+    const nav = shared("nav.view");
+    return nav?.side === "inbox" && !nav?.collapsed;
   }
 
   // Informational rows (see autoSeenItems) are marked seen after the Inbox has been open for `autoSeenSeconds`.
@@ -462,8 +491,9 @@ export default class Inbox extends View {
     const chips = FILTERS.filter(([id]) => id === "all" || this.settings.sources[id] !== false);
     if (!chips.some(([id]) => id === this.filter)) this.filter = "all";
     const profile = this.activeProfile();
-    const needs = needsYouCount(all, profile);
-    setShared("inbox.count", { needsYou: needs, asks: this.cards.size });
+    this.publishCount(all);
+    const needs = this.counts.needsYou;
+    const cards = this.alertCards();
     const shown = rank(all, { filter: this.filter, showSeen: this.showSeen, profile });
     const elsewhere = hiddenElsewhere(all, profile);
     const unseen = all.filter((i) => inProfile(i, profile) && !i.seen && !i.dismissed && i.group !== "asks");
@@ -546,6 +576,25 @@ export default class Inbox extends View {
           .child(iconButton(t, `${i.key}-dismiss`, WC + "x.svg", "Dismiss", (cx) => this.dismiss(i, cx))));
     };
 
+    // Alert cards from dg-agents: the first 3, then "+N more". The x asks dg-agents to dismiss (it owns the dismissals).
+    const accent = (k) => (k === "usage" || k === "disk" ? t.ansi1 : k === "waiting" ? t.blocked : t.dim);
+    const alertRows = !cards.length ? [] : [
+      caption(t, "ALERTS", cards.length),
+      ...cards.slice(0, 3).map((c) => h_flex().id(`al-${c.id}`).flex_none().mx(8).my(2).px(8).py(4).gap(6).rounded(6).items_center().border_l(2).border_color(accent(c.kind)).bg(t.raised ?? t.hover)
+        .when(c.action?.go != null, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => {
+          if (c.action.terminal) run("agent.focus", { terminal: c.action.terminal });
+          run(`dg-nav.view:${c.action.go}`);
+        }))
+        .child(v_flex().flex_1().min_w(0)
+          .child(div().truncate().text_size(12).text_color(t.foreground).child(c.text))
+          .child(div().truncate().text_size(10.5).text_color(t.dim).child(c.sub)))
+        .child(div().id(`al-x-${c.id}`).flex_none().px(4).rounded(4).text_size(13).text_color(t.dim).cursor_pointer()
+          .hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .tooltip("Dismiss")
+          .on_click((_e, x) => { x.stop_propagation(); run(`dg-agents.dismiss-alert:${c.id}`); })
+          .child("×"))),
+      ...(cards.length > 3 ? [div().px(16).pb(2).text_size(10.5).text_color(t.dim).child(`+${cards.length - 3} more`)] : []),
+    ];
     const body = SECTIONS.flatMap((name, s) => {
       const rows = shown.filter((i) => i.section === s);
       return rows.length ? [caption(t, name, rows.length), ...rows.map(row)] : [];
@@ -567,7 +616,7 @@ export default class Inbox extends View {
       .when(Boolean(this.classifierNote), (el) => el.child(div().px(14).py(4).text_size(11.5).text_color(t.dim).child(this.classifierNote)))
       .child(div().flex_1().min_h(0).relative()
         .child(v_flex().id("inbox-scroll").size_full().overflow_y_scroll()
-          .child(shown.length ? v_flex().children(body) : emptyState(t, { icon: "mods/dg-inbox/inbox.svg", title: "Nothing needs you", hint: "Agent questions, pull request alerts and task runs show up here." })))
+          .child(shown.length || alertRows.length ? v_flex().children([...alertRows, ...body]) : emptyState(t, { icon: "mods/dg-inbox/inbox.svg", title: "Nothing needs you", hint: "Agent questions, pull request alerts and task runs show up here." })))
         .child(Scrollbar.vertical("inbox-sb").absolute().inset_0()))
       // Answered stays pinned at the bottom, outside the scroll, so it does not move as cards come and go.
       .when(this.state.answered.length > 0, (el) => el.child(v_flex().flex_none().pb(8).border_t(1).border_color(t.border).bg(t.background)

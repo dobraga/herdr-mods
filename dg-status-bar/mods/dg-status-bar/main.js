@@ -901,7 +901,8 @@ export default class WorkspaceStatusUsage extends View {
       }
       return { total, mine, review, alert, configured };
     })();
-    const prsPanelOpen = shared("nav.view")?.id === "prs";
+    const nav = shared("nav.view");
+    const prsPanelOpen = nav?.side === "prs" && !nav?.collapsed;
     const list = agentsOn(agents(), shared("space-folders.machine"));
     const needs = list.filter((a) => a.status === "blocked").length;
     const usageOn = machineOn(shared("space-folders.machine"));

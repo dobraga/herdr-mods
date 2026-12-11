@@ -53,7 +53,7 @@ For the header, use the same block without `props` (the author's layout keeps th
 - Dragging the sidebar under 160px wide also switches to the rail: icon-only rows with tooltips, and the header keeps just the toggle.
 - Footer: Settings opens `dg-settings`, Add machine opens `machine-add`.
 - An accent dot appears on Settings when an update is ready.
-- The last expanded width is kept in the shared keys `sidebar.width` and `sidebar.collapsed`. There are no other settings.
+- The last expanded width is kept in the shared keys `sidebar.width` and `sidebar.collapsed`. There are no other settings. When the layout has the icon `rail` (`dg-nav`), the brand click runs `dg-nav.toggle-side` instead, which collapses or restores the side bar.
 
 ## Requirements
 

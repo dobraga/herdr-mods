@@ -4,7 +4,7 @@
 
 A top tab bar for Herdr's window. It lists the tabs of the active space (or of the whole Spaces group, when the `dg-spaces` mod groups tabs across spaces). Each tab shows a program or file-type icon, a live title and a close button, with a colored border and corner dot when an agent in that tab is blocked or done, and a spinner while it works.
 
-The bar also holds a "+" dg-new-tab button, and window buttons (the views of the main area are in the left nav, `dg-nav`). Dragging a tab onto another tab or onto the content joins them as a split.
+The bar also holds a "+" dg-new-tab button, and window buttons (the views of the main area are in the icon rail, `dg-nav`). Dragging a tab onto another tab or onto the content joins them as a split.
 
 Derived from Herdr's tabs mod (Apache-2.0), see [NOTICE](../NOTICE).
 
@@ -57,7 +57,7 @@ Optional keys for next/previous tab:
 - Mouse wheel or touchpad pans the strip only; it never changes the selected tab.
 - `dg-tabs.next` / `dg-tabs.prev` select the next or previous tab, wrapping.
 - Drag a tab onto the edge of another tab to reorder. Drop it on the middle of a tab in the same space, or below the bar, to join it as a split to the right (hold Shift, or release in the bottom of the content, for a split below). A failed merge shows a "Tab not moved" toast.
-- `Ctrl+Shift+F` (the `search` command) shows the Changes view in Search mode through `dg-nav.view:changes`.
+- `Ctrl+Shift+F` (the `search` command) opens the Files side panel in Search mode through `dg-nav.view:files`.
 - "+" opens the `dg-new-menu` popup. Window buttons (minimize, maximize, close) appear only when the window reports them.
 - Settings read from `files-tabs.settings` (written by dg-settings): `closePreview`, `materialIcons`, `tabMaxWidth` (default 170px).
 

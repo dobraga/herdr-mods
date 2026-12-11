@@ -4,7 +4,7 @@
 
 A sidebar list of every running agent, grouped by space or sorted by urgency (Needs you, Done, Working, Idle). It is Herdr's own agents list with one change: each row's agent icon carries its status as a small badge (a spinner while working, a green dot when done) instead of a separate status glyph on the right. Sub-agents hang under their parent in a tree, and the sidebar can shrink to a narrow numbered rail.
 
-Above the list, up to three alert cards (then "+N more") flag what needs a look: a usage window at critical, low or full disk (from the status bar's `status.signals`), an agent waiting for you for 10 minutes, idle or done for 60, or working for 45. A usage card opens the Usage view; an agent card focuses that agent and shows the Terminals view; × hides a card until its agent changes state or its usage window resets. Needs `dg-status-bar` for the usage and disk cards and `dg-nav` for the clicks.
+Agents watches what needs a look and publishes it as alerts for the Inbox to show (it no longer draws them itself): a usage window at critical, low or full disk (from the status bar's `status.signals`), an agent waiting for you for 10 minutes, idle or done for 60, or working for 45. It publishes every undismissed card as `agents.alerts` once a second, also while another side panel hides the Agents list, and owns the dismissals: the Inbox's × sends `dg-agents.dismiss-alert:<id>` and the card stays hidden until its agent changes state or its usage window resets. The Inbox shows the first three cards and counts the rest. Needs `dg-status-bar` for the usage and disk cards and `dg-inbox` to show them.
 
 Derived from Herdr's agents mod (Apache-2.0), see [NOTICE](../NOTICE).
 

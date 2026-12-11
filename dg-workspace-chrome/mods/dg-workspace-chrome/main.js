@@ -16,6 +16,8 @@ const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 
 // To the rail (on macOS wide enough for the traffic lights), or back to the width it had.
 function toggleSidebar() {
+  // With the icon rail, the brand collapses or restores the side bar (dg-nav owns it).
+  if (find(layout(), "rail")) { run("dg-nav.toggle-side"); return; }
   const width = find(layout(), "sidebar")?.size?.px;
   if (!narrow()) setShared("sidebar.width", width);
   // Mods edited before the rail went by width still read the flag.

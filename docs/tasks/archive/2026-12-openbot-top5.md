@@ -1,6 +1,6 @@
 # Plan: a left nav replaces the right panel, plus Usage, alerts, Dashboard, skill usage and pins (ideas from openbot)
 
-Status: checks pass (V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, owns) on 2026-12-11; validated by checks only, NOT tested live.
+Status: superseded by plan-openbot-rail on 2026-12-11; M1-M8 moved or obsolete. Earlier: checks pass (V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, owns) on 2026-12-11; validated by checks only, NOT tested live.
 
 ## Goal
 
@@ -371,9 +371,11 @@ Add mod table rows for dg-nav, dg-usage and dg-dashboard in the `[`dg-x`](dg-x/R
 - [x] T10 Skills costs (V10)
 - [x] T11 README (V11)
 - [x] T13 Settings keeps pins and sections (V12)
-- [ ] Manual M1-M8 (live)
+- [x] Manual M1-M8 (live): superseded by plan-openbot-rail on 2026-12-11; M1-M8 moved or obsolete
 
 ## As built at close
+
+Superseded by: plan-openbot-rail (2026-12-11). Checks: old V4 → plan-openbot-rail V2; old V5 → plan-openbot-rail V5, and its Inbox part → plan-openbot-rail V4; old V7 → plan-openbot-rail V4; old V11 → plan-openbot-rail V6; V3 stays true (the mockup is kept and marked superseded); V1, V2, V6, V8, V9, V10 and V12 are unchanged. Manual: M1, M2 and M4 obsolete (M4's page part → plan-openbot-rail M4); M3 → plan-openbot-rail M2; M5 → plan-openbot-rail M5; M6 → plan-openbot-rail M6; M7 → plan-openbot-rail M7; M8 → plan-openbot-rail M8.
 
 Deviations, as run (2026-12-11, branch `feat/openbot-top5`, commits 798c392, 92fdd96, 1c106ef, e3fa1d9, f86f605):
 - Approval added: Gate A; Usage for Codex, OpenCode and Antigravity. T2 found no token data for those three (`no-go`), so only Antigravity plan limits (`agy usage --json`, verdict `antigravity-limits: go`) ship; token columns show "n/a".

@@ -55,7 +55,7 @@ export default class TabsFolders extends View {
         for (;;) {
           const cmd = String(await nextCommand()).split(".").pop();
           if (cmd === "next" || cmd === "prev") this.step(cmd === "next" ? 1 : -1);
-          if (cmd === "search") { setShared("dg-changes.ask", { mode: "search", at: Date.now() }); run("dg-nav.view:changes"); }
+          if (cmd === "search") { setShared("dg-changes.ask", { mode: "search", at: Date.now() }); run("dg-nav.view:files"); }
           cx.notify();
         }
       });

@@ -1,6 +1,6 @@
 # Plan: an icon rail and a resizable side bar replace the text nav
 
-Status: draft, waiting for approval.
+Status: checks pass (V1, V2, V3, V4, V5, V6, owns) on 2026-12-11; validated by checks only, NOT tested live.
 
 ## Goal
 
@@ -228,6 +228,13 @@ Edits of Decision 9, each one line or a small block. Docs per the Scope rule; `d
 - T5: existing dg-tabs and dg-status-bar suites; V5's `rg`.
 - T6: V6 (docs, archive, every touched suite).
 
+## As built
+- T1 verdicts: select, handle, hide, state kept; `rail-render` and `Tooltip` stayed `needs-live`, so T2 was built on the documented `stop_propagation` opt-out and M1 is checked live with M2. If clicks start a window drag, drop `window_drag` from the rail.
+- T4: dg-agents also got a 1 s timer that runs `track()` itself; `inbox.count` is published by a separate 1 s timer in dg-inbox. Both run while hidden (M5 checks the cost).
+- Known caveats: Files comes back as Changes after an app restart (the layout cannot tell them apart; fix needs `rail.state`); the id `spaces` appears twice in the layout (container and dg-spaces block; rename the inner one if Herdr complains, which loses the saved split); dg-tasks and dg-inbox chip rows clip at 220-280 px (M3, follow-up plan); `segmented()` in `look.js` never wraps.
+- dg-agents `toggleSidebar` now runs `dg-nav.toggle-side` when a rail exists (session edit, `dg-agents/mods/dg-agents/main.js`).
+Planner: strong/medium, 208k tokens, explorers 6, follow-ups 0, consult 0, plan-review 1/15/7.
+
 ## Manual steps
 
 - M1 (only if a T1 verdict is `needs-live`): run T1 steps 2-4 with the person watching, then fill in the verdicts.
@@ -242,12 +249,21 @@ Edits of Decision 9, each one line or a small block. Docs per the Scope rule; `d
 
 ## Todo
 
-- [ ] T1 spike verdicts (V1)
-- [ ] T2 rail, layout, keys (V2)
-- [ ] T3 dg-changes follows the rail (V3)
-- [ ] T4 alerts in the Inbox (V4)
-- [ ] T5 callers (V5)
-- [ ] T6 docs, old plan archived (V6)
+- [x] T1 spike verdicts (V1)
+- [x] T2 rail, layout, keys (V2)
+- [x] T3 dg-changes follows the rail (V3)
+- [x] T4 alerts in the Inbox (V4)
+- [x] T5 callers (V5)
+- [x] T6 docs, old plan archived (V6)
 - [ ] Manual M1-M8 (live)
 
 ## As built at close
+
+## Baseline
+```text
+7966ec8a6b7c4fc654c2730d7c891f4296d369c0
+ M docs/tasks/plan-session-hibernate.spec.md
+?? docs/tasks/archive/2026-12-remote-media-preview.md
+?? docs/tasks/plan-quick-open-files-tab.md
+?? docs/tasks/plan-workflow-canvas.md
+```

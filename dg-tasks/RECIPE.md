@@ -1,6 +1,6 @@
 # Tasks
 
-A view for the folder you are working in, opened from the left nav (`dg-nav`, under Work). It lists the scripts it finds there (npm/bun/pnpm/yarn, make, just, pyproject), lets you save your own shell commands, agent prompts and chained "sets" of those, run them now or on a cron schedule, and shows what ran, what failed and what is coming next. Scheduling and background runs are done by a separate program, `herdr-tasks`; the view is its front end.
+A view for the folder you are working in, the Tasks panel of the side bar, opened from the rail (`dg-nav`). It lists the scripts it finds there (npm/bun/pnpm/yarn, make, just, pyproject), lets you save your own shell commands, agent prompts and chained "sets" of those, run them now or on a cron schedule, and shows what ran, what failed and what is coming next. Scheduling and background runs are done by a separate program, `herdr-tasks`; the view is its front end.
 
 ![Tasks](preview.png)
 

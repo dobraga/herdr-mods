@@ -7,7 +7,7 @@ import { normalizeRemoteSlug, discoverRepoRoots, repoName } from "./repos.js";
 import { sameTarget, retarget } from "./slots.js";
 import { newHistory, sync, loadMore, detail, resolve, FILES } from "./history.js";
 import { historyBody } from "./history-view.js";
-import { parseMode, revealTarget, repoFor, folderName, takeAsk } from "./files-model.js";
+import { parseMode, revealTarget, repoFor, folderName, takeAsk, modeForSide, chipsForSide } from "./files-model.js";
 import { FileTree } from "./files-tree.js";
 import { rgArgs, gitGrepArgs, parseOutput, groupByFile, highlightRanges } from "./search.js";
 import { searchBody } from "./search-view.js";
@@ -102,10 +102,10 @@ const BUSY_RETRY_MS = 2000; // after a refresh refused as busy (exec-limit.js)
 const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
 
 // `line` (with `query`) also writes slot.jump {path, line, query, seq} so dg-file-view scrolls to the match; a reused slot is always rewritten.
-// Outside the Terminals view's side copy (props.side), the file opens as a tab, so `toTerminals` then shows the Terminals view.
-function openFileTab(args, toTerminals = false) {
+// A file always opens as a tab in the main area, so Terminals is shown (a page may be open beside the side bar).
+function openFileTab(args) {
   openFileTabIn(args);
-  if (toTerminals && args.spaceId && args.root && args.path) run("dg-nav.view:terminals");
+  if (args.spaceId && args.root && args.path) run("dg-nav.view:terminals");
 }
 
 function openFileTabIn({ spaceId, kind, path, root, on, name, pin, stage = null, commit = null, line = null, query = "" }) {
@@ -183,7 +183,7 @@ function activeOpenDiff(spaceId, root, on) {
 export default class ChangesTabs extends View {
   init(_props, cx) {
     const p = props() ?? {};
-    this.side = Boolean(p.side);
+    this.navSide = null; // the rail's side-bar panel (shared "nav.view".side): files or changes
     if (p.contextMenu) {
       this.contextMenu = { ...p.contextMenu, overlay: p.overlay };
       return;
@@ -221,7 +221,7 @@ export default class ChangesTabs extends View {
     this.askPane = null; // the pane that had the keyboard when Search was asked for; Esc gives it back
     this.handle = cx.focus_handle();
     // The Files tab's tree (files-tree.js): one per panel copy, never in popups.
-    this.tree = new FileTree({ location, key, repoStatus, openFileTab: (a) => openFileTab(a, !this.side), openMenu: (entry) => this.openMenu(entry) });
+    this.tree = new FileTree({ location, key, repoStatus, openFileTab, openMenu: (entry) => this.openMenu(entry) });
     // files-tabs.reveal records written before this copy started are stale (kept in shared.json).
     this.revealSince = Date.now();
     this.revealApplied = 0;
@@ -499,7 +499,7 @@ export default class ChangesTabs extends View {
     });
   }
 
-  openTab(args) { openFileTab(args, !this.side); }
+  openTab(args) { openFileTab(args); }
 
   pick(r, path, pin, stage) {
     const name = (path.split("/").pop() || path) + (stage === "staged" ? " (staged)" : "");
@@ -1022,7 +1022,7 @@ export default class ChangesTabs extends View {
               .hover((s) => s.bg(t.hover))
               .on_click(() => {
                 closeOverlay(overlay);
-                openFileTab({ spaceId, kind: "open-with", path, root, on, name, pin: false }, true);
+                openFileTab({ spaceId, kind: "open-with", path, root, on, name, pin: false });
               })
               .child("Open with…"),
           ),
@@ -1033,6 +1033,17 @@ export default class ChangesTabs extends View {
     if (key() !== this.context) this.refresh(cx);
     else this.refreshIfDue(cx);
     const loc = location();
+    // The rail's Files or Changes picks the mode (and its chips); a dg-changes.ask or a reveal below still wins for its own mode.
+    const navSide = shared("nav.view")?.side ?? null;
+    if (navSide !== this.navSide) {
+      this.navSide = navSide;
+      const next = modeForSide(navSide, this.mode);
+      if (next !== this.mode) {
+        this.mode = next;
+        if (next !== "search") { try { localStorage.setItem(MODE_KEY, next); } catch {} }
+        this.syncHistory(cx);
+      }
+    }
     // A files-tabs.reveal for this space and folder (dg-file-picker Shift+Enter) switches to Files, in this same render
     // (no notify from render); the tree applies it in body() below, after any re-root.
     const reveal = revealTarget(shared("files-tabs.reveal"), {
@@ -1375,13 +1386,13 @@ export default class ChangesTabs extends View {
         ],
       }))
       .child(
-        h_flex().flex_none().px(14).pb(10).border_b(1).border_color(t.border).child(
+        h_flex().flex_none().flex_wrap().px(14).pb(10).border_b(1).border_color(t.border).child(
           segmented(t, "changes-mode", [
             { value: "files", label: "Files", id: "changes-mode-files" },
             { value: "changes", label: "Changes", id: "changes-mode-changes", count: fileCount },
             { value: "history", label: "History", id: "changes-mode-history" },
             { value: "search", label: "Search", id: "changes-mode-search" },
-          ], this.mode, (v, cx) => this.setMode(v, cx)),
+          ].filter((o) => chipsForSide(this.navSide).includes(o.value)), this.mode, (v, cx) => this.setMode(v, cx)),
         ),
       )
       .when(changesMode && Boolean(single) && !single.error, (el) => el.child(branchBar(single)))

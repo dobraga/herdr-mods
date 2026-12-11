@@ -12,7 +12,7 @@ dg-skills never edits files itself. Maintenance actions run `skill_usage.py`; pl
 
 1. Install the mod (see below).
 2. Add it as a block in the `views` stack of your layout (see "Place it").
-3. Open Skills in the nav: the Skills tab lists the skills of the focused folder, with a `project` or `global` badge.
+3. Open Skills on the rail: the Skills tab lists the skills of the focused folder, with a `project` or `global` badge.
 4. Optional, for maintenance: have `~/.claude/hooks/skill_usage.py` (the skill usage engine from the author's dotfiles) and `herdr-tasks` installed. Without the script the Maintenance section is simply not shown.
 
 ## Install
@@ -38,7 +38,7 @@ This links the mod into `~/.config/herdr-app/mods`; run `git pull` to update it.
 { "id": "skills", "type": "block", "content": { "mod": "dg-skills" } }
 ```
 
-The block id is `skills`: it is the `skills` view of dg-nav, reached from the nav or with `ctrl-space 8`. In the author's layout it sits in the `views` stack next to Terminals, Changes, PRs, Tasks, Inbox, Dashboard and Usage.
+The block id is `skills`: it is the `skills` view of dg-nav, reached from the rail or with `ctrl-space 9`. In the author's layout it sits in the `views` stack next to Terminals, Dashboard and Usage.
 
 </details>
 

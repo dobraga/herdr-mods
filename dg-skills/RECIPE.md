@@ -93,7 +93,7 @@ Shared state and sibling mods:
 - Reads `shared("nav.view")` (`{id}`; the token scan runs only while it is `skills`).
 - Reads `shared("loadout.tab")` (see How it behaves). Needs `mods/dg-inbox` only if you want its click to land here.
 - Reads and writes `shared("file-view.slots")` (the same slot map the `dg-files` and `dg-file-view` mods use) and opens tabs with `mod: "dg-file-view"` and props `{slotId, spaceId, tabId: null, kind: "file", path, root, on, name, preview: true, updatedAt, beforeTabs}`. Needs `mods/dg-file-view` (and ideally `dg-files`) present; without them skill/Open clicks create a tab for a missing mod.
-- Provides: the `dg-skills` view. `dg-nav` shows it as the `skills` view (nav entry, `ctrl-space 8`) when the layout's `views` stack has a `skills` block holding `dg-skills`.
+- Provides: the `dg-skills` view. `dg-nav` shows it as the `skills` view (rail entry, `ctrl-space 9`) when the layout's `views` stack has a `skills` block holding `dg-skills`.
 
 Art: one SVG icon, no images, no network assets.
 

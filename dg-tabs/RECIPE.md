@@ -1,6 +1,6 @@
 # Tabs (folders)
 
-A top tab bar for Herdr's window. It lists the tabs of the active space, or of the active tab's whole sidebar group (a space, or a worktree) when the Spaces mod groups tabs across spaces. Each tab shows a program or file-type icon, a live title and a close button. The bar also holds a dg-new-tab "+" button, and window buttons. The views of the main area (Changes, PRs, Tasks, Inbox, Skills and more) are in the left nav, `dg-nav`, not in this bar. Dragging a tab onto another tab or onto the content joins them as a split.
+A top tab bar for Herdr's window. It lists the tabs of the active space, or of the active tab's whole sidebar group (a space, or a worktree) when the Spaces mod groups tabs across spaces. Each tab shows a program or file-type icon, a live title and a close button. The bar also holds a dg-new-tab "+" button, and window buttons. The views of the main area (Changes, PRs, Tasks, Inbox, Skills and more) are behind the icon rail, `dg-nav`, not in this bar. Dragging a tab onto another tab or onto the content joins them as a split.
 
 ![Tabs (folders)](preview.png)
 
@@ -27,7 +27,7 @@ One bar, `size_full`, `bg t.chrome`, 1px bottom border `t.border`, 10px side pad
 - Preview tabs close automatically when another tab becomes active in the same space, unless `files-tabs.settings.closePreview === false`.
 - Wheel or touchpad: pans the strip only, one tab per notch or per 40px of swipe; never selects. The strip scrolls to keep the active tab visible and tracks its own pixel offset (`scroll_to_item` leaves visible items alone).
 - Mod commands `*.next` / `*.prev` (via `nextCommand()`, skipped when `checking()`): select the next/previous tab in the shown list, wrapping, skipping tabs with `settled` true, selecting its space first if needed.
-- Mod command `*.search` (bound to Ctrl+Shift+F): sets `dg-changes.ask` to `{mode: "search"}` and runs `dg-nav.view:changes`, which shows the Changes view. Without `dg-nav`, nothing is shown.
+- Mod command `*.search` (bound to Ctrl+Shift+F): sets `dg-changes.ask` to `{mode: "search"}` and runs `dg-nav.view:files`, which opens the Files side panel (Search mode). Without `dg-nav`, nothing is shown.
 - Drag a tab:
   - Dropped on the edge quarters of another tab: reorder (`tab.move` with index = target index + 1 within a space; `space.move` across spaces).
   - Dropped on the middle half of another tab in the same space: joins it as a split to its right, or under it with Shift. The target is then selected.
@@ -50,7 +50,7 @@ Shipped mods and assets used: `menu` (tab context popup), `pane` (`mods/pane/clo
 Sibling mods in this repo it talks to (all optional; each degrades to nothing when absent): `dg-new-menu` (the "+" popup), `dg-files` (context popup, settings), `dg-file-view` (owns `file-view.slots`), `dg-spaces` (`tabGroups`, `profile`), and `dg-nav` (the `search` command shows its Changes view).
 
 Herdr functions imported: `spaces, agents, panes, run, openOverlay, theme, window, shared, setShared, layout, settings, nextCommand, checking, exec, hc, notify`; plus Node `crypto.randomBytes`.
-- `run` commands: `space.select`, `tab.select`, `tab.close`, `tab.rename`, `tab.move`, `space.move`, `dg-nav.view:changes`, `window.minimize`, `window.maximize`, `window.close`.
+- `run` commands: `space.select`, `tab.select`, `tab.close`, `tab.rename`, `tab.move`, `space.move`, `dg-nav.view:files`, `window.minimize`, `window.maximize`, `window.close`.
 - `hc label <terminal> herdr.tab=<tabId>` (via `hc()`), and JSON-RPC `doc.get` / `doc.set` on document `herdr-app` (optimistic `version`, retried up to 2 times on `conflict`), sent by running `exec("/bin/sh", ["-c", "... | hc connect"])` after a `hello` request.
 
 `shared()` keys read: `space-folders.tabGroups` (tabId to group id), `space-folders.profile`, `file-view.slots` (slotKey to `{tabId, kind, path, root, preview}`), `files-tabs.settings` (`closePreview`, `materialIcons`, `tabMaxWidth`), `dg-changes.ask` is written (`{mode: "search", at}`).
@@ -64,7 +64,7 @@ Differences from upstream tabs:
 - Wheel pans the strip (40px swipe threshold, `this.w`/`this.off` tracking, `reveal()`) instead of switching tabs (`tab.next`/`tab.prev`); next/prev tab moved to `nextCommand()` handling.
 - File-view tabs: Material icons, "preview" chip, auto-close of previews, double-click to pin, file-specific right-click popup, `tabMaxWidth` setting.
 - Drag and drop: join as split (middle half of a tab, below the bar, Shift for down), cross-space `space.move`; implemented in `move.js` plus `rpc`/`moveTabToSplit`.
-- Panel buttons (PRs, Skills, Tasks, Inbox, per-space remembered panel) were added, then moved to the left nav (`dg-nav`) and removed from the bar.
+- Panel buttons (PRs, Skills, Tasks, Inbox, per-space remembered panel) were added, then moved to the icon rail (`dg-nav`) and removed from the bar.
 - "+" opens `dg-new-menu` popup (250x512); window buttons use `window.buttons`/`platform`, mac traffic-lights padding.
 
 Derived from Herdr's tabs mod (Apache-2.0), see ../NOTICE.

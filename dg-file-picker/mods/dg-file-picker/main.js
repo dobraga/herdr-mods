@@ -570,7 +570,7 @@ export default class FilePicker extends View {
       dir: dirPath,
       seq: Date.now(),
     });
-    run("dg-nav.view:changes");
+    run("dg-nav.view:files");
   }
 
   rows() {
