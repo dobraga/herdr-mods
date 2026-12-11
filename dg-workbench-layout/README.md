@@ -2,7 +2,7 @@
 
 ![dg-workbench-layout in Herdr](preview.png)
 
-A Herdr layout for working with several projects and agents at once. A sidebar groups your spaces in colored folders and lists every running agent by urgency. A tab bar sits over the terminals and carries five tool panels (Explorer, with its Files, Changes and History tabs; PRs, Loadout, Tasks and Inbox), and a status bar at the bottom shows the branch, PR and CI state, agent count, usage and system load.
+A Herdr layout for working with several projects and agents at once. A sidebar groups your spaces in colored folders and lists every running agent by urgency. A nav at the top of the sidebar switches the main area between full-page views (Terminals, Changes, PRs, Tasks, Inbox, Dashboard, Usage and Skills), and a status bar at the bottom shows the branch, PR and CI state, agent count, usage and system load.
 
 It is built from the `dg-*` mods of this repo, each installed from its own folder.
 
@@ -10,7 +10,7 @@ It is built from the `dg-*` mods of this repo, each installed from its own folde
 
 1. Install the layout and its mods (see below).
 2. Pick `dg-workbench-layout` in Herdr's own Settings (Ctrl+, then Native settings, Look page).
-3. Open a project in a space, and click Explorer, PRs, Loadout, Tasks or Inbox in the tab bar to open a panel. In the Explorer panel, the Files, Changes and History chips switch its mode.
+3. Open a project in a space, and click Changes, PRs, Tasks, Inbox or Skills in the nav to open that view; Terminals brings the terminals back. In the Changes view, the Files, Changes and History chips switch its mode.
 
 ## Install
 
@@ -41,17 +41,16 @@ This links every `dg-*` mod into `~/.config/herdr-app/mods/`, links the layout a
 
 ## Usage
 
-- **Sidebar:** spaces in folders on top (`dg-spaces`), agents by urgency below (`dg-agents`), Settings and Add machine at the bottom (`dg-workspace-chrome`).
-- **Tab bar:** the tabs of the active space, the `+` button, and one button per panel with live badges (`dg-tabs`).
-- **Panels:** one at a time on the right. The Explorer panel (`dg-changes`) holds the Files tree, the changes and the history, and each panel follows the focused terminal's folder, so every space shows its own files, changes and pull requests.
+- **Sidebar:** the nav on top (`dg-nav`), spaces in folders (`dg-spaces`), agents by urgency below (`dg-agents`), Settings and Add machine at the bottom (`dg-workspace-chrome`).
+- **Views:** one at a time in the main area, picked in the nav. Terminals is the tab bar (`dg-tabs`) over the terminal panes, with an optional Changes split on its right (the nav's `split` button). Changes (`dg-changes`) holds the Files tree, the changes and the history; PRs, Tasks, Inbox, Dashboard, Usage and Skills each fill the area. Each view follows the focused terminal's folder, so every space shows its own files, changes and pull requests.
 - **Status bar:** branch, PR chip and CI state, agent count, Claude and Antigravity usage, and CPU, memory, disk and network (`dg-status-bar`).
-- **Keys:** `ctrl-p` Quick Open, `ctrl-t` new tab, `ctrl-,` Settings, `alt-up` and `alt-down` previous and next space.
+- **Keys:** `ctrl-space 1` to `ctrl-space 8` the views in nav order, `ctrl-p` Quick Open, `ctrl-t` new tab, `ctrl-,` Settings, `alt-up` and `alt-down` previous and next space.
 
 ## Requirements
 
 - The `dg-*` mods of this repo (`./install.sh --setup` links them all; the agent install adds each from its folder).
 - [herdr-chat](https://github.com/dobraga/herdr-chat) for `new-chat` and `chat-menu`, which the layout uses for the floating new-chat block and the terminal menu. Without `new-chat` Herdr shows its own layout and lists what is missing.
-- `bun` for the Tasks scheduler (`./install.sh` installs it as a login service); `gh` for the PRs panel.
+- `bun` for the Tasks scheduler (`./install.sh` installs it as a login service); `gh` for the PRs view.
 - Written against Herdr 0.1.10 layouts.
 
 See [RECIPE.md](RECIPE.md) for how it is built.
