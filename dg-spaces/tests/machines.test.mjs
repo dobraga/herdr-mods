@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { machineChoices, showMachinePicker, pickMachine, profilesFor } from "../mods/dg-spaces/machines.js";
+import { machineChoices, showMachinePicker, pickMachine, profilesFor, machineSwitch, chipLabel } from "../mods/dg-spaces/machines.js";
 
 test("nothing added: only this computer, no dropdown", () => {
   expect(machineChoices([], [])).toEqual([""]);
@@ -36,4 +36,35 @@ test("profilesFor: own list, else this computer's, else the defaults", () => {
   expect(profilesFor({ "": { profiles: L } }, "vps", D)).toBe(L);
   expect(profilesFor({ "": { profiles: L }, vps: { profiles: R } }, "vps", D)).toBe(R);
   expect(profilesFor({}, null, D)).toBe(D);
+});
+
+const n = (k) => ["", ...Array.from({ length: k - 1 }, (_, i) => `m${i}`)];
+
+test("machineSwitch: one machine is none whatever the setting", () => {
+  for (const st of ["auto", "chips", "dropdown"]) expect(machineSwitch(st, [""])).toBe("none");
+});
+
+test("machineSwitch auto: chips with 2, dropdown with 3 and 4", () => {
+  expect(machineSwitch("auto", n(2))).toBe("chips");
+  expect(machineSwitch("auto", n(3))).toBe("dropdown");
+  expect(machineSwitch("auto", n(4))).toBe("dropdown");
+});
+
+test("machineSwitch chips and dropdown are kept", () => {
+  expect(machineSwitch("chips", n(5))).toBe("chips");
+  expect(machineSwitch("dropdown", n(2))).toBe("dropdown");
+});
+
+test("machineSwitch: an unknown setting counts as auto", () => {
+  for (const st of [undefined, "x"]) {
+    expect(machineSwitch(st, n(2))).toBe("chips");
+    expect(machineSwitch(st, n(3))).toBe("dropdown");
+  }
+});
+
+test("chipLabel: Local, short names whole, long ones cut", () => {
+  expect(chipLabel("")).toBe("Local");
+  expect(chipLabel("server")).toBe("server");
+  expect(chipLabel("production-box")).toBe("productio…");
+  expect(chipLabel("0123456789")).toBe("0123456789");
 });

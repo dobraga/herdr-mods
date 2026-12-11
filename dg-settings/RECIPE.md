@@ -13,7 +13,7 @@ A 900x640 modal dialog with a left nav and a scrolling body. It holds the settin
 - Files & Explorer: a "Diff" group with highlight opacity and the Diff layout Auto/Unified/Split pills (stored as `diffLayout`, default auto). Also accordion, follow active, material icons, close previews, tab width 80-400px, ignored names list, plus a toggle to apply the ignore list to Search in Project and the Files panel (stored as `quickOpenIgnore` and `ignoreEverywhere`, default on).
 - Status bar: item toggles, gauge style, thresholds, system monitor intervals. Tasks: time limit, catch-up window, toast level. Inbox: ask cards, per-profile agent/model/effort for detection, sources, toasts, retention.
 - Sessions: a toggle for resuming sessions after a restart (`autoResume`, default on), and a toggle for hibernating idle Claude sessions with 10/20/30/60 min idle pills.
-- Spaces: a "Sidebar" group with the "Spaces list style" pills (Tree, Compact).
+- Spaces: a "Sidebar" group with the "Spaces list style" pills (Tree, Compact) and the "Machine switcher" pills (Auto, Chips, Dropdown; stored as `machineSwitch`, default auto).
 - Herdr Chat: 3 toggles plus "Open Chat Launcher".
 - GitHub & Bitbucket: a profile rail (164px) and an editor: profile name, auto-detect, a GitHub card (gh accounts, browser login with one-time code, org and repo filters, Test), a Bitbucket card (env-var, basic or bearer auth, workspace, repos, Test), poll interval and alert toggles, "Save & Sync".
 - Status colors: connected/ok `t.ansi2`, connecting `t.working`, needs login or failed `t.blocked`, errors `t.ansi1`. No agent statuses are shown.
@@ -22,7 +22,7 @@ A 900x640 modal dialog with a left nav and a scrolling body. It holds the settin
 
 - Opens on Files & Explorer, or on `props().section` (one of the section ids: files, usage, tasks, inbox, sessions, spaces, chat, git). `props().selectProfile` preselects a profile in the git tab. Esc closes the dialog, or first closes an open font list or rename box. Opening a page runs `openSection`, which loads its file.
 - Machine dropdown (dg-spaces, shared `space-folders.machine`): only the GitHub & Bitbucket tab (profiles and accounts), the Tasks tab (the settings file the remote's `herdr-tasks` reads) and the Inbox tab's profile list follow it. They reach the machine through `machine-io.js` (`exec` with `on`; the forge helper is staged there and run with `python3`). The Inbox settings file stays local, as does every other section: it is this computer's own Herdr file.
-- Sidebar style: sets shared `space-folders.settings` live and writes `data/space-folders/settings.json`.
+- Sidebar style and machine switcher: set shared `space-folders.settings` live (merged, other keys kept) and write `data/space-folders/settings.json`.
 - Status bar, Files, Tasks, Inbox, Sessions: each change saves its own JSON file under `data/<mod>/settings.json` (Inbox and Sessions debounced 400ms, other keys kept). Files and Status bar also publish the shared keys so other mods update immediately.
 - Sessions tab: reads and writes `data/dg-session-restore/settings.json` (read by dg-session-restore).
 - Inbox tab: offers only agents found on PATH (`claude`, `agy`). Model lists: Claude uses a fixed list (Fable 5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5); others use `<agent> models` when `--help` lists a `models` command. Effort levels come from the `--effort (...)` line of `--help`. Per-level model ids like `x-low`/`x-high` are folded into one model plus a segmented effort bar. Profile choices fall back to "Use default".

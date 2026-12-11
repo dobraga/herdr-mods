@@ -892,30 +892,38 @@ export default class SettingsCustom extends View {
     });
   }
 
-  // Read live by space-folders; the file seeds it after a restart.
+  // Spaces settings are read live by space-folders from this shared value; the file seeds it after a restart.
+  updateSpacesSettings(patch, cx) {
+    const next = { ...(shared("space-folders.settings") ?? {}), ...patch };
+    setShared("space-folders.settings", next);
+    cx.notify();
+    cx.spawn(async () => {
+      try {
+        await fs.mkdir(`${appHome()}/data/space-folders`, { recursive: true });
+        const file = `${appHome()}/data/space-folders/settings.json`;
+        await writeTextFile(file, JSON.stringify(next, null, 2) + "\n", await readTextFile(file));
+      } catch (e) {
+        notify({ title: "Failed to save Spaces settings", body: String(e?.message ?? e), level: "error" });
+      }
+    });
+  }
+
   sidebarStylePicker(t) {
     const cur = shared("space-folders.settings")?.style ?? "tree";
-    const pick = (style, cx) => {
-      const next = { ...(shared("space-folders.settings") ?? {}), style };
-      setShared("space-folders.settings", next);
-      cx.notify();
-      cx.spawn(async () => {
-        try {
-          await fs.mkdir(`${appHome()}/data/space-folders`, { recursive: true });
-          const file = `${appHome()}/data/space-folders/settings.json`;
-          await writeTextFile(file, JSON.stringify(next, null, 2) + "\n", await readTextFile(file));
-        } catch (e) {
-          notify({ title: "Failed to save sidebar style", body: String(e?.message ?? e), level: "error" });
-        }
-      });
-    };
-    return segmented(t, "st-sidebar", [{ value: "tree", label: "Tree" }, { value: "compact", label: "Compact" }], cur, (v, cx) => pick(v, cx));
+    return segmented(t, "st-sidebar", [{ value: "tree", label: "Tree" }, { value: "compact", label: "Compact" }], cur, (v, cx) => this.updateSpacesSettings({ style: v }, cx));
+  }
+
+  // How the Spaces header switches machines (dg-spaces machines.js machineSwitch).
+  machineSwitchPicker(t) {
+    const cur = shared("space-folders.settings")?.machineSwitch ?? "auto";
+    return segmented(t, "st-machine-switch", [{ value: "auto", label: "Auto" }, { value: "chips", label: "Chips" }, { value: "dropdown", label: "Dropdown" }], cur, (v, cx) => this.updateSpacesSettings({ machineSwitch: v }, cx));
   }
 
   spacesTab(t) {
     return this.page(t, "spaces", [
       this.group(t, "st-sidebar", "Sidebar", [
         this.row(t, "Spaces list style", "Tree: a header per worktree, a split tab one pane per line. Compact: one line per tab, a split tab's panes as icons, a worktree's branch on the right.", this.sidebarStylePicker(t)),
+        this.row(t, "Machine switcher", "With a machine besides this computer. Auto: one chip per machine with 2 machines, a dropdown with 3 or more. Chips: always chips, one click each; many scroll sideways. Dropdown: a button and a list.", this.machineSwitchPicker(t)),
       ]),
     ]);
   }

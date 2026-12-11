@@ -12,7 +12,7 @@
 
 import { groupTabs, tabKey, worktreesFirst } from "./groups.js";
 import { iconFor, iconPath } from "./icon-for.js"; // copy of files-tabs' (as tabs-folders keeps one)
-import { machineChoices, showMachinePicker, pickMachine, profilesFor } from "./machines.js";
+import { machineChoices, showMachinePicker, pickMachine, profilesFor, machineSwitch, chipLabel } from "./machines.js";
 import { WC, tint, tile, iconButton, segmented, cardRow, emptyState, button, tag } from "./look.js";
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
@@ -23,6 +23,7 @@ const exec = limited(hostExec, { max: 4 });
 // Sidebar style from Settings > Spaces: "tree" (a header per worktree, split tabs one pane per line)
 // or "compact" (one line per tab, a split tab's panes as icons, a worktree's branch on the right).
 const sidebarStyle = () => shared("space-folders.settings")?.style ?? "tree";
+const machineSwitchSetting = () => shared("space-folders.settings")?.machineSwitch ?? "auto";
 
 function normalizeRemoteSlug(url) {
   const s = (url ?? "").trim();
@@ -1185,6 +1186,22 @@ export default class Spaces extends View {
       .child(svg(WC + "chevron-down.svg").size(11).flex_none().text_color(t.dim));
   }
 
+  // The machine switch as chips (Settings > Spaces > Machine switcher): one click shows that machine.
+  machineChips(t, choices) {
+    const cur = shared("space-folders.machine") ?? "";
+    const options = choices.map((name) => {
+      const state = name ? (this.machines.find((k) => k.name === name)?.state ?? "asleep") : "connected";
+      const full = name || "This computer";
+      return {
+        value: name, label: chipLabel(name), id: `machine-chip-${name || "local"}`,
+        tip: state === "connected" ? full : `${full}: ${state.replace(/_/g, " ")}`,
+        dot: state === "connected" ? t.ansi2 : t.dim,
+      };
+    });
+    return h_flex().id("machine-switch").min_w(0).overflow_x_scroll()
+      .child(segmented(t, "machine-chip", options, cur, (v) => this.pickMachine(v)));
+  }
+
   // Tell the tab bar which sidebar group each tab is listed in (only when it changed).
   publishTabGroups(rows) {
     const groups = {};
@@ -1579,11 +1596,12 @@ export default class Spaces extends View {
     const sp = spaces();
     const ps = panes();
     this.panes = ps;
-    // The machine dropdown: only with a machine besides this computer. The popup's pick comes
-    // back through shared state; the shown machine is published (null: no filter) before
-    // follow-focus and the lists read it.
+    // The machine switch: only with a machine besides this computer; chips or the dropdown by the setting
+    // (machines.js machineSwitch). A chip calls pickMachine; the popup's pick comes back through shared
+    // state. The shown machine is published (null: no filter) before follow-focus and the lists read it.
     const choices = machineChoices(this.machines, sp);
     const picker = showMachinePicker(choices);
+    const chips = picker && machineSwitch(machineSwitchSetting(), choices) === "chips";
     const pick = shared("space-folders.machinePick");
     if (pick != null) { setShared("space-folders.machinePick", null); if (picker) this.pickMachine(pick); }
     const published = picker ? pickMachine(this.machineWanted, choices) : null;
@@ -1666,7 +1684,7 @@ export default class Spaces extends View {
     }
     return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
       .when(!collapsed, (el) => el.child(h_flex().id("spaces-header").h(34).flex_none().pl(12).pr(8).gap(4).items_center()
-        .child(picker ? this.machineRow(t, choices) : div().text_size(11.5).font_medium().text_color(t.dim).child("Spaces"))
+        .child(picker ? (chips ? this.machineChips(t, choices) : this.machineRow(t, choices)) : div().text_size(11.5).font_medium().text_color(t.dim).child("Spaces"))
         .child(div().flex_1())
         .child(iconButton(t, "folder-new", WC + "folder-plus.svg", "New folder", () => this.newFolder(picker ? selMachine() : null)))
         .child(iconButton(t, "profile-manage", WC + "settings.svg", "Profiles and GitHub/Bitbucket", () => openOverlay({ mod: "dg-settings", kind: "dialog", width: 900, height: 640, props: { section: "git", selectProfile: prof } })))))

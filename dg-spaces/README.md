@@ -43,15 +43,15 @@ Optional keys to step through spaces (not shipped, add them to `keys.json`):
 
 ## Usage
 
-- **Header:** one row: the machine dropdown (with a second machine) or "Spaces" on the left; a folder-plus (new folder) and a gear (profiles, GitHub/Bitbucket) icon button on the right. Under 160px wide the sidebar shrinks to a rail with no header (number and status glyph per space).
+- **Header:** one row: the machine switch (with a second machine: chips or a dropdown) or "Spaces" on the left; a folder-plus (new folder) and a gear (profiles, GitHub/Bitbucket) icon button on the right. Under 160px wide the sidebar shrinks to a rail with no header (number and status glyph per space).
 - **Folders:** click to fold, "+" to start a space in the folder's start path, right-click for color, profile, "New space here", "Edit folder..." and "Delete folder".
 - **Edit folder:** name, profile, "Start new spaces in" and "Collect spaces from" rules (`~`, `*`, or a folder name at any depth).
 - **Drag and drop:** a space onto another space moves it; a folder onto another folder reorders it. A space joins a folder only through the folder's "+" or its rules.
-- **Machines:** with two or more machines (this computer counts, so one added with `hc machine add` is enough) a dropdown in the header row picks the machine. The list then shows that machine's spaces, folders and profiles only, and the other panels follow it. The choice is shared as `space-folders.machine`. With no machine added there is no dropdown.
+- **Machines:** with two or more machines (this computer counts, so one added with `hc machine add` is enough) the header row switches the machine. With exactly two machines (Auto) there is one chip per machine ("Local" is this computer; a green dot is connected, grey is not; the full name and state show on hover; one click shows that machine); with three or more, a dropdown. Settings > Spaces > "Machine switcher" picks Auto (that rule), Chips (always chips; many scroll sideways) or Dropdown (always the dropdown). The list then shows that machine's spaces, folders and profiles only, and the other panels follow it. The choice is shared as `space-folders.machine`. With no machine added there is no switch. Add a machine from "Add machine" in the sidebar footer.
 - **Profiles:** click an option of the switch under the header to filter the list, right-click it to rename or delete; the gear opens Settings > Git to add one. The switch follows focus unless the shared `space-folders.follow` is `false`.
 - **Rows:** a space shows its git tail (repo, branch, PR chip, ahead/behind); tabs and worktrees are listed under it. Click a tab to select its space, tab and pane. Each folder and each loose space is one card.
 - **Status:** "!" blocked, a checkmark finished, a spinner working.
-- **Style:** `tree` (default) or `compact`, set from the dg-settings mod or in `~/.config/herdr-app/data/space-folders/settings.json`.
+- **Style:** `tree` (default) or `compact`, and the machine switch `machineSwitch` (`auto` default, `chips`, `dropdown`), set from the dg-settings mod or in `~/.config/herdr-app/data/space-folders/settings.json`.
 - **Where data lives:** folders and profiles in `~/.config/herdr-space-folders.json`, one per machine: each machine has its own profiles (without a list of its own it shows this computer's).
 
 ## Requirements

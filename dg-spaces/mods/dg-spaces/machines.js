@@ -11,6 +11,16 @@ export const machineChoices = (hcMachines, spaceList) => [
 // The dropdown only shows when there is a machine besides this computer.
 export const showMachinePicker = (choices) => choices.length > 1;
 
+// How the header switches machines: "none" (only this computer), "chips" or "dropdown". setting: "auto"
+// (chips with exactly 2 machines, a dropdown with 3 or more), "chips" or "dropdown"; anything else counts as "auto".
+export const machineSwitch = (setting, choices) =>
+  !showMachinePicker(choices) ? "none"
+    : setting === "chips" || setting === "dropdown" ? setting
+    : choices.length === 2 ? "chips" : "dropdown";
+
+// A machine chip's text: "Local" for this computer, else the name cut to `max` characters (the hover label has it whole).
+export const chipLabel = (name, max = 10) => (!name ? "Local" : name.length > max ? `${name.slice(0, max - 1)}…` : name);
+
 // The machine wanted, or this computer when it is not (yet) a choice.
 export const pickMachine = (wanted, choices) => (choices.includes(wanted) ? wanted : "");
 
