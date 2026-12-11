@@ -18,7 +18,7 @@ import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { spaces, shared, window, home } from "herdr";
 import { iconFor, iconPath } from "./icon-for.js";
-import { WC, field as fieldBox } from "./look.js";
+import { WC, field as fieldBox, tint } from "./look.js";
 import { buildEntries, listFiles, cleanPathInput, isDirectPath, joinFullPath, splitParent, shortDir, expandLocalPath, probePath, quickRows, rowAction, openTarget } from "./quick-open.js";
 
 const isWindows = () => window()?.platform === "windows";
@@ -406,6 +406,7 @@ export class QuickOpen {
         .items_center()
         .rounded(7)
         .cursor_pointer()
+        .when(Boolean(openSlot?.preview), (el) => el.bg(tint(t.accent, "26")))
         .when(sel, (el) => el.bg(t.selected))
         .hover((s) => s.bg(t.hover))
         .on_click((e, cx) => this.choose(r, Boolean(e.modifiers?.shift || e.modifiers?.control || e.modifiers?.platform || (!isDir && e.click_count >= 2)), cx))
@@ -414,13 +415,10 @@ export class QuickOpen {
             ? image(iconPath(iconFor(r.name, isDir, false))).size(16).flex_none()
             : svg(`mods/dg-files/${isDir ? "folder" : "file"}.svg`).size(14).flex_none().text_color(isDir || openSlot ? t.accent : t.muted),
         )
-        .child(div().flex_none().max_w(260).truncate().font_medium().text_color(t.foreground).child(isDir ? `${r.name}/` : r.name))
+        .child(div().flex_none().max_w(260).truncate().font_medium().text_color(openSlot ? t.accent : t.foreground).child(isDir ? `${r.name}/` : r.name))
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(displayDir))
         .when(isDir && r.count != null, (el) =>
           el.child(div().px(5).rounded(4).bg(t.background).border(1).border_color(t.border).text_size(10).text_color(t.dim).child(`${r.count} ${r.count === 1 ? "item" : "items"}`)),
-        )
-        .when(Boolean(openSlot), (el) =>
-          el.child(div().px(5).rounded(4).bg(t.background).border(1).border_color(t.border).text_size(10).text_color(t.dim).child(openSlot.preview ? "preview" : "open")),
         );
     };
 
