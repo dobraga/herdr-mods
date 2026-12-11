@@ -9,7 +9,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import * as fs from "fs/promises";
-import { exec, home, theme, spaces, panes, focused, run, notify, shared, setShared, watchFolder, knownAgents, appHome, readTextFile, writeTextFile } from "herdr";
+import { exec, home, theme, spaces, panes, focused, run, notify, shared, setShared, watchFolder, knownAgents, appHome, readTextFile, writeTextFile, settings } from "herdr";
 import { taskVisible, profileNameFor, TASKS_REL, tasksNote } from "./scope.js";
 import { tasksOn, readOn, writeOn } from "./machine-io.js";
 import { highlight } from "./highlight.js";
@@ -624,22 +624,22 @@ export default class Tasks extends View {
         .on_click((_e, cx) => pick(v, cx)).child(label)));
   }
 
-  // Quiet 24 px icon button: no border, hover background. `tip` documents the action (no tooltip API).
+  // Quiet 24 px icon button: no border, hover background. `tip` is the hover label.
   iconButton(id, iconPath, tip, onClick, color) {
     const t = theme();
-    return div().id(id).size(24).flex_none().flex().items_center().justify_center().rounded(6).cursor_pointer()
+    return div().id(id).tooltip(tip).size(24).flex_none().flex().items_center().justify_center().rounded(6).cursor_pointer()
       .hover((s) => s.bg(t.hover)).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => onClick(cx))
       .child(svg(iconPath).size(13).flex_none().text_color(color ?? t.muted));
   }
 
   // Tinted accent "Run" pill with a play icon (a spinner glyph while the task runs).
-  runPill(id, running, onClick) {
+  runPill(id, running, onClick, label = "Run") {
     const t = theme();
     return h_flex().id(id).h(24).px(8).gap(5).flex_none().items_center().justify_center().rounded(7).text_size(12).font_medium()
       .bg(tint(t.accent, "1a")).text_color(t.accent).cursor_pointer().hover((s) => s.bg(tint(t.accent, "33")))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => onClick(cx))
       .child(running ? div().child("◌") : svg("mods/dg-tasks/play.svg").size(11).flex_none().text_color(t.accent))
-      .child("Run");
+      .child(label);
   }
 
   // Segmented control: one framed row, the selected option raised.
@@ -726,7 +726,7 @@ export default class Tasks extends View {
     const back = this.view.kind !== "list";
     const where = `${this.on ?? "This computer"}${this.folder ? ` · ${this.folder.split("/").filter(Boolean).pop() ?? this.folder}` : ""}`;
     return h_flex().h(46).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
-      .when(back, (el) => el.child(this.button("back", "‹", t, (cx) => { this.view = { kind: "list" }; this.form = null; cx.notify(); }, { px: 7 })))
+      .when(back, (el) => el.child(this.iconButton("back", WC + "chevron-left.svg", "Back", (cx) => { this.view = { kind: "list" }; this.form = null; cx.notify(); }, t.muted)))
       .child(div().size(26).flex_none().flex().items_center().justify_center().rounded(8).bg(tint(t.accent, "1f"))
         .child(svg("mods/dg-tasks/tasks.svg").size(14).flex_none().text_color(t.accent)))
       .child(v_flex().flex_1().min_w(0)
@@ -766,10 +766,20 @@ export default class Tasks extends View {
       .child(svg(icon).size(14).flex_none().text_color(color));
   }
 
+  section(label, n, t) {
+    return h_flex().px(14).pt(12).pb(4).gap(6).items_center().text_size(11).font_semibold().text_color(t.dim)
+      .child(label).when(n > 0, (el) => el.child(div().px(5).rounded(4).bg(t.raised).child(String(n))));
+  }
+
+  // The "running / paused / schedule · next / manual" text of a task row and of the detail title.
+  statusText(r) {
+    const nextIso = r.info?.next;
+    return this.isRunning(r.id) ? "running" : r.paused ? "paused"
+      : this.isScheduled(r) ? `${human(r.schedule.cron)}${nextIso ? ` · ${until(nextIso)}` : ""}` : "manual";
+  }
+
   renderList(t, cx) {
     const { rows, scripts } = this.model();
-    const section = (label, n) => h_flex().px(14).pt(12).pb(4).gap(6).items_center().text_size(11).font_semibold().text_color(t.dim)
-      .child(label).when(n > 0, (el) => el.child(div().px(5).rounded(4).bg(t.raised).child(String(n))));
     const showRow = (r) => this.chip === "all" || (this.chip === "scheduled" ? this.isScheduled(r) : r.kind === this.chip);
     const shown = rows.filter(showRow);
     const shownScripts = this.chip === "all" || this.chip === "script" ? scripts : [];
@@ -804,12 +814,12 @@ export default class Tasks extends View {
     const pinned = shown.filter((r) => r.pinned);
     const pinnedScripts = this.folder ? shownScripts.filter((s) => isPinnedScript(this.store, this.folder, s)) : [];
     if (pinned.length || pinnedScripts.length) {
-      col.child(section("PINNED", pinned.length + pinnedScripts.length));
+      col.child(this.section("PINNED", pinned.length + pinnedScripts.length, t));
       for (const r of pinned) col.child(this.taskRow(r, t));
       for (const s of pinnedScripts) col.child(this.scriptRow(s, t));
     }
     const others = shown.filter((r) => !r.pinned);
-    col.child(section("TASKS", others.length));
+    col.child(this.section("TASKS", others.length, t));
     if (!others.length && !pinned.length) col.child(v_flex().mx(8).my(6).py(14).gap(8).items_center()
       .child(div().size(36).flex().items_center().justify_center().rounded(10).bg(tint(t.accent, "1f")).child(svg("mods/dg-tasks/tasks.svg").size(18).flex_none().text_color(t.accent)))
       .child(div().text_size(12).text_color(t.dim).child("No tasks for this folder yet."))
@@ -818,7 +828,7 @@ export default class Tasks extends View {
     for (const r of others) col.child(this.taskRow(r, t));
     if (this.chip !== "command" && this.chip !== "prompt" && this.chip !== "scheduled") {
       const restScripts = shownScripts.filter((s) => !pinnedScripts.includes(s));
-      col.child(section("SCRIPTS", restScripts.length));
+      col.child(this.section("SCRIPTS", restScripts.length, t));
       if (!restScripts.length) col.child(div().px(14).py(4).text_size(12).text_color(t.dim).child("No package.json, Makefile, justfile or pyproject scripts found here."));
       for (const s of restScripts) col.child(this.scriptRow(s, t));
     }
@@ -848,9 +858,7 @@ export default class Tasks extends View {
 
   taskRow(r, t) {
     const running = this.isRunning(r.id);
-    const nextIso = r.info?.next;
-    const sub = running ? "running" : r.paused ? "paused"
-      : this.isScheduled(r) ? `${human(r.schedule.cron)}${nextIso ? ` · ${until(nextIso)}` : ""}` : "manual";
+    const sub = this.statusText(r);
     const detail = r.kind === "set" ? (r.steps ?? []).map((x) => { const t0 = x.kind === "task" ? this.taskById(x.ref) : null; return x.kind === "task" ? (t0 ? t0.name : "⚠ deleted") : x.kind === "prompt" ? "✦" : "$"; }).join(" → ") + ` · ${(r.steps ?? []).length} steps` : r.kind === "prompt" ? `${r.agent ?? "claude"}${r.model ? " · " + r.model : ""} · ${(r.prompt ?? "").replace(/\s+/g, " ")}` : (r.command ?? "").replace(/\s+/g, " ");
     const scheduled = this.isScheduled(r) && !r.paused;
     return h_flex().id(`task-${r.id}`).mx(8).my(3).px(10).py(8).gap(10).items_center().rounded(9).border_1().border_color(t.border).bg(t.surface ?? t.raised)
@@ -897,61 +905,107 @@ export default class Tasks extends View {
     const { rows } = this.model();
     const r = rows.find((x) => x.id === ref.id) ?? (() => { const f = Object.entries(this.store.folders).flatMap(([fo, l]) => l.map((x) => ({ ...x, folder: fo, source: "task" }))).find((x) => x.id === ref.id); return f ?? null; })();
     if (!r) return div().p(14).text_color(t.dim).child("This task is gone.");
-    const kv = (k, v) => h_flex().gap(8).text_size(12).child(div().w(78).flex_none().text_color(t.dim).child(k)).child(div().flex_1().min_w(0).truncate().child(v || "—"));
     const history = this.runs.filter((x) => x.task === r.id && x.status !== "running").slice(0, 30).map((x) => ({
       key: x.run_id, status: x.status, run: x, at: x.at,
-      info: x.error || x.reason || [x.seconds != null ? duration(x.seconds) : "", x.late_seconds ? "late" : "", x.branch ?? ""].filter(Boolean).join(" · "),
+      info: x.error || x.reason || [x.late_seconds ? "late" : "", x.branch ?? ""].filter(Boolean).join(" · "),
     }));
+    const running = this.isRunning(r.id);
     const deleting = this.deleting === r.id;
     const scheduledNow = this.isScheduled(r);
     const manage = r.source === "task";
-    return v_flex().p(14).gap(10)
-      .child(h_flex().gap(8).items_center().child(this.kindIcon(r, t)).child(div().flex_1().min_w(0).truncate().text_size(15).font_semibold().child(r.name)))
-      .child(h_flex().gap(6).flex_wrap()
+    const scheduleOn = scheduledNow && !r.paused;
+    const cardBg = t.surface ?? t.raised;
+    const moreOpen = this.runMenu === r.id;
+    const fields = [
+      ["Kind", r.kind === "prompt" ? "Agent prompt" : r.kind === "set" ? "Set of steps" : "Shell command"],
+      ["Folder", r.folder === "@*" ? "Global (all projects)" : r.folder.startsWith("@") ? `All ${profileName(r.folder.slice(1))} projects` : tilde(r.folder)],
+      ...(r.kind === "command" && r.cwd ? [["Subfolder", r.cwd]] : []),
+      ["Schedule", r.schedule ? `${human(r.schedule.cron)}${r.paused ? " (paused)" : ""}` : "manual only", scheduleOn ? t.ansi2 : r.paused ? t.dim : null],
+      ...(r.info?.next && scheduledNow ? [["Next", until(r.info.next)]] : []),
+      ...(r.kind === "prompt" ? [["Agent", `${r.agent ?? "claude"}${r.model ? " · " + r.model : ""}`], ["Permission", r.permission ?? "read-only"], ["Runs in", r.workspace === "root" ? "folder root" : "new worktree"]] : []),
+      ...(r.kind === "prompt" && r.effort ? [["Effort", r.effort]] : []),
+    ];
+    const caption = r.kind === "set" ? this.section("STEPS", (r.steps ?? []).length, t) : this.section(r.kind === "prompt" ? "PROMPT" : "COMMAND", 0, t);
+    const chip = (text) => div().flex_none().px(5).rounded(4).bg(t.raised).text_size(10).text_color(t.dim).child(text);
+    const codeBox = () => div().mx(8).my(3).p(10).rounded(7).bg(t.background).border_1().border_color(t.border).text_size(12);
+    const code = r.kind === "set"
+      ? v_flex().children((r.steps ?? []).map((x, i) => {
+          const ref = x.kind === "task" ? this.taskById(x.ref) : null;
+          const missing = x.kind === "task" && !ref;
+          const name = x.kind === "task" ? (ref ? ref.name : "task deleted") : x.kind === "prompt" ? "prompt typed in the set" : "command typed in the set";
+          const icon = x.kind === "task" ? (ref ? this.kindIcon(ref, t, t.muted, 13, true) : svg(WC + "file-text.svg").size(13).flex_none().text_color(t.ansi1))
+            : x.kind === "prompt" ? this.kindIcon({ kind: "prompt", agent: "claude" }, t, t.muted, 13, true) : svg(WC + "terminal.svg").size(13).flex_none().text_color(t.muted);
+          return v_flex().mx(8).my(2).px(8).py(6).gap(4).rounded(7).border_1().border_color(t.border).bg(cardBg).text_size(12)
+            .child(h_flex().gap(8).items_center()
+              .child(div().size(18).flex_none().flex().items_center().justify_center().rounded(5).bg(t.raised).text_size(10.5).text_color(t.dim).child(String(i + 1)))
+              .child(icon)
+              .child(div().flex_1().min_w(0).truncate().text_color(missing ? t.ansi1 : t.foreground).child(name))
+              .child(div().flex_none().text_size(10.5).text_color(t.dim).child(`[${x.id}]`))
+              .when(Boolean(i && x.when && x.when !== "always"), (el) => el.child(chip(x.when === "prev_ok" ? "if previous ok" : "if previous printed")))
+              .when(x.onFailure === "continue", (el) => el.child(chip("continues on failure"))))
+            .when(Boolean(x.input), (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(x.input)));
+        }))
+      : r.kind === "prompt" ? codeBox().text_color(t.muted).child(r.prompt || "(no prompt)")
+        : r.command ? codeBox().font_family(settings().font_family ?? "JetBrains Mono").child(colored(r.command, t)) : codeBox().text_color(t.muted).child("(no command)");
+    return v_flex().pb(10)
+      .child(h_flex().px(14).pt(12).gap(10).items_center().child(this.kindIcon(r, t))
+        .child(v_flex().flex_1().min_w(0).gap(4)
+          .child(div().truncate().text_size(15).font_semibold().text_color(running ? t.working : t.foreground).child(r.name))
+          .child(h_flex().child(this.meta("mods/dg-tasks/clock.svg", this.statusText(r))))))
+      .child(h_flex().px(14).pt(10).pb(4).gap(2).items_center()
         .child(h_flex().gap(1)
-          .child(this.button("d-run", this.isRunning(r.id) ? "Running…" : "Run", t, (cx) => { this.runMenu = null; this.runRow(r, cx); }, { solid: !this.isRunning(r.id) }))
-          .when(r.kind === "command", (el) => el.child(this.button("d-run-more", this.runMenu === r.id ? "▴" : "▾", t, (cx) => { this.runMenu = this.runMenu === r.id ? null : r.id; cx.notify(); }, { px: 6, solid: !this.isRunning(r.id) }))))
-        .when(manage, (el) => el.child(this.button("d-sched", r.schedule ? "Reschedule" : "Schedule", t, (cx) => this.edit(r, cx, { step: 2 }))))
-        .when(Boolean(r.schedule), (el) => el.child(this.button("d-pause", r.paused ? "Resume" : "Pause", t, (cx) => this.togglePause(r, cx))))
-        .when(manage, (el) => el.child(this.button("d-pin", r.pinned ? "Unpin" : "Pin", t, (cx) => this.togglePin(r, cx))))
-        .when(manage, (el) => el.child(this.button("d-edit", "Edit", t, (cx) => this.edit(r, cx))))
-        .child(this.button("d-del", deleting ? "Confirm delete" : "Delete", t, (cx) => this.remove(r, deleting, cx), { danger: true })))
-      .when(r.kind === "command" && this.runMenu === r.id, (el) => el.child(
-        h_flex().id("d-run-tab").h(26).px(8).items_center().rounded(6).text_size(12).cursor_pointer().gap(8).bg(t.popover).border(1).border_color(t.border)
-          .hover((x) => x.bg(t.hover)).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          .on_click((_e, cx) => { this.runMenu = null; this.runRow(r, cx, true); })
-          .child("Run in new tab").child(div().text_size(10).text_color(t.dim).child("terminal, not in History"))))
-      .child(v_flex().gap(4)
-        .child(kv("Kind", r.kind === "prompt" ? "Agent prompt" : r.kind === "set" ? "Set of steps" : "Shell command"))
-        .child(kv("Folder", r.folder === "@*" ? "Global (all projects)" : r.folder.startsWith("@") ? `All ${profileName(r.folder.slice(1))} projects` : tilde(r.folder)))
-        .when(r.kind === "command" && r.cwd, (el) => el.child(kv("Subfolder", r.cwd)))
-        .child(kv("Schedule", r.schedule ? `${human(r.schedule.cron)}${r.paused ? " (paused)" : ""}` : "manual only"))
-        .when(r.info?.next && scheduledNow, (el) => el.child(kv("Next", until(r.info.next))))
-        .when(r.kind === "prompt", (el) => el.child(kv("Agent", `${r.agent ?? "claude"}${r.model ? " · " + r.model : ""}`)))
-        .when(r.kind === "prompt", (el) => el.child(kv("Permission", r.permission ?? "read-only")))
-        .when(r.kind === "prompt", (el) => el.child(kv("Runs in", r.workspace === "root" ? "folder root" : "new worktree")))
-        .when(r.kind === "prompt" && Boolean(r.effort), (el) => el.child(kv("Effort", r.effort))))
-      .child(r.kind === "set"
-        ? v_flex().gap(4).children((r.steps ?? []).map((x, i) => {
-            const ref = x.kind === "task" ? this.taskById(x.ref) : null;
-            const missing = x.kind === "task" && !ref;
-            const label = x.kind === "task" ? (ref ? `${KIND_GLYPH[ref.kind] ?? "$"} ${ref.name}` : "task deleted") : `${x.kind === "prompt" ? "✦ prompt" : "$ command"} typed in the set`;
-            return div().p(8).rounded(7).bg(t.raised).text_size(12).text_color(missing ? t.ansi1 : t.muted)
-              .child(`${i + 1}. [${x.id}] ${label}${i && x.when && x.when !== "always" ? ` · ${x.when === "prev_ok" ? "if previous ok" : "if previous printed"}` : ""}${x.onFailure === "continue" ? " · continues on failure" : ""}${x.input ? "\n+ " + x.input : ""}`);
-          }))
-        : div().p(8).rounded(7).bg(t.raised).text_size(12).text_color(t.muted).child(r.kind === "prompt" ? (r.prompt || "(no prompt)") : r.command ? colored(r.command, t) : "(no command)"))
-      .child(div().pt(4).text_size(11).font_semibold().text_color(t.dim).child("HISTORY"))
-      .when(!history.length, (el) => el.child(div().text_size(12).text_color(t.dim).child("No runs yet.")))
-      .when(this.isRunning(r.id), (el) => el.child(div().text_size(12).text_color(t.dim).child("Running…")))
-      .children(history.map((h) => {
-        const c = h.status === "done" ? t.ansi2 : h.status === "failed" ? t.ansi1 : t.dim;
-        const failedStep = r.kind === "set" && h.status === "failed" ? (h.run.steps ?? []).find((x) => x.status === "failed")?.id : null;
-        return h_flex().id(`h-${h.key}`).gap(8).items_center().text_size(11.5).cursor_pointer().on_click((_e, cx) => this.open(h.run, cx))
-          .child(div().w(66).flex_none().text_color(c).child(h.status))
-          .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(h.info))
-          .child(div().text_color(t.dim).child(ago(h.at)))
-          .when(Boolean(failedStep), (el) => el.child(this.button(`retry-${h.key}`, `Retry from ${failedStep}`, t, (cx) => this.retryFrom(r, h.run, failedStep, cx), { px: 6, h: 20 })));
-      }));
+          .child(this.runPill("d-run", running, (cx) => { this.runMenu = null; this.runRow(r, cx); }, running ? "Running…" : "Run").when(r.kind === "command", (el) => el.rounded_l(7).rounded_r(0)))
+          .when(r.kind === "command", (el) => el.child(h_flex().id("d-run-more").w(24).h(24).flex_none().items_center().justify_center().rounded_r(7)
+            .bg(tint(t.accent, moreOpen ? "33" : "1a")).cursor_pointer().hover((s) => s.bg(tint(t.accent, "33")))
+            .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+            .on_click((_e, cx) => { this.runMenu = this.runMenu === r.id ? null : r.id; cx.notify(); })
+            .child(svg(WC + "chevron-down.svg").size(12).flex_none().text_color(t.accent)))))
+        .child(div().flex_1())
+        .when(manage, (el) => el.child(this.iconButton("d-sched", "mods/dg-tasks/clock.svg", r.schedule ? "Reschedule" : "Schedule", (cx) => this.edit(r, cx, { step: 2 }), scheduleOn ? t.ansi2 : t.muted)))
+        .when(Boolean(r.schedule), (el) => el.child(this.iconButton("d-pause", "mods/dg-tasks/pause.svg", r.paused ? "Resume" : "Pause", (cx) => this.togglePause(r, cx), r.paused ? t.accent : t.muted)))
+        .when(manage, (el) => el.child(this.iconButton("d-pin", WC + "pin.svg", r.pinned ? "Unpin" : "Pin", (cx) => this.togglePin(r, cx), r.pinned ? t.accent : t.muted)))
+        .when(manage, (el) => el.child(this.iconButton("d-edit", WC + "square-pen.svg", "Edit", (cx) => this.edit(r, cx), t.muted)))
+        .child(div().w(1).h(16).mx(4).flex_none().bg(t.border))
+        .child(deleting
+          ? h_flex().id("d-del").h(24).px(8).gap(5).flex_none().items_center().rounded(7).text_size(11.5).font_medium()
+            .bg(tint(t.ansi1, "1a")).text_color(t.ansi1).cursor_pointer().hover((s) => s.bg(tint(t.ansi1, "33")))
+            .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => this.remove(r, deleting, cx))
+            .child(svg("mods/dg-tasks/trash.svg").size(11).flex_none().text_color(t.ansi1)).child("Confirm delete")
+          : this.iconButton("d-del", "mods/dg-tasks/trash.svg", "Delete", (cx) => this.remove(r, deleting, cx), t.ansi1)))
+      .when(r.kind === "command" && moreOpen, (el) => el.child(
+        v_flex().mx(14).my(2).p(4).rounded(8).bg(t.popover).border_1().border_color(t.border).child(
+          h_flex().id("d-run-tab").h(28).px(8).gap(8).items_center().rounded(5).text_size(12).cursor_pointer()
+            .hover((x) => x.bg(t.hover)).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+            .on_click((_e, cx) => { this.runMenu = null; this.runRow(r, cx, true); })
+            .child(svg(WC + "terminal.svg").size(13).flex_none().text_color(t.muted))
+            .child(div().flex_1().min_w(0).truncate().child("Run in new tab"))
+            .child(div().flex_none().text_size(10).text_color(t.dim).child("terminal, not in History")))))
+      .child(v_flex().mx(8).my(3).px(10).py(4).rounded(9).border_1().border_color(t.border).bg(cardBg)
+        .children(fields.map(([k, v, color], i) => h_flex().py(5).gap(8).text_size(12)
+          .when(i > 0, (el) => el.border_t(1).border_color(t.border))
+          .child(div().w(78).flex_none().text_color(t.dim).child(k))
+          .child(div().flex_1().min_w(0).truncate().text_color(color ?? t.foreground).child(v || "—")))))
+      .child(caption)
+      .child(code)
+      .child(this.section("HISTORY", history.length, t))
+      .child(v_flex().mx(8).my(3).p(4).gap(1).rounded(9).border_1().border_color(t.border).bg(cardBg)
+        .when(!history.length && !running, (el) => el.child(div().px(6).py(4).text_size(12).text_color(t.dim).child("No runs yet.")))
+        .when(running, (el) => el.child(h_flex().id("d-running").h(26).px(6).gap(8).items_center().rounded(6).text_size(11.5)
+          .child(div().size(6).flex_none().rounded(3).bg(t.working))
+          .child(div().text_color(t.working).child("Running…"))))
+        .children(history.map((h) => {
+          const c = h.status === "done" ? t.ansi2 : h.status === "failed" ? t.ansi1 : t.dim;
+          const failedStep = r.kind === "set" && h.status === "failed" ? (h.run.steps ?? []).find((x) => x.status === "failed")?.id : null;
+          return h_flex().id(`h-${h.key}`).h(26).px(6).gap(8).items_center().rounded(6).text_size(11.5).cursor_pointer()
+            .when(h.status === "failed", (el) => el.bg(tint(t.ansi1, "14"))).hover((s) => s.bg(t.hover))
+            .on_click((_e, cx) => this.open(h.run, cx))
+            .child(div().size(6).flex_none().rounded(3).bg(c))
+            .child(div().w(52).flex_none().text_color(c).child(h.status))
+            .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(h.info))
+            .child(div().w(40).flex_none().flex().justify_end().text_color(t.dim).child(h.run.seconds != null ? duration(h.run.seconds) : ""))
+            .child(div().w(52).flex_none().flex().justify_end().text_color(t.dim).child(ago(h.at)))
+            .when(Boolean(failedStep), (el) => el.child(this.runPill(`retry-${h.key}`, false, (cx) => this.retryFrom(r, h.run, failedStep, cx), `Retry from ${failedStep}`)));
+        })));
   }
 
   togglePin(r, cx) {
