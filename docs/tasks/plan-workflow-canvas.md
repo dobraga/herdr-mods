@@ -1,6 +1,6 @@
 # Plan: Every task is a workflow, drawn and edited as a node graph
 
-Status: approved 2026-12-11, all defaults; worktree ../herdr-mods-workflows.
+Status: checks V1-V22 and owns pass on 2026-12-11; validated by checks only, NOT tested live.
 
 ## Goal
 
@@ -91,7 +91,7 @@ Changed ranges (line numbers at `fdc5e7c`):
 - `tools/tasks/src/schedule.ts:10-16, 60-108` and `tools/tasks/src/scheduler.ts:41-43`: `at` triggers. Behaviour change: yes.
 - `dg-tasks/mods/dg-tasks/store.js:1-13, 38-44`: `parseStore` migrates; `needsBackup`; `scheduled` counts `at`. Behaviour change: yes.
 - `dg-tasks/mods/dg-tasks/main.js`: T3 `:9-18` imports, `:791, :912, :936` schedule text, `:65-76` constants, `:262-285` `announce`, `:306` `isScheduled`, `:318-338` `saveStore` backup, `:339-390` run paths, `:758-800` status colour/text and filters, `:854-915` rows, `:916-1021` `renderDetail`, new `approve`, `renderCanvas`, `runScript`; T4 `:132-200` `init`/`render` editor mode, `:392-472` `edit`/`stepEditor`/`stepsOut`/`pickable`, `:540-596` `preview`/`save`, `:738-750` header, `:1039-1153` form replaced by `renderEditor`/`renderSide`. Behaviour change: yes.
-- Tests: `tools/tasks/test/sets.test.ts` → `workflows.test.ts`; `exec.test.ts`, `owned_specs.test.ts`, `schedule.test.ts` edited; `tools/tasks/test/history_runner.test.ts` gains one test after `:31` (behaviour change: no); new `tools/tasks/test/inline.test.ts`, `tools/tasks/test/approve.test.ts`, `dg-tasks/tests/migrate.test.mjs`, `dg-tasks/tests/graph.test.mjs`.
+- Tests: `tools/tasks/test/sets.test.ts` → `workflows.test.ts`; `exec.test.ts`, `owned_specs.test.ts`, `schedule.test.ts` and `tools/tasks/test/scheduler.test.ts` edited; `tools/tasks/test/history_runner.test.ts` gains one test after `:31` (behaviour change: no); new `tools/tasks/test/inline.test.ts`, `tools/tasks/test/approve.test.ts`, `dg-tasks/tests/migrate.test.mjs`, `dg-tasks/tests/graph.test.mjs`.
 - New `dg-tasks/mods/dg-tasks/graph.js`, `workflow.svg`, `zap.svg`, `user-check.svg`.
 - Docs: `dg-tasks/README.md`, `dg-tasks/RECIPE.md` (T4); dotfiles `skills/herdr-tasks/SKILL.md`, `evals/triggers.jsonl` (T5). Behaviour change: no.
 - Not touched: `dg-inbox` (a waiting run already shows there, `dg-inbox/mods/dg-inbox/items.js:112-114`), `daemon.ts`, `service.ts`, `import.ts` (it keeps writing kind `prompt`, which loads as a workflow), `machine-io.js`, `scope.js`, `detect.js`, `docs/tasks/plan-session-hibernate.spec.md`.
@@ -103,7 +103,7 @@ Prerequisites: branch start point `git switch -c feat/workflows main`. `main` is
 | task | effort | model | owns | depends on | group | check |
 |---|---|---|---|---|---|---|
 | T1 Engine file, migration of every legacy kind, one run path, `own` syncs steps | medium | mid | Delete `tools/tasks/src/sets.js`; Create `tools/tasks/src/workflows.js`; Create `dg-tasks/mods/dg-tasks/workflows.js`; Modify `tools/tasks/src/tasks.ts`; Modify `tools/tasks/src/exec.ts`; Modify `tools/tasks/src/cli.ts`; Modify `tools/tasks/src/history.ts`; Delete `tools/tasks/test/sets.test.ts`; Create `tools/tasks/test/workflows.test.ts`; Modify `tools/tasks/test/exec.test.ts`; Modify `tools/tasks/test/owned_specs.test.ts` | - | 1 | V1, V2, V5, V6, V18, V19, V20, V21 |
-| T2 Approval (continues its own run, once), side-by-side steps, `at` trigger, `--approve`, `run-inline` | high | mid | Modify `tools/tasks/src/workflows.js`; Modify `dg-tasks/mods/dg-tasks/workflows.js`; Modify `tools/tasks/src/tasks.ts`; Modify `tools/tasks/src/exec.ts`; Modify `tools/tasks/src/cli.ts`; Modify `tools/tasks/src/history.ts`; Modify `tools/tasks/src/schedule.ts`; Modify `tools/tasks/src/scheduler.ts`; Modify `tools/tasks/test/workflows.test.ts`; Modify `tools/tasks/test/exec.test.ts`; Modify `tools/tasks/test/schedule.test.ts`; Modify `tools/tasks/test/history_runner.test.ts`; Create `tools/tasks/test/inline.test.ts`; Create `tools/tasks/test/approve.test.ts` | T1 | 2 | V1, V2, V5, V7, V8, V9, V10 |
+| T2 Approval (continues its own run, once), side-by-side steps, `at` trigger, `--approve`, `run-inline` | high | mid | Modify `tools/tasks/src/workflows.js`; Modify `dg-tasks/mods/dg-tasks/workflows.js`; Modify `tools/tasks/src/tasks.ts`; Modify `tools/tasks/src/exec.ts`; Modify `tools/tasks/src/cli.ts`; Modify `tools/tasks/src/history.ts`; Modify `tools/tasks/src/schedule.ts`; Modify `tools/tasks/src/scheduler.ts`; Modify `tools/tasks/test/workflows.test.ts`; Modify `tools/tasks/test/exec.test.ts`; Modify `tools/tasks/test/schedule.test.ts`; Modify `tools/tasks/test/scheduler.test.ts`; Modify `tools/tasks/test/history_runner.test.ts`; Create `tools/tasks/test/inline.test.ts`; Create `tools/tasks/test/approve.test.ts` | T1 | 2 | V1, V2, V5, V7, V8, V9, V10 |
 | T3 Panel read side: migration and backup, labels, read-only canvas with step reasons, Approve, waiting, scripts and single-command tab runs | high | mid | Delete `dg-tasks/mods/dg-tasks/sets.js`; Modify `dg-tasks/mods/dg-tasks/store.js`; Modify `dg-tasks/mods/dg-tasks/main.js`; Create `dg-tasks/mods/dg-tasks/graph.js`; Create `dg-tasks/tests/migrate.test.mjs`; Create `dg-tasks/tests/graph.test.mjs`; Create `dg-tasks/mods/dg-tasks/workflow.svg`; Create `dg-tasks/mods/dg-tasks/zap.svg`; Create `dg-tasks/mods/dg-tasks/user-check.svg` | T2 | 3 | V2, V3, V4, V11, V12, V13, V14, V18, V19, V20, V21 |
 | T4 Editor in its own tab: canvas with "+" buttons, side panel, problems on their node, New = trigger + one empty step; docs | medium | strong | Modify `dg-tasks/mods/dg-tasks/main.js`; Modify `dg-tasks/mods/dg-tasks/graph.js`; Modify `dg-tasks/tests/graph.test.mjs`; Modify `dg-tasks/README.md`; Modify `dg-tasks/RECIPE.md` | T3 | 4 | V2, V3, V4, V12, V13, V15, V16, V17, V18, V19, V20, V21 |
 | T5 Skill: workflows, triggers, approval, side by side, `--approve`, `run-inline` | low | cheap | Modify `/home/dobraga/src/dotfiles/skills/herdr-tasks/SKILL.md`; Modify `/home/dobraga/src/dotfiles/skills/herdr-tasks/evals/triggers.jsonl` | T4 | 5 | V22 |
@@ -115,7 +115,7 @@ Prerequisites: branch start point `git switch -c feat/workflows main`. `main` is
 V1: bun test tools/tasks/test && test ! -e tools/tasks/test/sets.test.ts && test -f tools/tasks/test/workflows.test.ts && test ! -e tools/tasks/src/sets.js
 V2: herdr-app check dg-tasks/mods/dg-tasks 2>&1 | grep -q 'check passed' && bun test dg-tasks/tests dg-tasks/mods/dg-tasks/highlight.test.mjs
 V3: cmp dg-tasks/mods/dg-tasks/workflows.js tools/tasks/src/workflows.js && test ! -e dg-tasks/mods/dg-tasks/sets.js && rg -q 'from "\./workflows\.js"' dg-tasks/mods/dg-tasks/main.js && rg -q 'from "\./workflows\.js"' dg-tasks/mods/dg-tasks/store.js
-V4: ! rg -q '["\x60][^"\x60]*\b[Ss]ets?\b' dg-tasks/mods/dg-tasks/main.js dg-tasks/mods/dg-tasks/store.js dg-tasks/mods/dg-tasks/graph.js && ! rg -q '\["(command|prompt|set)", "(Command|Prompt|Set)"\]' dg-tasks/mods/dg-tasks/main.js && rg -q '\["workflow", "Workflows"\]' dg-tasks/mods/dg-tasks/main.js && rg -q 'mods/dg-tasks/workflow\.svg' dg-tasks/mods/dg-tasks/main.js && test -f dg-tasks/mods/dg-tasks/workflow.svg
+V4: ! rg -q '["\x60][^"\x60]*\b[Ss]ets?\b' dg-tasks/mods/dg-tasks/main.js dg-tasks/mods/dg-tasks/store.js dg-tasks/mods/dg-tasks/graph.js && ! rg -q 'const KINDS' dg-tasks/mods/dg-tasks/main.js && rg -q '\["workflow", "Workflows"\]' dg-tasks/mods/dg-tasks/main.js && rg -q 'mods/dg-tasks/workflow\.svg' dg-tasks/mods/dg-tasks/main.js && test -f dg-tasks/mods/dg-tasks/workflow.svg
 V5: ! rg -q '["\x60][^"\x60]*\b[Ss]ets?\b' tools/tasks/src/tasks.ts tools/tasks/src/exec.ts tools/tasks/src/cli.ts tools/tasks/src/history.ts tools/tasks/src/schedule.ts tools/tasks/src/scheduler.ts && cmp dg-tasks/mods/dg-tasks/workflows.js tools/tasks/src/workflows.js && ! rg -q 'sync-mod' tools/tasks/src/workflows.js && rg -q 'from "\./workflows\.js"' tools/tasks/src/exec.ts && ! rg -q 'kind === "(command|script|prompt|set)"' tools/tasks/src/exec.ts && ! rg -q 'the task has no command' tools/tasks/src/exec.ts && rg -q '"steps"' tools/tasks/src/tasks.ts
 V6: bun test tools/tasks/test/workflows.test.ts tools/tasks/test/exec.test.ts tools/tasks/test/owned_specs.test.ts && rg -q 'test\("a stored set loads as a workflow' tools/tasks/test/workflows.test.ts && rg -q 'test\("a stored command loads as a one-step workflow' tools/tasks/test/workflows.test.ts && rg -q 'test\("a stored prompt loads as a one-step workflow' tools/tasks/test/workflows.test.ts && rg -q 'test\("a one-step command workflow runs through the workflow engine' tools/tasks/test/exec.test.ts && rg -q 'test\("a referenced one-step prompt runs in place with its input' tools/tasks/test/exec.test.ts && rg -q 'test\("an owned command task loads as a workflow after a panel save' tools/tasks/test/owned_specs.test.ts && rg -q 'migrateTask' tools/tasks/src/tasks.ts
 V7: bun test tools/tasks/test/workflows.test.ts tools/tasks/test/exec.test.ts tools/tasks/test/approve.test.ts tools/tasks/test/history_runner.test.ts && rg -q 'test\("approve continues the same run' tools/tasks/test/approve.test.ts && rg -q 'test\("approving a run that is not waiting is refused' tools/tasks/test/approve.test.ts && rg -q 'test\("a waiting run is not an orphan' tools/tasks/test/history_runner.test.ts && rg -q 'is not waiting' tools/tasks/src/cli.ts && rg -q 'test\("an approval step stops the run as waiting' tools/tasks/test/workflows.test.ts && rg -q 'test\("approve resumes at the approval step' tools/tasks/test/workflows.test.ts && rg -q 'test\("a waiting workflow resumes with approve' tools/tasks/test/exec.test.ts && rg -q 'test\("a nested workflow with an approval step is refused' tools/tasks/test/exec.test.ts && rg -q '"waiting"' tools/tasks/src/history.ts && rg -q -- '--approve' tools/tasks/src/cli.ts
@@ -392,12 +392,26 @@ Deferred from the workflowbuilder and Temporal research (each is an Open questio
 
 ## Todo
 
-- [ ] T1 Engine file, migration, one run path (V1, V2, V5, V6, V18, V19, V20, V21)
-- [ ] T2 Approval, side by side, at, inline (V1, V2, V5, V7, V8, V9, V10)
-- [ ] T3 Panel read side (V2, V3, V4, V11, V12, V13, V14, V18, V19, V20, V21)
-- [ ] T4 Editor tab and docs (V2, V3, V4, V12, V13, V15, V16, V17, V18, V19, V20, V21)
-- [ ] T5 Skill (V22)
+- [x] T1 Engine file, migration, one run path (V1, V2, V5, V6, V18, V19, V20, V21)
+- [x] T2 Approval, side by side, at, inline (V1, V2, V5, V7, V8, V9, V10)
+- [x] T3 Panel read side (V2, V3, V4, V11, V12, V13, V14, V18, V19, V20, V21)
+- [x] T4 Editor tab and docs (V2, V3, V4, V12, V13, V15, V16, V17, V18, V19, V20, V21)
+- [x] T5 Skill (V22)
 - [ ] T6 Verify and close (verify_plan.py)
 - [ ] Manual steps 1-6 (live)
 
 ## As built at close
+
+- Ran in the worktree `../herdr-mods-workflows` on `feat/workflows` (not `git switch -c`), so the session on `feat/openbot-top5` stayed untouched. Commits: 79169e2 (T1), 8a4f0d6 (T2), 17d84b3 (T3 and T4 together, D13). T5 is uncommitted in dotfiles; `triggers.jsonl` there is gitignored.
+- Deviation: T2 added one test in `tools/tasks/test/scheduler.test.ts`, outside its owns; the session accepts it.
+- Deviation: V4's clause `! rg -q '["(command|prompt|set)", "(Command|Prompt|Set)"]'` contradicted D11's KIND control (`["command", "Command"], ["prompt", "Prompt"], ...`), which V16 and V20 also need. The session replaced it with `! rg -q 'const KINDS' dg-tasks/mods/dg-tasks/main.js`.
+- T3 kept a full PROMPT box under the canvas for a one-step prompt workflow; the toast for a waiting run shows even when notifications are off.
+- T4: Save re-reads `tasks.json` before writing; `validTask` in `store.js` is unused.
+- T5 fixed by the session: a layer holds at most 3 steps (the worker wrote 3 layers).
+- Validated by build and tests only, NOT tested live. Manual 1-6 stay open.
+Planner: opus/high, tokens not recorded, explorers 5, follow-ups 0, consult 0, plan-review 0/10/5 then 0/1/1 (round 2).
+
+## Baseline
+```text
+549e1dcdbdb768ad6bc0be84d68f2bc867f9dea7
+```
