@@ -3069,10 +3069,7 @@ export default class FileView extends View {
               .when(slot.stage === "commit" && slot.commit, (el) =>
                 el.child(div().truncate().text_size(11.5).text_color(t.dim).child(`${String(slot.commit.sha).slice(0, 7)} · ${slot.commit.title ?? ""}`)),
               )
-              .when(Boolean(slot.root), (el) => el.child(div().truncate().text_size(11.5).text_color(t.dim).child(shortRoot(slot.root))))
-              .when(slot.preview, (el) =>
-                el.child(div().px(6).py(1).rounded(4).border(1).border_color(t.border).text_size(10).text_color(t.dim).child("preview")),
-              ),
+              .when(Boolean(slot.root), (el) => el.child(div().truncate().text_size(11.5).text_color(t.dim).child(shortRoot(slot.root)))),
           )
           .when(mode === "file" && this.editable && (this.dirty || this.saving), (el) =>
             el.child(
@@ -3241,22 +3238,6 @@ export default class FileView extends View {
                 .child(svg("mods/workspace-chrome/pin.svg").size(12))
                 .child("Pin"),
             ),
-          )
-          .child(
-            h_flex()
-              .id("fv-split-term")
-              .h(24)
-              .px(8)
-              .gap(5)
-              .items_center()
-              .rounded(6)
-              .cursor_pointer()
-              .text_size(11.5)
-              .text_color(t.muted)
-              .hover((s) => s.bg(t.hover).text_color(t.foreground))
-              .on_click(() => run("terminal.open", { place: "right", folder: slot.root }))
-              .child(svg("mods/workspace-chrome/terminal.svg").size(12))
-              .child("Terminal"),
           )
           .child(
             div()

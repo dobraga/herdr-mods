@@ -36,7 +36,7 @@ Top to bottom, filling the tab (background = theme `background`, text 13px):
 - Audio: playback is a background helper process; Space toggles, Left/Right seek 5 s, speeds cycle 1, 1.25, 1.5, 2, 0.75. Opening Open with pauses playback. Changing file stops it.
 - PDF keys (page mode, search closed): Left/PageUp/k/p previous, Right/PageDown/j/n/Space next, Home/End first/last, +/= and - zoom (0.5 to 2.5). DPI is 150, 220 when manually zoomed past 1.3. Neighbor pages are prefetched; the page cache keeps 24 pages. Encrypted PDFs go to Open with as "Password-protected PDF".
 - Open with: typing filters (every word must match name, description, executable or id); Up/Down or Ctrl+N/Ctrl+P move, Enter launches, Esc clears the filter then goes back. After launching from an unsupported/"open-with" tab with other tabs in the space, the tab closes itself (`tab.close`, `confirmed: true`) and its slot is deleted. "Set default" changes the MIME default app and raises a success toast.
-- Buttons: Terminal runs `terminal.open {place: "right", folder: slot.root}`; Pin clears `preview`; Reload forces a reload.
+- Buttons: Pin clears `preview`; Reload forces a reload.
 
 ## Built from
 
@@ -104,7 +104,7 @@ Sibling mods: `dg-file-view` provides the tab; `dg-changes`, `dg-file-picker`, `
 - A PNG, an MP3, an MP4 and a PDF each open their own view; Space plays/pauses audio, arrow keys page the PDF.
 - A binary non-media file opens the Open with screen with a reason badge, a filter box and app rows; Enter launches the highlighted app.
 - With `on` set, no media preview or app launching is attempted.
-- Reload re-reads the file, Terminal opens a terminal to the right in the file's folder, Pin clears the "preview" tag.
+- Reload re-reads the file, Pin clears the "preview" tag.
 - A diff of a changed tracked file shows changed words on a stronger tint; `s` and the Unified / Split / Auto chips switch layout, and the choice survives a reopen.
 - "Show N of M unchanged lines" adds 80 lines per click up to 640 per gap, "Hide" folds it back, and `w` shows the whole file with no gaps.
 - In the Changes tab, a click on a hunk header stages that hunk (`git diff --cached` then shows it); in the Staged tab it unstages it. No button in the combined view or in whole-file mode. During a rebase or merge, or after the file changed, it refuses with a notice.

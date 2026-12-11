@@ -373,8 +373,7 @@ export default class TabsFolders extends View {
           openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target } });
         })
         .child(iconBox)
-        .child(div().max_w(Number(shared("files-tabs.settings")?.tabMaxWidth) || 170).truncate().child(c.zoomed ? `${name} Z` : name))
-        .when(isPreview, el => el.child(div().px(4).rounded(3).bg(t.hover).text_size(9.5).text_color(t.dim).child("preview")))
+        .child(div().max_w(Number(shared("files-tabs.settings")?.tabMaxWidth) || 170).truncate().when(isPreview, el => el.italic()).child(c.zoomed ? `${name} Z` : name))
         // Every tab has its ✕, so switching tabs doesn't change their widths.
         .child(div().id(`close-${c.id}`).size(12).flex_none().rounded(3).text_color(t.dim).hover(s => s.text_color(t.foreground))
           .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id, confirmed: true }); })
