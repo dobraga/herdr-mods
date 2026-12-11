@@ -293,12 +293,13 @@ export default class TabsFolders extends View {
     const pageItem = (pt) => {
       const tab = { kind: "page", id: pt.id, active: pt.active };
       return h_flex().id(`page-${pt.id}`).h(29).px(10).gap(7).rounded(7).items_center().flex_none().text_size(12.8)
-        .border(1).border_color(pt.active ? t.border : t.chrome).bg(pt.active ? t.raised : t.chrome).text_color(pt.active ? t.foreground : t.muted)
+        .border(1).border_color(pt.active ? t.border : t.chrome).bg(pt.active ? t.raised : t.chrome).text_color(pt.preview ? (pt.active ? t.muted : t.dim) : (pt.active ? t.foreground : t.muted))
         .hover(s => s.bg(t.hover))
-        .on_mouse_down("left", stop)
+        // A preview page (italic) is replaced by the next page; a double click pins it.
+        .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); if (e.click_count === 2 && pt.preview) run(`dg-nav.pin-page:${pt.id}`); })
         .on_mouse_up("left", () => { if (pageClickAction(tab, pageIsShown) === "focus-page") run(`dg-nav.view:${pt.id}`); })
         .when(Boolean(pt.icon), el => el.child(svg(pt.icon).size(13).flex_none().text_color(pt.active ? t.foreground : t.muted)))
-        .child(div().max_w(Number(shared("files-tabs.settings")?.tabMaxWidth) || 170).truncate().child(pt.label))
+        .child(div().max_w(Number(shared("files-tabs.settings")?.tabMaxWidth) || 170).truncate().when(Boolean(pt.preview), el => el.italic()).child(pt.label))
         .child(div().id(`close-page-${pt.id}`).size(12).flex_none().rounded(3).text_color(t.dim).hover(s => s.text_color(t.foreground))
           .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); if (closeAction(tab) === "close-page") run(`dg-nav.close-page:${pt.id}`); })
           .child(svg("mods/pane/close.svg").size(12)));

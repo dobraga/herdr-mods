@@ -6,7 +6,7 @@ A top tab bar for Herdr's window. It lists the tabs of the active space (or of t
 
 The bar also holds a "+" dg-new-tab button, and window buttons (the views of the main area are in the icon rail, `dg-nav`). Dragging a tab onto another tab or onto the content joins them as a split.
 
-Pages opened from the icon rail (Dashboard, Usage, Skills) also show here as page tabs after the terminal and file tabs, with an icon, a title and a close button. Clicking a page tab shows that page; closing it returns to the tab before. Clicking a terminal or file tab while a page is shown goes back to Terminals. Page tabs cannot be dragged or renamed.
+Pages opened from the icon rail (Dashboard, Usage, Skills) also show here as page tabs after the terminal and file tabs, with an icon, a title and a close button. Clicking a page tab shows that page; closing it returns to the tab before. Clicking a terminal or file tab while a page is shown goes back to Terminals. A page opened from the rail is a preview (italic) until you double-click its tab to pin it; see the rail's README. Page tabs cannot be dragged or renamed.
 
 Derived from Herdr's tabs mod (Apache-2.0), see [NOTICE](../NOTICE).
 

@@ -5,9 +5,10 @@ const pages = [{ id: "usage", label: "Usage", icon: "u.svg" }, { id: "skills", l
 
 test("pageTabs marks the shown page active", () => {
   expect(pageTabs({ id: "skills", pages })).toEqual([
-    { id: "usage", label: "Usage", icon: "u.svg", active: false },
-    { id: "skills", label: "Skills", icon: "s.svg", active: true },
+    { id: "usage", label: "Usage", icon: "u.svg", preview: false, active: false },
+    { id: "skills", label: "Skills", icon: "s.svg", preview: false, active: true },
   ]);
+  expect(pageTabs({ id: "usage", pages: [{ id: "usage", preview: true }] })[0].preview).toBe(true);
   expect(pageTabs({ id: "terminals", pages }).some((p) => p.active)).toBe(false);
 });
 

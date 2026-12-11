@@ -3,7 +3,7 @@
 
 export function pageTabs(navView) {
   const id = navView?.id;
-  return (navView?.pages ?? []).map((p) => ({ id: p.id, label: p.label ?? p.id, icon: p.icon, active: id === p.id }));
+  return (navView?.pages ?? []).map((p) => ({ id: p.id, label: p.label ?? p.id, icon: p.icon, preview: Boolean(p.preview), active: id === p.id }));
 }
 
 // True when the main area shows one of the listed pages.

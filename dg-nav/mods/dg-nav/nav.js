@@ -53,13 +53,24 @@ export function parseCommand(cmd) {
   if (s === "close") return { type: "close" };
   if (s.startsWith("view:")) return { type: "view", id: s.slice(5) };
   if (s.startsWith("close-page:")) return { type: "close-page", id: s.slice("close-page:".length) };
+  if (s.startsWith("pin-page:")) return { type: "pin-page", id: s.slice("pin-page:".length) };
   return null;
 }
 
 // Actions: {type: "view", id, focus?}, {type: "click", id, focus?}, {type: "close-page", id},
 // {type: "toggle-side"}, {type: "focus-change"}. `focus` is the {space, tab} to keep when the
 // action shows a page. The same object comes back when nothing changes.
-export function reduce(state, action) {
+// A page opened from the rail is a preview (italic tab, like a file preview): the next page replaces
+// it and leaving it closes it, until pin-page keeps it. `preview` is absent when there is none.
+const unpreview = (s) => { const { preview: _p, ...rest } = s; return rest; };
+export function settle(s) {
+  if (!s.preview || s.page === s.preview) return s;
+  return { ...unpreview(s), pages: (s.pages ?? []).filter((p) => p !== s.preview) };
+}
+
+export const reduce = (state, action) => settle(reduceBase(state, action));
+
+function reduceBase(state, action) {
   const s = state ?? initialState();
   const id = action?.id;
   const pages = s.pages ?? [];
@@ -71,7 +82,8 @@ export function reduce(state, action) {
       }
       if (PAGE_IDS.includes(id)) {
         if (s.page === id) return s;
-        return { ...s, page: id, pages: pages.includes(id) ? pages : [...pages, id], focus: action.focus ?? null };
+        if (pages.includes(id)) return { ...s, page: id, focus: action.focus ?? null };
+        return { ...s, page: id, pages: [...pages.filter((p) => p !== s.preview), id], preview: id, focus: action.focus ?? null };
       }
       if (id === "terminals") return s.page === null ? s : { ...s, page: null, focus: null };
       return s;
@@ -86,11 +98,14 @@ export function reduce(state, action) {
       const at = pages.indexOf(id);
       if (at < 0) return s;
       const rest = pages.filter((p) => p !== id);
-      if (s.page !== id) return { ...s, pages: rest };
+      if (s.page !== id) return { ...(s.preview === id ? unpreview(s) : s), pages: rest };
       // The shown page closes: its left neighbour, else its right one, else Terminals.
       const next = pages[at - 1] ?? pages[at + 1] ?? null;
-      return next ? { ...s, pages: rest, page: next } : { ...s, pages: rest, page: null, focus: null };
+      const base = s.preview === id ? unpreview(s) : s;
+      return next ? { ...base, pages: rest, page: next } : { ...base, pages: rest, page: null, focus: null };
     }
+    case "pin-page":
+      return s.preview && s.preview === id ? unpreview(s) : s;
     case "toggle-side":
       return { ...s, collapsed: !s.collapsed };
     case "focus-change":
@@ -147,7 +162,8 @@ export function stateFromLayout(tree, prev = null) {
   const pages = page !== null && !known.includes(page) ? [...known, page] : known;
   const collapsed = Boolean(findNode(tree, "sidebar")?.hidden);
   const focus = page !== null && prev?.page === page ? prev.focus ?? null : null;
-  return { side, git, page, pages, collapsed, focus };
+  const state = { side, git, page, pages, collapsed, focus };
+  return settle(pages.includes(prev?.preview) ? { ...state, preview: prev.preview } : state);
 }
 
 // What dg-nav shares as nav.view: `id` keeps its old meaning for pages (Terminals when none);
@@ -156,10 +172,10 @@ export const navView = (state, at) => ({
   id: state.page ?? "terminals",
   side: state.side,
   collapsed: state.collapsed,
-  pages: (state.pages ?? []).map(itemOf).filter(Boolean).map(({ id, label, icon }) => ({ id, label, icon })),
+  pages: (state.pages ?? []).map(itemOf).filter(Boolean).map(({ id, label, icon }) => ({ id, label, icon, ...(id === state.preview ? { preview: true } : {}) })),
   at,
 });
-const pageIds = (v) => (Array.isArray(v?.pages) ? v.pages.map((p) => p?.id).join(",") : "");
+const pageIds = (v) => (Array.isArray(v?.pages) ? v.pages.map((p) => p?.id + (p?.preview ? "~" : "")).join(",") : "");
 export const sameView = (a, b) => Boolean(a && b) && a.id === b.id && a.side === b.side && a.collapsed === b.collapsed
   && pageIds(a) === pageIds(b);
 
