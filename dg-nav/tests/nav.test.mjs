@@ -375,15 +375,16 @@ test("edge: spacesBadge with a missing agents.attention or state", () => {
   assert.equal(spacesBadge({ count: 2 }, undefined), 2);
 });
 
-test("a page opened from the rail is a preview: the next page replaces it, leaving closes it, pin keeps it", () => {
+test("a page opened from the rail is a preview: the next page replaces it, leaving keeps it, pin keeps it", () => {
   const a = reduce(S(), { type: "view", id: "usage", focus: { space: "a", tab: "1" } });
   assert.equal(a.preview, "usage");
   const b = reduce(a, { type: "view", id: "skills", focus: { space: "a", tab: "1" } });
   assert.deepEqual(b.pages, ["skills"]);
   assert.equal(b.preview, "skills");
   const gone = reduce(b, { type: "view", id: "terminals" });
-  assert.deepEqual(gone.pages, []);
-  assert.equal("preview" in gone, false);
+  assert.deepEqual(gone.pages, ["skills"]);
+  assert.equal(gone.preview, "skills");
+  assert.deepEqual(reduce(gone, { type: "view", id: "usage" }).pages, ["usage"]);
   const pinned = reduce(a, { type: "pin-page", id: "usage" });
   assert.equal("preview" in pinned, false);
   assert.deepEqual(reduce(pinned, { type: "view", id: "terminals" }).pages, ["usage"]);

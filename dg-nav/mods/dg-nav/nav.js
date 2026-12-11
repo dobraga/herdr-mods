@@ -89,12 +89,9 @@ export function parseCommand(cmd) {
 // {type: "toggle-side"}, {type: "focus-change"}. `focus` is the {space, tab} to keep when the
 // action shows a page. The same object comes back when nothing changes.
 // A page opened from the rail is a preview (italic tab, like a file preview): the next page replaces
-// it and leaving it closes it, until pin-page keeps it. `preview` is absent when there is none.
+// it, until pin-page keeps it; leaving it does not close it. `preview` is absent when there is none.
 const unpreview = (s) => { const { preview: _p, ...rest } = s; return rest; };
-export function settle(s) {
-  if (!s.preview || s.page === s.preview) return s;
-  return { ...unpreview(s), pages: (s.pages ?? []).filter((p) => p !== s.preview) };
-}
+export const settle = (s) => s;
 
 // In `panel`, `collapsed` is the right panel hidden; `view:spaces` and a Spaces click are Terminals
 // (Spaces is always on screen there).
