@@ -1023,7 +1023,10 @@ export default class SettingsCustom extends View {
     const cur = styleOf(shared("style.settings"));
     const pick = (key) => (v, cx) => this.updateStyleSettings({ [key]: v }, cx);
     const custom = this.accentCustom;
-    const shape = layoutShape(layout());
+    let shape = null;
+    try {
+      shape = layoutShape(layout());
+    } catch {}
     const pickLayout = (v) => {
       if (v === shape) return;
       try {
