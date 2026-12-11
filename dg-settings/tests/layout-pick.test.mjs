@@ -14,10 +14,16 @@ test("layoutShape reads the tree", () => {
 });
 
 test("layoutTarget maps names between shapes", () => {
-  assert.equal(layoutTarget("dg-workbench-layout", "panel"), "dg-workbench-layout-panel");
-  assert.equal(layoutTarget("dg-workbench-layout-panel", "rail"), "dg-workbench-layout");
-  assert.equal(layoutTarget("main-folders", "panel"), "main-folders-panel");
-  assert.equal(layoutTarget("dg-workbench-layout", "rail"), "dg-workbench-layout");
-  assert.equal(layoutTarget("dg-workbench-layout-panel", "panel"), "dg-workbench-layout-panel");
-  assert.equal(layoutTarget(null, "panel"), "dg-workbench-layout-panel");
+  assert.equal(layoutTarget("dg-workbench-layout", "rail"), "dg-workbench-layout-rail");
+  assert.equal(layoutTarget("dg-workbench-layout-rail", "panel"), "dg-workbench-layout");
+  assert.equal(layoutTarget("main-folders", "rail"), "main-folders-rail");
+  assert.equal(layoutTarget("dg-workbench-layout", "panel"), "dg-workbench-layout");
+  assert.equal(layoutTarget("dg-workbench-layout-rail", "rail"), "dg-workbench-layout-rail");
+});
+
+test("layoutTarget edge: legacy -panel names and no name", () => {
+  assert.equal(layoutTarget("dg-workbench-layout-panel", "rail"), "dg-workbench-layout-rail");
+  assert.equal(layoutTarget("dg-workbench-layout-panel", "panel"), "dg-workbench-layout");
+  assert.equal(layoutTarget(null, "rail"), "dg-workbench-layout-rail");
+  assert.equal(layoutTarget(null, "panel"), "dg-workbench-layout");
 });

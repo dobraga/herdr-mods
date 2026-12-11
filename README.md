@@ -2,9 +2,9 @@
 
 Keep your projects, agents, files, Git changes and pull requests in one [Herdr](https://herdr.dev) window. Install the whole workbench or pick the mods you need.
 
-![The dg-workbench-layout: spaces in folders, agents by urgency, an icon rail with a side bar and a status bar](dg-workbench-layout/preview.png)
+![The left-rail layout (dg-workbench-layout-rail): spaces in folders, agents by urgency, an icon rail with a side bar and a status bar](dg-workbench-layout/preview.png)
 
-**What you get.** An icon rail that switches a resizable side bar (spaces in folders, every running agent ranked by urgency, Files, Git, Tasks and Inbox), and Dashboard, Usage and Skills that open as closable page tabs in the tab bar. Also a file viewer and editor, and a status bar with branch, PR and CI state.
+**What you get.** The default layout, `dg-workbench-layout`, keeps Spaces on the left and puts the tools in a right panel (Skills included) with the nav as a strip in the tab bar. The left-rail layout, `dg-workbench-layout-rail`, has an icon rail that switches a resizable side bar (spaces in folders, every running agent ranked by urgency, Files, Git, Tasks and Inbox), and Dashboard, Usage and Skills that open as closable page tabs in the tab bar. Also a file viewer and editor, and a status bar with branch, PR and CI state.
 
 [Install](#install) · [The layout](#the-layout) · [Mods](#whats-here) · [Tour](#the-tour) · [Development](#development)
 
@@ -111,7 +111,7 @@ Mods (`<name>/mods/<name>/`) are symlinked into `~/.config/herdr-app/mods/`, so 
 
 ### The layout
 
-The mods are built for [dg-workbench-layout](dg-workbench-layout/README.md). After `./install.sh --setup`, pick `dg-workbench-layout` in Herdr's own Settings, on its Look page (Ctrl+, then Native settings). `./install.sh --setup` also links `dg-workbench-layout-panel` (Spaces on the left, the tools in a right panel); `dg-workbench-layout` is the default and Settings > Style > Layout switches between them. If you already have a `keys.json`, merge `dg-workbench-layout/keys.json` into it by hand. `setup/` and `tools/sync-layout.sh` keep that folder in step with the dotfiles repo, which owns the layout.
+The mods are built for [dg-workbench-layout](dg-workbench-layout/README.md). After `./install.sh --setup`, pick `dg-workbench-layout` in Herdr's own Settings, on its Look page (Ctrl+, then Native settings). `./install.sh --setup` also links `dg-workbench-layout-rail` (an icon rail with a side bar); `dg-workbench-layout` (Spaces on the left, the tools in a right panel) is the default and Settings > Style > Layout switches between them. If you already have a `keys.json`, merge `dg-workbench-layout/keys.json` into it by hand. `setup/` and `tools/sync-layout.sh` keep that folder in step with the dotfiles repo, which owns the layout.
 
 ### The Tasks scheduler
 

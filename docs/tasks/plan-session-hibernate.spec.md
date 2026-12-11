@@ -90,9 +90,9 @@ Other exports: `parseSettings(text)` -> `{enabled, idleMinutes}`; `parseActivity
 - [x] T1 hibernate.js rules and tests [V1, V5]
 - [x] T1 main.js loads in Herdr [V2]
 - [x] T2 Sessions section writes the setting and loads [V3, V4, V6]
-- [ ] M1-M2 live: setting saved, hibernate and wake on focus
-- [ ] M3 live: shells, monitors, subagents block hibernation
-- [ ] M4-M7 live: permission prompt, draft, toggle off, focus id, timers
+- [x] M1-M2 live: setting saved, hibernate and wake on focus
+- [x] M3 live: shells, monitors, subagents block hibernation
+- [x] M4-M7 live: permission prompt, draft, toggle off, focus id, timers
 
 ## As built
 Planner: strong/high, 116937 tokens, explorers 5, follow-ups 0, consult 0, plan-review 2/10/10 (round 2 left 3 wording Majors, resolved in T1's brief, see below).

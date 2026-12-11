@@ -19,8 +19,8 @@ export function layoutShape(tree) {
   return null;
 }
 
-// The layout name to switch to for `shape`: B = A's name + "-panel".
+// The layout name to switch to for `shape`: rail = name + "-rail", panel = the plain name; a legacy "-panel" name counts as its base.
 export function layoutTarget(name, shape) {
-  const base = String(name || DEFAULT).replace(/-panel$/, "");
-  return shape === "panel" ? base + "-panel" : base;
+  const base = String(name || DEFAULT).replace(/-(rail|panel)$/, "");
+  return shape === "rail" ? base + "-rail" : base;
 }

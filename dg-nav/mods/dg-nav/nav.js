@@ -7,7 +7,8 @@
 // names the stack, the node that folds and the side ids of each. Every function defaults to `rail`.
 //
 // State: { side, git, page, pages, collapsed, focus }.
-// - side: the side panel shown in the side bar (spaces, files, changes, prs, tasks, inbox). Files
+// - side: the side panel shown in the side bar (spaces, files, changes, prs, tasks, inbox; skills
+//   in `panel`, where it sits in the right panel and is no page). Files
 //   and Changes share one panel (`changes`, the one dg-changes); the layout can't tell them apart,
 //   so the rail keeps which of the two was picked.
 // - git: the last Git side id (changes or prs); the Git icon and `view:git` open it.
@@ -45,22 +46,42 @@ export const groupOf = (side) => (GIT_IDS.includes(side) ? "git" : side);
 export const CAPS = { show: "select", collapse: "hide" };
 export const DEFAULT_WIDTH = 280;
 
-// Per shape: the stack that shows a side id, the node that folds and the side ids it can show. In
-// `panel` Spaces is not a side (it never leaves the left column), so `panel-body` has no `spaces`.
+// Per shape: the stack that shows a side id, the node that folds, the side ids it can show and the
+// page ids it opens under the tab bar. In `panel` Spaces is not a side (it never leaves the left
+// column), so `panel-body` has no `spaces`; Skills is a side there (the last child of `panel-body`),
+// not a page.
 export const SHAPES = {
-  rail: { stack: "sidebar-body", fold: "sidebar", sides: SIDE_IDS },
-  panel: { stack: "panel-body", fold: "panel", sides: ["files", "changes", "prs", "tasks", "inbox"] },
+  rail: { stack: "sidebar-body", fold: "sidebar", sides: SIDE_IDS, pages: PAGE_IDS },
+  panel: { stack: "panel-body", fold: "panel", sides: ["files", "changes", "prs", "tasks", "inbox", "skills"], pages: ["dashboard", "usage"] },
 };
 const shapeKey = (shape) => (shape === "panel" ? "panel" : "rail");
+
+// The page ids a shape opens in `views` (Skills is one only on the rail).
+export function pagesOf(shape = "rail") {
+  return SHAPES[shapeKey(shape)].pages;
+}
 
 // `panel` when the tree has the panel stack and the strip node, else `rail` (any other tree).
 export function shapeOf(tree) {
   return findNode(tree, "panel-body") && findNode(tree, "nav") ? "panel" : "rail";
 }
 
-// The items a shape draws: all of them on the rail, all but Spaces on the strip.
+// The items a shape draws: all of them on the rail, all but Spaces on the strip, where Skills is
+// a side (it opens in the panel).
 export function itemsOf(shape = "rail") {
-  return shapeKey(shape) === "panel" ? ITEMS.filter((i) => i.id !== "spaces") : ITEMS;
+  if (shapeKey(shape) !== "panel") return ITEMS;
+  return ITEMS.filter((i) => i.id !== "spaces").map((i) => (i.id === "skills" ? { ...i, kind: "side" } : i));
+}
+
+// The item ids hidden in Settings > Style > Rail and strip (style.settings.navHidden), in ITEMS
+// order; unknown ids (Settings is no item) are dropped. Hidden is not drawn only: keys still work.
+export function hiddenOf(raw) {
+  const list = Array.isArray(raw?.navHidden) ? raw.navHidden : [];
+  return ITEMS.map((i) => i.id).filter((id) => list.includes(id));
+}
+// The items a shape draws with `hidden` left out.
+export function visibleItems(shape = "rail", hidden = []) {
+  return itemsOf(shape).filter((i) => !hidden.includes(i.id));
 }
 // The strip's width in the tab bar: 7 items of 36 px plus 6 px padding each side.
 export const STRIP_WIDTH = 264;
@@ -102,6 +123,7 @@ function reduceBase(state, action, shape) {
   const id = action?.id;
   const pages = s.pages ?? [];
   const sides = SHAPES[shapeKey(shape)].sides;
+  const pageIds = pagesOf(shape);
   if (shapeKey(shape) === "panel" && id === "spaces" && (action?.type === "view" || action?.type === "click")) {
     return reduceBase(s, { ...action, type: "view", id: "terminals" }, shape);
   }
@@ -111,7 +133,7 @@ function reduceBase(state, action, shape) {
       if (sides.includes(id)) {
         return { ...s, side: id, git: GIT_IDS.includes(id) ? id : s.git, page: null, collapsed: false, focus: null };
       }
-      if (PAGE_IDS.includes(id)) {
+      if (pageIds.includes(id)) {
         if (s.page === id) return s;
         if (pages.includes(id)) return { ...s, page: id, focus: action.focus ?? null };
         return { ...s, page: id, pages: [...pages.filter((p) => p !== s.preview), id], preview: id, focus: action.focus ?? null };
@@ -122,7 +144,7 @@ function reduceBase(state, action, shape) {
       // The current side icon, with Terminals shown, folds the side bar or opens it again.
       const current = id === "git" ? groupOf(s.side) === "git" : sides.includes(id) && s.side === id;
       if (current && s.page === null) return { ...s, collapsed: !s.collapsed };
-      if (id === "git" || sides.includes(id) || PAGE_IDS.includes(id)) return reduce(s, { ...action, type: "view" }, shape);
+      if (id === "git" || sides.includes(id) || pageIds.includes(id)) return reduce(s, { ...action, type: "view" }, shape);
       return s;
     }
     case "close-page": {
@@ -194,8 +216,9 @@ export function stateFromLayout(tree, prev = null, shape = shapeOf(tree)) {
       : prevSide ?? initialState(shape).side;
   const git = GIT_IDS.includes(side) ? side : GIT_IDS.includes(prev?.git) ? prev.git : "changes";
   const pick = findNode(tree, "views")?.active;
-  const page = PAGE_IDS.includes(pick) ? pick : null;
-  const known = Array.isArray(prev?.pages) ? prev.pages.filter((p) => PAGE_IDS.includes(p)) : [];
+  const pageIds = pagesOf(shape);
+  const page = pageIds.includes(pick) ? pick : null;
+  const known = Array.isArray(prev?.pages) ? prev.pages.filter((p) => pageIds.includes(p)) : [];
   const pages = page !== null && !known.includes(page) ? [...known, page] : known;
   const collapsed = Boolean(findNode(tree, fold)?.hidden);
   const focus = page !== null && prev?.page === page ? prev.focus ?? null : null;

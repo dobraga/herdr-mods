@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cleanStyle, isHex, parseSettingsText, withAccent } from "../mods/dg-settings/style.js";
+import { cleanStyle, isHex, parseSettingsText, withAccent, NAV_ITEMS, cleanNavHidden, toggleNavHidden } from "../mods/dg-settings/style.js";
+import { ITEMS } from "../../dg-nav/mods/dg-nav/nav.js";
 
 test("cleanStyle keeps the three valid keys and drops the rest", () => {
   assert.deepEqual(cleanStyle({ corners: "round", density: "compact", header: "plain", x: 1 }), { corners: "round", density: "compact", header: "plain" });
@@ -37,4 +38,26 @@ test("cleanStyle keeps valid frame and surface, drops the rest", () => {
   assert.deepEqual(cleanStyle({ frame: "box", surface: "#ff0000" }), {});
   assert.deepEqual(cleanStyle({ surface: "canvas" }), {});
   assert.deepEqual(cleanStyle({ frame: "toString", surface: "toString" }), {});
+});
+
+test("NAV_ITEMS matches dg-nav ITEMS", () => {
+  assert.deepEqual(NAV_ITEMS, ITEMS.map(({ id, label, key }) => ({ id, label, key })));
+});
+
+test("cleanNavHidden", () => {
+  assert.deepEqual(cleanNavHidden(["usage", "files", "usage", "settings"]), ["files", "usage"]);
+  assert.deepEqual(cleanNavHidden("x"), []);
+  assert.deepEqual(cleanNavHidden(null), []);
+});
+
+test("toggleNavHidden", () => {
+  assert.deepEqual(toggleNavHidden([], "skills"), ["skills"]);
+  assert.deepEqual(toggleNavHidden(["skills"], "skills"), []);
+  assert.deepEqual(toggleNavHidden(["usage", "nope"], "nope"), ["usage"]);
+  assert.deepEqual(toggleNavHidden(["usage"], "files"), ["files", "usage"]);
+});
+
+test("cleanStyle keeps navHidden", () => {
+  assert.deepEqual(cleanStyle({ navHidden: ["git"], corners: "round" }), { corners: "round", navHidden: ["git"] });
+  assert.deepEqual(cleanStyle({ navHidden: [] }), {});
 });

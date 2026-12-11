@@ -1,6 +1,6 @@
 # dg-workbench-layout
 
-A Herdr layout built on the shipped `main` layout: an icon rail at the left edge, a side bar beside it that shows one panel at a time (spaces and agents, files, Git changes and PRs, tasks, inbox), a main area with the tab bar on top and under it the terminals or a page (dashboard, usage, skills), and a status bar at the bottom. Everything except the pane header and the new-chat menu comes from the `dg-*` mods in this repo.
+A Herdr layout (`layouts/dg-workbench-layout-rail.json`) built on the shipped `main` layout: an icon rail at the left edge, a side bar beside it that shows one panel at a time (spaces and agents, files, Git changes and PRs, tasks, inbox), a main area with the tab bar on top and under it the terminals or a page (dashboard, usage, skills), and a status bar at the bottom. Everything except the pane header and the new-chat menu comes from the `dg-*` mods in this repo.
 
 ![dg-workbench-layout](preview.png)
 
@@ -31,7 +31,7 @@ A Herdr layout built on the shipped `main` layout: an icon rail at the left edge
 
 ## Built from
 
-- Second layout: `layouts/dg-workbench-layout-panel.json` (Spaces and agents on the left, the tools in a right panel, `dg-nav` as a strip at the right of the tab bar). Copy it to `layouts/` too; its keys are under `layout:dg-workbench-layout-panel`. `dg-workbench-layout` stays the default; Settings > Style > Layout switches them.
+- Second layout, the default: `layouts/dg-workbench-layout.json` (Spaces and agents on the left, the tools and Skills in a right panel, `dg-nav` as a strip at the right of the tab bar). Copy it to `layouts/` too; its keys are under `layout:dg-workbench-layout` (the rail's are under `layout:dg-workbench-layout-rail`). Settings > Style > Layout switches them.
 - Layout file: `layouts/dg-workbench-layout.json` (`cloned_from` shipped `main` 0.1.10). Its keys are in `keys.json`, under `layout:dg-workbench-layout`.
 - Shipped mods: `pane`; the rail and the brand row use icons of the shipped `workspace-chrome` by path. `new-chat` and `chat-menu` come from [herdr-chat](https://github.com/dobraga/herdr-chat) (the floating new-chat block and the terminal menu).
 - Mods from this repo (each is a folder of this repo, with its own `RECIPE.md`: `https://github.com/dobraga/herdr-mods/tree/main/<name>`; install them first): `dg-nav`, `dg-spaces`, `dg-agents`, `dg-workspace-chrome`, `dg-tabs`, `dg-files` (for icons and the tab menu), `dg-changes`, `dg-prs`, `dg-skills`, `dg-tasks`, `dg-inbox`, `dg-dashboard`, `dg-usage`, `dg-status-bar`, `dg-desktop-toast`, `dg-session-restore`. Opening files needs `dg-file-view` (Quick Open is the Files tab of `dg-changes`), the + buttons `dg-new-tab` and `dg-new-menu`, and the rail's Settings icon `dg-settings`.
@@ -49,6 +49,6 @@ A Herdr layout built on the shipped `main` layout: an icon rail at the left edge
 ## Done when
 
 - `herdr-app check` passes for every `dg-*` mod and `layout.error` is empty after the layout is copied to `layouts/`.
-- `layout.switch {name: "dg-workbench-layout"}` shows the rail, the side bar on Spaces, the terminals and the status bar described above.
+- `layout.switch {name: "dg-workbench-layout-rail"}` shows the rail, the side bar on Spaces, the terminals and the status bar described above.
 - Clicking each side icon shows its panel in the side bar; clicking the picked one again folds the side bar. Each page icon opens the page under the tab bar with a page tab; a terminal tab or `ctrl-space 1` brings back the terminals, and `ctrl-w` closes the page tab.
 - Focusing a terminal in another repo changes what the Files and Changes panels list.

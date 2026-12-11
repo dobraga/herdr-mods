@@ -1,6 +1,6 @@
 # Plan: right panel by default, Skills in the panel, icons you can hide
 
-Status: draft, waiting for the Gate (2026-12-11).
+Status: implemented 2026-12-11, V1-V3 pass (the owns check only lists the archived plan-rail-layout-choice, closed by hand); validated by build/tests only, NOT tested live, M0-M5 open.
 
 ## Goal
 
@@ -204,12 +204,19 @@ Validated by build/tests only, NOT tested live (workers cannot run Herdr). M0: p
 
 ## Todo
 
-- [ ] T1 dg-nav Skills side, hidden icons, dg-skills shown (V1)
-- [ ] T2 renames, Skills block, keys, scripts, install, docs (V2)
-- [ ] T3 Settings switches and `-rail` Layout rule (V3)
+- [x] T1 dg-nav Skills side, hidden icons, dg-skills shown (V1)
+- [x] T2 renames, Skills block, keys, scripts, install, docs (V2)
+- [x] T3 Settings switches and `-rail` Layout rule (V3)
 - [ ] Manual M0-M5 (live)
 
 ## As built at close
+
+- T1: `pagesOf`/`visibleItems` written as `function` declarations for V1; `dg-nav/RECIPE.md` layout-test line also renamed to `main-folders-rail.json`.
+- T2: V2's `test -z "$(ls -A ...)"` passed vacuously (`ls` is aliased to `exa` here); install/uninstall in the sandbox were re-run by hand with `command ls -A` and behaved as planned. Some rail-era feature prose in `dg-workbench-layout/README.md` and `RECIPE.md` was not reworded.
+- T3: none. Migration Gate: no automatic migration (user approved the default).
+- Workers ran at planned tiers, no escalations.
+
+Planner: opus/high, ~188k tokens, explorers 6, follow-ups 0, consult 0, plan-review 0/3/5 (round 1 only)
 
 ## Baseline
 ```text

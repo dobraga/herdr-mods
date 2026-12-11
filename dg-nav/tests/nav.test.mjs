@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   ITEMS, SIDE_IDS, PAGE_IDS, CAPS, panelOf, groupOf, initialState, parseCommand, reduce, layoutOps,
   focusChanged, stateFromLayout, navView, sameView, tooltipOf, itemOf, inboxBadge, prsBadge, spacesBadge, usageCritical,
-  SHAPES, shapeOf, itemsOf, STRIP_WIDTH,
+  SHAPES, shapeOf, itemsOf, STRIP_WIDTH, pagesOf, hiddenOf, visibleItems,
 } from "../mods/dg-nav/nav.js";
 
 const S = (over = {}) => ({ ...initialState(), ...over });
@@ -419,8 +419,8 @@ test("shapeOf: panel with panel-body and nav; rail otherwise", () => {
 });
 
 test("SHAPES, itemsOf and STRIP_WIDTH: the strip has 7 items without Spaces", () => {
-  assert.deepEqual(SHAPES.rail, { stack: "sidebar-body", fold: "sidebar", sides: SIDE_IDS });
-  assert.deepEqual(SHAPES.panel, { stack: "panel-body", fold: "panel", sides: ["files", "changes", "prs", "tasks", "inbox"] });
+  assert.deepEqual(SHAPES.rail, { stack: "sidebar-body", fold: "sidebar", sides: SIDE_IDS, pages: PAGE_IDS });
+  assert.deepEqual(SHAPES.panel, { stack: "panel-body", fold: "panel", sides: ["files", "changes", "prs", "tasks", "inbox", "skills"], pages: ["dashboard", "usage"] });
   assert.equal(itemsOf("rail"), ITEMS);
   assert.equal(itemsOf(), ITEMS);
   assert.deepEqual(itemsOf("panel").map((i) => i.id), ["files", "git", "tasks", "inbox", "dashboard", "usage", "skills"]);
@@ -481,7 +481,62 @@ test("edge: panel stateFromLayout ignores a Spaces prev side and reads panel hid
   assert.equal(stateFromLayout(panelTree({ body: "nosuch" })).side, "changes");
   // The shape is read from the tree unless given.
   assert.equal(stateFromLayout(panelTree({ body: "prs" }), null, "panel").side, "prs");
-  assert.equal(stateFromLayout(panelTree({ views: "skills" })).page, "skills");
+  // An old .state with Skills picked in `views` reads as Terminals: Skills is no page in `panel`.
+  assert.equal(stateFromLayout(panelTree({ views: "skills" })).page, null);
+});
+
+test("panel: Skills is a side; pagesOf per shape; itemsOf panel turns Skills into a side", () => {
+  assert.equal(SHAPES.panel.sides.at(-1), "skills");
+  assert.deepEqual(pagesOf("panel"), ["dashboard", "usage"]);
+  assert.equal(pagesOf(), PAGE_IDS);
+  assert.equal(pagesOf("rail"), PAGE_IDS);
+  assert.deepEqual(itemsOf("panel").map((i) => i.id), ["files", "git", "tasks", "inbox", "dashboard", "usage", "skills"]);
+  assert.equal(itemsOf("panel").find((i) => i.id === "skills").kind, "side");
+  assert.equal(itemOf("skills").kind, "page");
+});
+
+test("panel: view:skills opens the panel on Skills, no page; a second Skills click folds it", () => {
+  const a = reduce(P(), { type: "view", id: "skills" }, "panel");
+  assert.equal(a.side, "skills");
+  assert.equal(a.collapsed, false);
+  assert.equal(a.page, null);
+  assert.deepEqual(a.pages, []);
+  assert.deepEqual(layoutOps(P(), a, CAPS, "panel"), [
+    ["layout.select", { stack: "panel-body", child: "skills" }],
+    ["layout.show", { id: "panel" }],
+  ]);
+  const b = reduce(a, { type: "click", id: "skills" }, "panel");
+  assert.equal(b.collapsed, true);
+  assert.deepEqual(layoutOps(a, b, CAPS, "panel"), [["layout.hide", { id: "panel" }]]);
+  const d = reduce(a, { type: "view", id: "dashboard" }, "panel");
+  assert.equal(d.page, "dashboard");
+  assert.deepEqual(d.pages, ["dashboard"]);
+});
+
+test("edge: rail view:skills still opens a page tab", () => {
+  const a = reduce(S(), { type: "view", id: "skills" });
+  assert.equal(a.page, "skills");
+  assert.deepEqual(a.pages, ["skills"]);
+  assert.equal(a.side, "spaces");
+  assert.deepEqual(layoutOps(S(), a), [["layout.select", { stack: "views", child: "skills" }]]);
+});
+
+test("edge: stateFromLayout reads Skills as a panel side; a rail prev side skills falls back", () => {
+  assert.equal(stateFromLayout(panelTree({ body: "skills", hidden: false })).side, "skills");
+  assert.equal(stateFromLayout(tree({ body: "prs" }), { side: "skills" }).side, "prs");
+  assert.equal(stateFromLayout(tree({ body: "nosuch" }), { side: "skills" }).side, "spaces");
+});
+
+test("hiddenOf and visibleItems: ids from style.settings.navHidden, in ITEMS order", () => {
+  assert.deepEqual(hiddenOf({ navHidden: ["usage", "spaces"] }), ["spaces", "usage"]);
+  assert.equal(visibleItems("panel", ["skills"]).length, 6);
+  assert.deepEqual(visibleItems("rail", ["git", "usage"]).map((i) => i.id), ["spaces", "files", "tasks", "inbox", "dashboard", "skills"]);
+});
+
+test("edge: hiddenOf of nothing, a non-array or unknown ids is []; visibleItems rail with none hidden is ITEMS", () => {
+  for (const raw of [null, undefined, {}, { navHidden: "x" }, { navHidden: ["settings", "nope"] }]) assert.deepEqual(hiddenOf(raw), []);
+  assert.deepEqual(visibleItems("rail", []), ITEMS);
+  assert.deepEqual(visibleItems(), ITEMS);
 });
 
 test("rail defaults: reduce, layoutOps and stateFromLayout give what they did before", () => {

@@ -2,7 +2,7 @@
 
 ![Skills in Herdr](preview.png)
 
-A page tab that inventories the skills, MCP servers and plugins your AI coding tools have configured for the folder you are working in, plus a maintenance section for your global skills: which are used, which went stale, pin, archive, restore, a weekly check and an install health check.
+A page tab (left-rail layout) or a right-panel tool (the default right-panel layout) that inventories the skills, MCP servers and plugins your AI coding tools have configured for the folder you are working in, plus a maintenance section for your global skills: which are used, which went stale, pin, archive, restore, a weekly check and an install health check.
 
 dg-skills scans the active folder and your home-directory configs for Claude, Antigravity, Codex and Gemini. Each row shows where it comes from (project, global, plugin or builtin), so you can see at a glance what an agent will have available here. Filter by text, scope and tool, and click a skill to open its `SKILL.md`.
 
@@ -12,7 +12,7 @@ dg-skills never edits files itself. Maintenance actions run `skill_usage.py`; pl
 
 1. Install the mod (see below).
 2. Add it as a block in the `views` stack of your layout (see "Place it").
-3. Open Skills on the rail: the Skills tab lists the skills of the focused folder, with a `project` or `global` badge.
+3. Open Skills with its icon (`ctrl-space 8`): a page tab on the left rail, the right panel on the default right-panel layout. It lists the skills of the focused folder, with a `project` or `global` badge.
 4. Optional, for maintenance: have `~/.claude/hooks/skill_usage.py` (the skill usage engine from the author's dotfiles) and `herdr-tasks` installed. Without the script the Maintenance section is simply not shown.
 
 ## Install
@@ -32,13 +32,13 @@ cd herdr-mods
 
 This links the mod into `~/.config/herdr-app/mods`; run `git pull` to update it.
 
-**Place it.** dg-skills has `"place": "none"`, so it does not show up by itself. It is a view: add it as a block in the `views` stack of a layout (see [dg-nav](../dg-nav/README.md)), for example:
+**Place it.** dg-skills has `"place": "none"`, so it does not show up by itself. It is a view: add it as a block in the `views` stack of a left-rail layout, or at the end of `panel-body` in the right-panel layout (see [dg-nav](../dg-nav/README.md)), for example:
 
 ```json
 { "id": "skills", "type": "block", "content": { "mod": "dg-skills" } }
 ```
 
-The block id is `skills`: it is the `skills` view of dg-nav, opened as a page tab from the rail or with `ctrl-space 8`. In the author's layout it sits in the `views` stack next to Terminals, Dashboard and Usage.
+The block id is `skills`: it is the `skills` view of dg-nav, opened with its icon or `ctrl-space 8`. In the left-rail layout (`dg-workbench-layout-rail`) it sits in the `views` stack next to Terminals, Dashboard and Usage and opens as a page tab; in the default right-panel layout (`dg-workbench-layout`) it is the last child of `panel-body` and opens in the right panel. It scans only while shown (the page, or the open panel on Skills).
 
 </details>
 

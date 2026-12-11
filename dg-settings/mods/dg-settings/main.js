@@ -25,7 +25,7 @@ import { onOf, readOn, writeOn } from "./machine-io.js";
 import { profilesOn, machineLabel } from "./machine.js";
 import { WC, tint, tile, header, segmented, pill, caption, cardRow, button, styleOf } from "./look.js";
 import { layoutShape, layoutTarget } from "./layout-pick.js";
-import { cleanStyle, isHex, parseSettingsText, withAccent } from "./style.js";
+import { cleanStyle, isHex, parseSettingsText, withAccent, NAV_ITEMS, cleanNavHidden, toggleNavHidden } from "./style.js";
 import { STATIC_MODELS, listsModels, shape, baseOf, pickModel as pickModelFor, pickEffort as pickEffortFor, effortOf, levelsOf } from "./agent-models.js";
 
 const SECTIONS = [
@@ -1035,15 +1035,20 @@ export default class SettingsCustom extends View {
         notify({ title: "Switch failed: use Herdr's layout picker", level: "error" });
       }
     };
+    const hidden = cleanNavHidden(shared("style.settings")?.navHidden);
+    const navAbout = (i) => `${i.id === "spaces" ? "Left rail only. " : i.id === "skills" ? "A page on the left rail, inside the panel in the right-panel layout. " : ""}Ctrl+Space ${i.key} opens it even when hidden.`;
     return this.page(t, "style", [
       this.group(t, "st-style-layout", "Window", [
         this.row(
           t,
           "Layout",
-          shape ? "Left rail: every tool on the left. Right panel: Spaces on the left, tools in a panel on the right." : "Only in the dg-workbench layouts",
+          shape ? "Right panel (the default): Spaces on the left, tools in a panel on the right. Left rail: every tool on the left." : "Only in the dg-workbench layouts",
           shape ? segmented(t, "st-style-layout", [{ value: "rail", label: "Left rail" }, { value: "panel", label: "Right panel" }], shape, pickLayout) : div(),
         ),
       ]),
+      this.group(t, "st-style-nav", "Rail and strip", NAV_ITEMS.map((i) =>
+        this.row(t, i.label, navAbout(i), this.toggle(t, `st-nav-${i.id}`, !hidden.includes(i.id), (_e, cx) => this.updateStyleSettings({ navHidden: toggleNavHidden(hidden, i.id) }, cx))),
+      )),
       this.group(t, "st-style-panels", "Panels", [
         this.row(t, "Corners", "How round the buttons, fields and cards of every panel are.", segmented(t, "st-style-corners", [{ value: "square", label: "Square" }, { value: "soft", label: "Soft" }, { value: "round", label: "Round" }], cur.corners, pick("corners"))),
         this.row(t, "Density", "The height of panel headers, fields and buttons.", segmented(t, "st-style-density", [{ value: "compact", label: "Compact" }, { value: "default", label: "Default" }, { value: "comfortable", label: "Comfortable" }], cur.density, pick("density"))),

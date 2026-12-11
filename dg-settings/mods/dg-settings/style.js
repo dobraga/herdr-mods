@@ -6,7 +6,32 @@ const HEADERS = ["tile", "plain"];
 const FRAMES = ["card", "flat"];
 const SURFACES = ["background", "chrome", "surface", "raised"];
 
-// Keeps only the valid corners, density, header, frame and surface of a raw style object.
+// The rail and strip icons that can be hidden: a copy of dg-nav's ITEMS ids, labels and keys (mods cannot import each other).
+export const NAV_ITEMS = [
+  { id: "spaces", label: "Spaces", key: 1 },
+  { id: "files", label: "Files", key: 2 },
+  { id: "git", label: "Git", key: 3 },
+  { id: "tasks", label: "Tasks", key: 4 },
+  { id: "inbox", label: "Inbox", key: 5 },
+  { id: "dashboard", label: "Dashboard", key: 6 },
+  { id: "usage", label: "Usage", key: 7 },
+  { id: "skills", label: "Skills", key: 8 },
+];
+
+// The unique item ids of an array, in NAV_ITEMS order; unknown ids and non-arrays give [].
+export function cleanNavHidden(raw) {
+  if (!Array.isArray(raw)) return [];
+  return NAV_ITEMS.map((i) => i.id).filter((id) => raw.includes(id));
+}
+
+// `list` cleaned, with `id` added when absent or removed when present (an unknown id changes nothing).
+export function toggleNavHidden(list, id) {
+  const cur = cleanNavHidden(list);
+  if (!NAV_ITEMS.some((i) => i.id === id)) return cur;
+  return cleanNavHidden(cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]);
+}
+
+// Keeps only the valid corners, density, header, frame and surface of a raw style object (and the hidden nav items).
 export function cleanStyle(raw) {
   const out = {};
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
@@ -15,6 +40,8 @@ export function cleanStyle(raw) {
   if (HEADERS.includes(raw.header)) out.header = raw.header;
   if (FRAMES.includes(raw.frame)) out.frame = raw.frame;
   if (SURFACES.includes(raw.surface)) out.surface = raw.surface;
+  const hidden = cleanNavHidden(raw.navHidden);
+  if (hidden.length) out.navHidden = hidden;
   return out;
 }
 

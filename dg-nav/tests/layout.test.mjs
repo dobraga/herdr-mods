@@ -7,9 +7,9 @@ import { fileURLToPath } from "node:url";
 import { ITEMS, PAGE_IDS, panelOf, SIDE_IDS, DEFAULT_WIDTH } from "../mods/dg-nav/nav.js";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
-const text = readFileSync(`${repo}setup/main-folders.json`, "utf8");
+const text = readFileSync(`${repo}setup/main-folders-rail.json`, "utf8");
 const root = JSON.parse(text);
-const textB = readFileSync(`${repo}setup/main-folders-panel.json`, "utf8");
+const textB = readFileSync(`${repo}setup/main-folders.json`, "utf8");
 const rootB = JSON.parse(textB);
 const keys = JSON.parse(readFileSync(`${repo}setup/keys.json`, "utf8"));
 
@@ -139,9 +139,9 @@ test("keys: ctrl-w and ctrl-shift-w run dg-nav.close (the shown page tab, else t
 });
 
 test("the gallery copies match setup/ (tools/sync-layout.sh)", () => {
-  assert.equal(readFileSync(`${repo}dg-workbench-layout/layouts/dg-workbench-layout.json`, "utf8"), text);
-  assert.equal(readFileSync(`${repo}dg-workbench-layout/layouts/dg-workbench-layout-panel.json`, "utf8"), textB);
-  const k = readFileSync(`${repo}setup/keys.json`, "utf8").replace(/"layout:main-folders"/g, '"layout:dg-workbench-layout"').replace(/"layout:main-folders-panel"/g, '"layout:dg-workbench-layout-panel"');
+  assert.equal(readFileSync(`${repo}dg-workbench-layout/layouts/dg-workbench-layout-rail.json`, "utf8"), text);
+  assert.equal(readFileSync(`${repo}dg-workbench-layout/layouts/dg-workbench-layout.json`, "utf8"), textB);
+  const k = readFileSync(`${repo}setup/keys.json`, "utf8").replace(/"layout:main-folders"/g, '"layout:dg-workbench-layout"').replace(/"layout:main-folders-rail"/g, '"layout:dg-workbench-layout-rail"');
   assert.equal(readFileSync(`${repo}dg-workbench-layout/keys.json`, "utf8"), k);
 });
 
@@ -175,10 +175,10 @@ test("layout B: work = topbar (tabs + 264 px nav strip), body (views + hidden pa
   assert.equal(nav.size.px, 264);
   assert.equal(nav.window_drag, true);
   assert.deepEqual(childIds(findB("body")), ["views", "panel"]);
-  assert.deepEqual(childIds(findB("views")), ["terminals", "dashboard", "usage", "skills"]);
+  assert.deepEqual(childIds(findB("views")), ["terminals", "dashboard", "usage"]);
 });
 
-test("layout B: the panel is hidden, 368 px, 280..900, with the four tool blocks", () => {
+test("layout B: the panel is hidden, 368 px, 280..900, with the five tool blocks", () => {
   const panel = findB("panel");
   assert.equal(panel.hidden, true);
   assert.equal(panel.size.px, 368);
@@ -187,22 +187,25 @@ test("layout B: the panel is hidden, 368 px, 280..900, with the four tool blocks
   const pb = findB("panel-body");
   assert.equal(pb.type, "stack");
   assert.equal(pb.active, "changes");
-  assert.deepEqual(childIds(pb), ["changes", "prs", "tasks", "inbox"]);
-  assert.deepEqual(pb.children.map((c) => c.content.mod), ["dg-changes", "dg-prs", "dg-tasks", "dg-inbox"]);
+  assert.deepEqual(childIds(pb), ["changes", "prs", "tasks", "inbox", "skills"]);
+  assert.deepEqual(pb.children.map((c) => c.content.mod), ["dg-changes", "dg-prs", "dg-tasks", "dg-inbox", "dg-skills"]);
 });
 
-test("layout B: block ids are unique, no new mod, views and status equal A's", () => {
+test("layout B: block ids are unique, no new mod, views (without Skills), skills and status equal A's", () => {
   const ids = all(rootB).filter((n) => n.type === "block").map((n) => n.id);
   assert.equal(new Set(ids).size, ids.length);
   const modsA = new Set(modsOf(root));
   for (const m of modsOf(rootB)) assert.ok(modsA.has(m), `${m} is not a mod of layout A`);
-  assert.deepEqual(findB("views"), find("views"));
+  const viewsA = find("views");
+  assert.deepEqual(findB("views"), { ...viewsA, children: viewsA.children.filter((c) => c.id !== "skills") });
+  assert.deepEqual(findB("skills"), find("skills"));
   assert.deepEqual(findB("status"), find("status"));
+  for (const r of [root, rootB]) assert.equal(modsOf(r).filter((m) => m === "dg-skills").length, 1);
 });
 
-test("keys: layout:main-folders-panel has the same entries in the same order as layout:main-folders", () => {
+test("keys: layout:main-folders-rail has the same entries in the same order as layout:main-folders", () => {
   const a = keys["layout:main-folders"];
-  const b = keys["layout:main-folders-panel"];
+  const b = keys["layout:main-folders-rail"];
   assert.ok(a && b);
   assert.deepEqual(Object.entries(b), Object.entries(a));
 });

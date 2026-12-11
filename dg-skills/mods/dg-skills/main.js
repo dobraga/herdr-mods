@@ -137,8 +137,9 @@ export default class Skills extends View {
     });
   }
 
-  // dg-nav does not pause a hidden view, so scanning checks shared("nav.view") itself. Same cadence as the maintenance report.
-  shown() { return shared("nav.view")?.id === "skills"; }
+  // dg-nav does not pause a hidden view, so scanning checks shared("nav.view") itself: a page on the
+  // rail layout, the open right panel's Skills side on the panel layout. Same cadence as the maintenance report.
+  shown() { const v = shared("nav.view"); return v?.id === "skills" || (v?.side === "skills" && !v?.collapsed); }
 
   // Same arguments as dg-usage (default projects, providers and days) so the two share one cache; --max-age 60 reuses its ledger.
   refreshCost(cx) {

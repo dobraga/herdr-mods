@@ -13,14 +13,15 @@
 //
 // Right-panel layout (shapeOf = "panel", nodes `nav` and `panel-body`): the same model drives the
 // stack `panel-body` and folds the column `panel`; dg-nav draws a 36 px icon strip in the tab bar
-// instead of the rail (no Spaces item: Spaces stays in the left column). The shape is re-read from
+// instead of the rail (no Spaces item: Spaces stays in the left column; Skills is a side there,
+// shown in the panel). The shape is re-read from
 // layout() every 500 ms, so a layout switch that keeps this instance redraws the right one.
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme, run, window, props as blockProps, layout, shared, setShared, nextCommand, checking, focused, updates, appHome, readTextFile, spaces } from "herdr";
 import { style, panel } from "./look.js";
-import { ITEMS, CAPS, shapeOf, itemsOf, initialState, parseCommand, reduce, layoutOps, focusChanged, findNode, stateFromLayout, navView, sameView, tooltipOf, groupOf, inboxBadge, prsBadge, spacesBadge, usageCritical } from "./nav.js";
+import { CAPS, shapeOf, hiddenOf, visibleItems, initialState, parseCommand, reduce, layoutOps, focusChanged, findNode, stateFromLayout, navView, sameView, tooltipOf, groupOf, inboxBadge, prsBadge, spacesBadge, usageCritical } from "./nav.js";
 
 const WC = "mods/workspace-chrome/";
 const stop = (_e, cx) => cx.stop_propagation();
@@ -69,6 +70,12 @@ export default class Rail extends View {
     // Picks made outside the rail (ctrl-shift-b, the CLI) reach nav.view; while a page is shown,
     // a change of space or tab returns to Terminals.
     cx.timer.every(500, (cx) => {
+      // Icons hidden or shown in Settings > Style > Rail and strip: redraw within 0.5 s.
+      const hk = JSON.stringify(hiddenOf(shared("style.settings")));
+      if (hk !== this.hiddenKey) {
+        this.hiddenKey = hk;
+        cx.notify();
+      }
       // A layout switch to the other shape that keeps this instance: start over, as init does.
       if (shapeOf(layout()) !== this.shape) {
         this.reset(this.state);
@@ -224,19 +231,24 @@ export default class Rail extends View {
     const pill = (count) => div().absolute().top(4).right(5).min_w(14).h(14).px(3).rounded(style().r(7)).bg(t.ansi1)
       .flex().items_center().justify_center().text_size(9.5).font_semibold().text_color(t.background).child(String(count));
     const badgeOf = (id) => counts[id] > 0 ? pill(counts[id]) : id === "usage" && usageHot ? dot(t.ansi1) : null;
-    const items = (kind) => ITEMS.filter((i) => i.kind === kind).map((i) => this.icon(t, i, cur, badgeOf(i.id)));
+    // Items hidden in Settings > Style > Rail and strip are not drawn; their keys still work.
+    const hidden = hiddenOf(shared("style.settings"));
 
     if (this.shape === "panel") {
-      return h_flex().id("strip").size_full().px(6).items_center().text_size(13).bg(t.chrome).border_b(1).border_color(t.border)
-        .children(itemsOf("panel").map((i) => this.stripIcon(t, i, cur, badgeOf(i.id))));
+      return h_flex().id("strip").size_full().px(6).items_center().justify_end().text_size(13).bg(t.chrome).border_b(1).border_color(t.border)
+        .children(visibleItems("panel", hidden).map((i) => this.stripIcon(t, i, cur, badgeOf(i.id))));
     }
 
+    const shown = visibleItems("rail", hidden);
+    const items = (kind) => shown.filter((i) => i.kind === kind).map((i) => this.icon(t, i, cur, badgeOf(i.id)));
+    const sides = items("side");
+    const pages = items("page");
     return panel(t, { id: "rail" }).pb(8).items_center().text_size(13)
       .child(div().h(style().headerH).flex_none().flex().items_center().justify_center()
         .child(image("frame/welcome/herdr.png").size(22).rounded(5)))
-      .children(items("side"))
-      .child(div().w(20).h(1).my(6).flex_none().bg(t.border))
-      .children(items("page"))
+      .children(sides)
+      .when(sides.length > 0 && pages.length > 0, (el) => el.child(div().w(20).h(1).my(6).flex_none().bg(t.border)))
+      .children(pages)
       .child(div().flex_1())
       .child(this.button(t, "settings", WC + "settings.svg", "Settings (Ctrl+,)", () => run("mod.open", { name: "dg-settings" }),
         updates().app.ready ? dot(t.accent) : null))

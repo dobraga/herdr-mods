@@ -2,14 +2,14 @@
 
 ![dg-workbench-layout in Herdr](preview.png)
 
-A Herdr layout for working with several projects and agents at once. An icon rail at the left edge picks what the side bar beside it shows (Spaces, Files, Git, Tasks or Inbox; Git holds Changes, History and PRs) and opens a page (Dashboard, Usage or Skills) as a page tab in the tab bar when asked; otherwise the main area holds your terminals. The Spaces panel groups your spaces in colored folders and lists every running agent by urgency, and a status bar at the bottom shows the branch, PR and CI state, agent count, usage and system load.
+A Herdr layout for working with several projects and agents at once. This README describes the left-rail layout, `dg-workbench-layout-rail`: an icon rail at the left edge picks what the side bar beside it shows (Spaces, Files, Git, Tasks or Inbox; Git holds Changes, History and PRs) and opens a page (Dashboard, Usage or Skills) as a page tab in the tab bar when asked; otherwise the main area holds your terminals. The Spaces panel groups your spaces in colored folders and lists every running agent by urgency, and a status bar at the bottom shows the branch, PR and CI state, agent count, usage and system load.
 
 It is built from the `dg-*` mods of this repo, each installed from its own folder.
 
 ## Quick start
 
 1. Install the layout and its mods (see below).
-2. Pick `dg-workbench-layout` in Herdr's own Settings (Ctrl+, then Native settings, Look page). A second layout, `dg-workbench-layout-panel`, keeps Spaces on the left and puts the tools in a right panel; `dg-workbench-layout` is the default, and Settings > Style > Layout (dg-settings) switches between them.
+2. Pick `dg-workbench-layout-rail` (or `dg-workbench-layout` for the right panel) in Herdr's own Settings (Ctrl+, then Native settings, Look page). `dg-workbench-layout` is the default: Spaces on the left and the tools (Skills included) in a right panel. `dg-workbench-layout-rail` is the icon-rail layout described here; Settings > Style > Layout (dg-settings) switches between them. Coming from the old names? `dg-workbench-layout` (the rail) is now the right panel and the rail is `dg-workbench-layout-rail`; `dg-workbench-layout-panel` is gone, so pick `dg-workbench-layout`. `./install.sh --setup` drops the old `-panel` link; nothing else is migrated.
 3. Open a project in a space, and click Files, Git, Tasks or Inbox on the rail to show that panel in the side bar beside the terminals; click the picked icon again to fold the side bar. Click Dashboard, Usage or Skills to open that page as a page tab under the tab bar; a terminal tab or any side icon brings the terminals back, and × or `ctrl-w` closes the page tab.
 
 ## Install
