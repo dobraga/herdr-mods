@@ -87,6 +87,8 @@ const URGENT = ["blocked", "done", "working"];
 // Left padding of a row: 8 at the top, a step of 18 under a folder.
 const STEP = 18;
 const indent = (folder) => 8 + (folder ? STEP : 0);
+// The 3px accent bar on the left edge of the shown space's rows. Absolute, so no row moves for it.
+const activeBar = (t) => div().absolute().left(0).top(3).bottom(3).w(3).rounded(2).bg(t.accent);
 
 async function readFolders(machine) {
   const r = await exec("sh", ["-c", `cat ${FILE} 2>/dev/null`], { on: machine });
@@ -842,7 +844,7 @@ export default class Spaces extends View {
     if (collapsed || !els.length) return els;
     const holds = els.includes(this.activeEl);
     const el = cardRow(t, id, { col: true, hover: !holds }).mx(0).px(3).py(3).gap(0)
-      .when(holds, (e) => e.border_color(tint(t.accent, "4d"))).children(els);
+      .when(holds, (e) => e.border_color(tint(t.accent, "b3")).bg(tint(t.selected, "59"))).children(els);
     if (holds) this.activeEl = el;
     return [el];
   }
@@ -892,7 +894,8 @@ export default class Spaces extends View {
         const inside = placed.filter((r) => r.folder === f.id);
         const counted = inside.filter((r) => !r.virtual);
         const profHidden = Boolean(prof) && f.profile !== prof;
-        const away = profHidden || f.folded;
+        // The folder holding the shown space is never folded (its stored state stays as it is).
+        const away = profHidden || (f.folded && !inside.some((r) => r.w.active));
         return this.card(`folder-card-${f.id}`, [
           ...(profHidden ? [] : [this.folderHead(f, n, machine, counted, t, collapsed)]),
           // Worktrees first, each with its header; then the checkout's own tabs with no header of theirs.
@@ -925,6 +928,9 @@ export default class Spaces extends View {
 
   folderHead(f, n, machine, inside, t, collapsed) {
     const status = URGENT.find((s) => inside.some((r) => r.w.status === s));
+    // The folder holding the shown space stays open: the stored `folded` is kept but ignored, its chevron is dim and does nothing.
+    const pinned = inside.some((r) => r.w.active);
+    const folded = Boolean(f.folded) && !pinned;
     // The folder shown in Changes/Files while it has no space (see the click below).
     const isPreview = previewed()?.folder === f.id;
     // A folder dragged over this one: a line where it would go, as for spaces.
@@ -949,7 +955,7 @@ export default class Spaces extends View {
         cx.notify();
       })
       .on_click(() => {
-        this.toggleFolder(machine, f.id);
+        if (!pinned) this.toggleFolder(machine, f.id);
         // Also go to the folder's space (when none of its spaces is shown), so Changes, Files... follow it, with or without tabs.
         const mine = inside.filter((r) => !r.virtual);
         if (mine.length && !mine.some((r) => r.w.active)) run("space.select", { id: mine[0].w.id });
@@ -963,10 +969,10 @@ export default class Spaces extends View {
     const mark = h_flex().size(18).flex_none().rounded(5).items_center().justify_center().bg(f.color ? (MARK[f.color] ?? f.color) : t.dim)
       .child(svg("mods/workspace-chrome/folder.svg").size(13).text_color("#ffffff"));
     if (collapsed) return head.justify_center().child(mark);
-    const blockedCount = f.folded
+    const blockedCount = folded
       ? inside.reduce((sum, r) => sum + (this.blocked?.get(r.w.id) ?? (r.w.status === "blocked" ? 1 : 0)), 0)
       : 0;
-    const doneCount = f.folded
+    const doneCount = folded
       ? inside.reduce((sum, r) => sum + (this.done?.get(r.w.id) ?? (r.w.status === "done" ? 1 : 0)), 0)
       : 0;
     const projectRepos = new Map();
@@ -978,14 +984,14 @@ export default class Spaces extends View {
       .child(mark)
       .child(div().flex_1().min_w(0).truncate().font_medium().child(f.name))
       // Folded, it still says when something in it is running, finished, or needs you.
-      .when(f.folded && blockedCount > 0, (el) => el.child(blockedBadge(t, blockedCount)))
-      .when(f.folded && doneCount > 0, (el) => el.child(doneBadge(t, doneCount)))
-      .when(f.folded && blockedCount === 0 && doneCount === 0 && status === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900)))
+      .when(folded && blockedCount > 0, (el) => el.child(blockedBadge(t, blockedCount)))
+      .when(folded && doneCount > 0, (el) => el.child(doneBadge(t, doneCount)))
+      .when(folded && blockedCount === 0 && doneCount === 0 && status === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900)))
       .when(Boolean(projectGit && projectGit.ahead > 0), (el) => el.child(div().flex_none().text_size(11.5).text_color(t.ansi2).child(`\u2191${projectGit.ahead}`)))
       .when(Boolean(projectGit && projectGit.behind > 0), (el) => el.child(div().flex_none().text_size(11.5).text_color(t.ansi1).child(`\u2193${projectGit.behind}`)))
       .child(iconButton(t, `folder-add-${f.id}`, WC + "plus.svg", "New space in this folder", () => newSpaceIn(machine, f.id), { size: 20 }))
       .child(div().flex_none().text_size(11.5).text_color(t.dim).child(String(inside.length)))
-      .child(svg(`mods/workspace-chrome/chevron-${f.folded ? "right" : "down"}.svg`).size(11).flex_none().text_color(t.dim));
+      .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none().text_color(t.dim).when(pinned, (el) => el.opacity(0.3)));
   }
 
   folderMenuView(t) {
@@ -1254,7 +1260,7 @@ export default class Spaces extends View {
   // Only what's unusual, after the name: "herdr \u00b7 spike \u21912 \u21931". The repo or
   // branch goes when the name already says it (a worktree is named after its branch),
   // and master/main go: nearly every space is on one.
-  gitTail(g, tree, w, t, folderName = "", showAheadBehind = true, left = false) {
+  gitTail(g, tree, w, t, folderName = "", showAheadBehind = true, left = false, active = false) {
     const raw = g?.branch ?? "detached";
     const same = (a) =>
       a.toLowerCase() === w.name.toLowerCase() ||
@@ -1281,7 +1287,7 @@ export default class Spaces extends View {
       .items_center()
       .text_size(11.5)
       .text_color(t.dim)
-      .when(Boolean(where), (el) => el.child(div().min_w(0).truncate().when(left, (d) => d.flex_1().text_color(t.foreground)).child(where)))
+      .when(Boolean(where), (el) => el.child(div().min_w(0).truncate().when(left, (d) => d.flex_1().text_color(active ? t.foreground : t.dim)).child(where)))
       .when(Boolean(branchPr), (el) =>
         el.child(
           div()
@@ -1370,7 +1376,8 @@ export default class Spaces extends View {
           .text_size(11.5)
           .cursor_pointer()
           .text_color(current && on ? t.foreground : t.muted)
-          .when(current && !multi, (el) => el.bg(t.selected))
+          .relative()
+          .when(current && !multi, (el) => el.bg(t.selected).child(activeBar(t)))
           .when(!current && !multi, (el) => el.hover((s) => s.bg(t.hover)))
           .when(multi, (el) => el.hover((s) => s.bg(t.hover)))
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -1396,7 +1403,9 @@ export default class Spaces extends View {
         .flex_none()
         .mt(gap)
         .rounded(6)
+        .relative()
         .when(current, (el) => el.bg(t.selected))
+        .when(current, (el) => el.child(activeBar(t)))
         .children(tabPs.map((pane, k) => line(pane, k)));
     });
   }
@@ -1462,9 +1471,11 @@ export default class Spaces extends View {
         .gap(5)
         .items_center()
         .rounded(6)
+        .relative()
         .text_size(11.5)
         .text_color(t.muted)
         .cursor_pointer()
+        .when(current, (el) => el.child(activeBar(t)))
         .when(!current, (el) => el.hover((s) => s.bg(t.hover)))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         // The whole line is a target: it goes to the line's current tab, else its first.
@@ -1498,6 +1509,7 @@ export default class Spaces extends View {
       .justify_center()
       .rounded(8)
       .when(lit, (el) => el.bg(t.selected))
+      .when(on, (el) => el.child(activeBar(t)))
       .when(!lit, (el) => el.hover((s) => s.bg(t.hover)))
       .when(this.pressed === i && this.over !== i, (el) => el.opacity(0.5))
       .when(this.pressed !== null && this.over === i && this.pressed !== i, (el) => el.child(
@@ -1545,8 +1557,8 @@ export default class Spaces extends View {
           .gap(9)
           .items_center()
           .when(Boolean(tree), el => el.pl(folder ? 0 : 22).child(svg(g?.linked ? "mods/workspace-chrome/branch.svg" : "mods/workspace-chrome/folder.svg").size(13).text_color(t.dim)))
-          .when(showLeftName, el => el.child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(t.foreground).child(w.name)))
-          .child(g || tree || w.named ? this.gitTail(g, tree, w, t, folderName, !folder || Boolean(tree), Boolean(tree && folder)) : div().flex_1())
+          .when(showLeftName, el => el.child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(on ? t.foreground : t.dim).child(w.name)))
+          .child(g || tree || w.named ? this.gitTail(g, tree, w, t, folderName, !folder || Boolean(tree), Boolean(tree && folder), on) : div().flex_1())
           .when(blockedCount > 0, (el) => el.child(blockedBadge(t, blockedCount)))
           .when(doneCount > 0, (el) => el.child(doneBadge(t, doneCount)))
           .when(blockedCount === 0 && doneCount === 0 && w.status === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900)))
