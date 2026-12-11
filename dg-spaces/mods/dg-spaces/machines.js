@@ -27,3 +27,11 @@ export const pickMachine = (wanted, choices) => (choices.includes(wanted) ? want
 // A machine's profiles: its own, else this computer's, else the defaults.
 export const profilesFor = (all, machine, defaults) =>
   all[machine ?? ""]?.profiles ?? all[""]?.profiles ?? defaults;
+
+// Whether a folder shows folded. setting "manual" (or anything else): its stored state. "accordion": folded unless it holds
+// the active space or is the one peeked open. The stored state is only read here, never changed by the setting.
+export const foldedView = (setting, stored, holdsActive, peeked) =>
+  setting === "accordion" ? !(holdsActive || peeked) : Boolean(stored);
+
+// The folder peeked open after a click on `key`'s header: that one, or none when it already was the peeked one.
+export const peekNext = (peeked, key) => (peeked === key ? null : key);

@@ -12,7 +12,7 @@
 
 import { groupTabs, tabKey, worktreesFirst } from "./groups.js";
 import { iconFor, iconPath } from "./icon-for.js"; // copy of files-tabs' (as tabs-folders keeps one)
-import { machineChoices, showMachinePicker, pickMachine, profilesFor, machineSwitch, chipLabel } from "./machines.js";
+import { foldedView, peekNext, machineChoices, showMachinePicker, pickMachine, profilesFor, machineSwitch, chipLabel } from "./machines.js";
 import { WC, tint, tile, iconButton, segmented, cardRow, emptyState, button, tag } from "./look.js";
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
@@ -23,6 +23,7 @@ const exec = limited(hostExec, { max: 4 });
 // Sidebar style from Settings > Spaces: "tree" (a header per worktree, split tabs one pane per line)
 // or "compact" (one line per tab, a split tab's panes as icons, a worktree's branch on the right).
 const sidebarStyle = () => shared("space-folders.settings")?.style ?? "tree";
+const folderFoldSetting = () => shared("space-folders.settings")?.folderFold ?? "manual";
 const machineSwitchSetting = () => shared("space-folders.settings")?.machineSwitch ?? "auto";
 
 function normalizeRemoteSlug(url) {
@@ -853,7 +854,7 @@ export default class Spaces extends View {
   // worktree goes where its checkout's space goes. Every space goes in `seen`
   // in this order, folded away or not, for the keys that step through the list.
   foldered(rows, machine, t, collapsed, { seen = [] } = {}) {
-    const draw = (r, away, bare = false) => {
+    const draw = (r, away, bare = false, bar = false) => {
       // A worktree listed only through its tabs has no space of its own to step to or show in the rail.
       if (r.virtual && collapsed) return [];
       if (!r.virtual) seen.push({ id: r.w.id, shown: !away, folder: r.folder });
@@ -863,7 +864,7 @@ export default class Spaces extends View {
       if (compact && !collapsed && (bare || r.tree)) return r.emptied ? [] : [{ compact: r }];
       // A checkout's own terminals go straight under the folder, without the space's own row: only worktrees get a header.
       if (bare && !collapsed && (r.items ?? r.w.tabs ?? []).length) {
-        const els = this.tabRows(r, t, true);
+        const els = this.tabRows(r, t, true, bar);
         if (r.w.active) this.activeEl = els[0];
         return els;
       }
@@ -872,11 +873,14 @@ export default class Spaces extends View {
         if (r.w.active) this.activeEl = el;
         return [el];
       }
-      const el = this.row(r, t);
+      const el = this.row(r, t, bar);
       if (r.w.active) this.activeEl = el;
-      return [el, ...this.tabRows(r, t)];
+      return [el, ...this.tabRows(r, t, false, bar)];
     };
     const compact = sidebarStyle() === "compact";
+    // A peeked folder (accordion) closes again when the active space changes.
+    const activeId = spaces().find((x) => x.active)?.id ?? null;
+    if (this.peek && this.peek.at !== activeId) this.peek = null;
     const f = folders(machine), { list, spaceProfiles } = f, ps = panes(), prof = activeProfile();
     let parent = null, looseProf = null;
     const placed = rows.map((r) => {
@@ -888,6 +892,7 @@ export default class Spaces extends View {
     });
     // Loose rows in groups: a new one at each row that is not a worktree of the one above (its tree rows join it).
     const loose = [];
+    // The active bar only tells spaces apart: it shows in a card holding 2+ spaces (not tabs, panes or placeholders).
     for (const r of placed.filter((r) => !r.folder)) { if (!r.tree || !loose.length) loose.push([r]); else loose.at(-1).push(r); }
     return [
       ...list.flatMap((f, n) => {
@@ -895,25 +900,28 @@ export default class Spaces extends View {
         const counted = inside.filter((r) => !r.virtual);
         const profHidden = Boolean(prof) && f.profile !== prof;
         // The folder holding the shown space is never folded (its stored state stays as it is).
-        const away = profHidden || (f.folded && !inside.some((r) => r.w.active));
+        const away = profHidden || this.foldedNow(f, machine, inside.some((r) => r.w.active));
         return this.card(`folder-card-${f.id}`, [
           ...(profHidden ? [] : [this.folderHead(f, n, machine, counted, t, collapsed)]),
           // Worktrees first, each with its header; then the checkout's own tabs with no header of theirs.
           // Compact keeps the order: the checkout's own tabs, then its worktrees'.
-          ...this.joinCompact((compact && !collapsed ? inside : worktreesFirst(inside)).flatMap((r) => draw(r, away, !r.tree)), t),
+          ...this.joinCompact((compact && !collapsed ? inside : worktreesFirst(inside)).flatMap((r) => draw(r, away, !r.tree, counted.length > 1)), t, counted.length > 1),
         ], t, collapsed);
       }),
-      ...loose.flatMap((g) => this.card(`space-card-${g[0].w.id}`, this.joinCompact(g.flatMap((r) => draw(r, Boolean(prof) && r.spaceProfile !== prof)), t), t, collapsed)),
+      ...loose.flatMap((g) => {
+        const bar = g.filter((r) => !r.virtual).length > 1;
+        return this.card(`space-card-${g[0].w.id}`, this.joinCompact(g.flatMap((r) => draw(r, Boolean(prof) && r.spaceProfile !== prof, false, bar)), t, bar), t, collapsed);
+      }),
     ];
   }
 
   // Runs of compact placeholders ({ compact: row }) become one tree of lines: ├─ on all, └─ on the last.
-  joinCompact(items, t) {
+  joinCompact(items, t, bar = false) {
     const out = [];
     let run_ = [];
     const flush = () => {
       if (!run_.length) return;
-      const els = this.compactRows(run_.map((r) => ({ r, branch: r.tree ? (r.virtual && !r.g?.linked ? r.w.name : (r.g?.branch ?? r.w.name)) : null, worktree: Boolean(r.g?.linked) })), t);
+      const els = this.compactRows(run_.map((r) => ({ r, branch: r.tree ? (r.virtual && !r.g?.linked ? r.w.name : (r.g?.branch ?? r.w.name)) : null, worktree: Boolean(r.g?.linked) })), t, bar);
       if (run_.some((r) => r.w.active) && els.length) this.activeEl = els[0];
       out.push(...els);
       run_ = [];
@@ -926,11 +934,17 @@ export default class Spaces extends View {
     return out;
   }
 
+  // Folded or not now: the stored state (manual), or by the accordion rules; the holder of the shown space is never folded.
+  // The peeked folder is session-only (this.peek), the stored state is not touched.
+  foldedNow(f, machine, holdsActive) {
+    return !holdsActive && foldedView(folderFoldSetting(), f.folded, holdsActive, this.peek?.key === `${machine ?? ""}:${f.id}`);
+  }
+
   folderHead(f, n, machine, inside, t, collapsed) {
     const status = URGENT.find((s) => inside.some((r) => r.w.status === s));
     // The folder holding the shown space stays open: the stored `folded` is kept but ignored, its chevron is dim and does nothing.
     const pinned = inside.some((r) => r.w.active);
-    const folded = Boolean(f.folded) && !pinned;
+    const folded = this.foldedNow(f, machine, pinned);
     // The folder shown in Changes/Files while it has no space (see the click below).
     const isPreview = previewed()?.folder === f.id;
     // A folder dragged over this one: a line where it would go, as for spaces.
@@ -954,11 +968,20 @@ export default class Spaces extends View {
         this.pressed = null; this.over = null; this.overFolder = null; this.moving = null; this.overMove = null; this.overProfile = null;
         cx.notify();
       })
-      .on_click(() => {
-        if (!pinned) this.toggleFolder(machine, f.id);
+      .on_click((_e, cx) => {
+        // Accordion: a click peeks the folder open (one at a time, in memory only; no stored state is written, no space is
+        // selected, or it would become the active folder). Manual: toggle the stored state.
+        const peeking = folderFoldSetting() === "accordion";
+        if (peeking) {
+          if (!pinned) {
+            const key = peekNext(this.peek?.key ?? null, `${machine ?? ""}:${f.id}`);
+            this.peek = key ? { key, at: spaces().find((x) => x.active)?.id ?? null } : null;
+            cx.notify();
+          }
+        } else if (!pinned) this.toggleFolder(machine, f.id);
         // Also go to the folder's space (when none of its spaces is shown), so Changes, Files... follow it, with or without tabs.
         const mine = inside.filter((r) => !r.virtual);
-        if (mine.length && !mine.some((r) => r.w.active)) run("space.select", { id: mine[0].w.id });
+        if (!peeking && mine.length && !mine.some((r) => r.w.active)) run("space.select", { id: mine[0].w.id });
         // A folder with no space: Changes and Files show its start path until the shown space or pane changes.
         const start = f.path;
         if (mine.length || !start) setShared("space-folders.preview", null);
@@ -1327,7 +1350,7 @@ export default class Spaces extends View {
   }
 
   // One row per terminal/tab under its space's header, joined by tree lines.
-  tabRows({ w, folder, tree, items }, t, force = false) {
+  tabRows({ w, folder, tree, items }, t, force = false, bar = false) {
     // Each tab with the space it really lives in: a tab listed under a worktree may belong to another space.
     const tabs = items ?? (w.tabs ?? []).map((tab) => ({ w, tab }));
     if (!tabs.length || !(force || this.tabsShown(w))) return [];
@@ -1377,7 +1400,7 @@ export default class Spaces extends View {
           .cursor_pointer()
           .text_color(current && on ? t.foreground : t.muted)
           .relative()
-          .when(current && !multi, (el) => el.bg(t.selected).child(activeBar(t)))
+          .when(current && !multi, (el) => el.bg(t.selected).when(bar, (e) => e.child(activeBar(t))))
           .when(!current && !multi, (el) => el.hover((s) => s.bg(t.hover)))
           .when(multi, (el) => el.hover((s) => s.bg(t.hover)))
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -1405,7 +1428,7 @@ export default class Spaces extends View {
         .rounded(6)
         .relative()
         .when(current, (el) => el.bg(t.selected))
-        .when(current, (el) => el.child(activeBar(t)))
+        .when(current && bar, (el) => el.child(activeBar(t)))
         .children(tabPs.map((pane, k) => line(pane, k)));
     });
   }
@@ -1413,7 +1436,7 @@ export default class Spaces extends View {
   // Compact style: agent, chat and file tabs share one line as icons; each plain shell gets its own
   // line. Icons only (the label is the tooltip), click one to go to it; `branch` (a worktree's) on the right.
   // `groups`: [{ r, branch }] for one folder (the checkout, then its worktrees), drawn as one tree.
-  compactRows(groups, t) {
+  compactRows(groups, t, bar = false) {
     const w = groups[0]?.r.w;
     const ps = this.panes ?? [];
     const leadOf = (tab) => {
@@ -1475,7 +1498,7 @@ export default class Spaces extends View {
         .text_size(11.5)
         .text_color(t.muted)
         .cursor_pointer()
-        .when(current, (el) => el.child(activeBar(t)))
+        .when(current && bar, (el) => el.child(activeBar(t)))
         .when(!current, (el) => el.hover((s) => s.bg(t.hover)))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         // The whole line is a target: it goes to the line's current tab, else its first.
@@ -1489,7 +1512,7 @@ export default class Spaces extends View {
     });
   }
 
-  row({ w, i, g, tree, folder, items, virtual }, t) {
+  row({ w, i, g, tree, folder, items, virtual }, t, bar = false) {
     const on = w.active && !previewed();
     const blockedCount = this.blocked?.get(w.id) ?? (w.status === "blocked" ? 1 : 0);
     const doneCount = this.done?.get(w.id) ?? (w.status === "done" ? 1 : 0);
@@ -1509,7 +1532,7 @@ export default class Spaces extends View {
       .justify_center()
       .rounded(8)
       .when(lit, (el) => el.bg(t.selected))
-      .when(on, (el) => el.child(activeBar(t)))
+      .when(on && bar, (el) => el.child(activeBar(t)))
       .when(!lit, (el) => el.hover((s) => s.bg(t.hover)))
       .when(this.pressed === i && this.over !== i, (el) => el.opacity(0.5))
       .when(this.pressed !== null && this.over === i && this.pressed !== i, (el) => el.child(
