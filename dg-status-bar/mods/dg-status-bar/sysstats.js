@@ -231,10 +231,16 @@ export function parseHerdrTree(text) {
   return roots.length ? { total, kinds: Object.values(kinds).filter((k) => k.kb > 0).map((k) => ({ ...k, bytes: k.kb * 1024 })).sort((a, b) => b.bytes - a.bytes) } : null;
 }
 
+/** Used and total bytes of the root disk: the `df` part of readDetail, without `ps`. */
+export async function readDiskBytes({ mac, exec }) {
+  const df = await (mac ? sh(exec, "df", ["-k", "/System/Volumes/Data"]).then((o) => o ?? sh(exec, "df", ["-k", "/"])) : sh(exec, "df", ["-kP", "/"]));
+  return parseDfBytes(df);
+}
+
 export async function readDetail({ mac, exec, readTextFile }) {
-  const [ps, df, cores, up] = await Promise.all([
+  const [ps, disk, cores, up] = await Promise.all([
     sh(exec, "ps", mac ? ["-Aceo", "pid,pcpu,rss,comm"] : ["-eo", "pid,pcpu,rss,comm"]),
-    mac ? sh(exec, "df", ["-k", "/System/Volumes/Data"]).then((o) => o ?? sh(exec, "df", ["-k", "/"])) : sh(exec, "df", ["-kP", "/"]),
+    readDiskBytes({ mac, exec }),
     sh(exec, "getconf", ["_NPROCESSORS_ONLN"]),
     sh(exec, "uptime", []),
   ]);
@@ -248,7 +254,7 @@ export async function readDetail({ mac, exec, readTextFile }) {
   } else {
     ({ mem, swap } = parseMeminfoBytes(await readTextFile("/proc/meminfo")));
   }
-  return { at: Date.now(), procs: topProcs(parsePs(ps)), mem, swap, disk: parseDfBytes(df), cores: Number(cores) || null, load: parseLoad(up) };
+  return { at: Date.now(), procs: topProcs(parsePs(ps)), mem, swap, disk, cores: Number(cores) || null, load: parseLoad(up) };
 }
 
 /** `du -kx -d1` output -> [{ path, kb }] sorted by size, without the scanned root itself. */

@@ -1,0 +1,107 @@
+# Rail
+
+An icon rail at the window's left edge that picks the side bar's panel and opens pages as tabs in the main area.
+
+The rail is a 44 px column of icons. The top five pick what the side bar beside it shows: Spaces, Files, Git (Changes, History and PRs), Tasks and Inbox. Below a line, three icons open a page: Dashboard, Usage and Skills. A page shows under the tab bar, edge to edge, with its own page tab next to the terminal tabs (drawn by dg-tabs). Settings and Add machine sit at the bottom. Terminals is the main area when no page is shown: a terminal tab or any side icon brings it back. This is the left-rail layout, `dg-workbench-layout-rail`; the default layout, `dg-workbench-layout`, is the right panel (see "Right-panel layout").
+
+## Quick start
+
+1. Install the mod (see below) and use a layout with the `rail`, `sidebar-body` and `views` nodes described under Install (`dg-workbench-layout-rail` has them; the default `dg-workbench-layout` is the right-panel layout below).
+2. Open Herdr. The rail shows Spaces picked and the side bar shows your spaces and agents.
+3. Click Git: the side bar shows the changes and the terminals stay in the main area. Click Git again to fold the side bar, once more to open it. Click Usage: a Usage page tab opens and the page fills the area under the tab bar; click a terminal tab or any side icon, or switch tab or space, to go back to the terminals (the page tab stays). Close it with its × or `ctrl-w`.
+
+## Install
+
+> Read ~/.config/herdr-app/AGENTS.md, then add this mod: https://github.com/dobraga/herdr-mods/tree/main/dg-nav
+
+<details>
+<summary>Install by hand</summary>
+
+```sh
+git clone https://github.com/dobraga/herdr-mods
+cd herdr-mods
+./install.sh dg-nav
+```
+
+This links the mod into `~/.config/herdr-app/mods`; `git pull` updates it.
+
+The rail has `"place": "none"`: a layout places it. It needs these nodes in the layout:
+
+- the first child of the root, a block `rail` holding the mod, pinned at 44 px:
+
+  ```json
+  { "id": "rail", "type": "block", "size": { "px": 44 }, "min": 44, "max": 44, "window_drag": true, "content": { "mod": "dg-nav" } }
+  ```
+
+- a column `sidebar` (280 px, min 220, max 480) holding a stack `sidebar-body` whose children are the side panels, with these ids: `spaces`, `changes` (one `dg-changes` serves Files and Changes), `prs`, `tasks`, `inbox`;
+- a stack `views` in the main area whose children are `terminals` and the pages `dashboard`, `usage`, `skills`, under the `tabs` block (dg-tabs), so the tab bar stays on top of every page.
+
+See `layouts/dg-workbench-layout-rail.json` in [dg-workbench-layout](../dg-workbench-layout) for the full tree. Keys (optional):
+
+```json
+"ctrl-space 1": "dg-nav.view:spaces",
+"ctrl-space 0": "dg-nav.toggle-side",
+"ctrl-w": "dg-nav.close"
+```
+
+</details>
+
+## Usage
+
+- **Side icons** (Spaces, Files, Git, Tasks, Inbox): a click shows that panel in the side bar, opens the side bar if it was folded, and brings back the terminals if a page was shown (open page tabs stay). A click on the icon already picked, with the terminals shown, folds the side bar; the next click opens it again.
+- **Git** groups Changes and PRs: its panel has a Changes · History · PRs chip row, and the icon (or `dg-nav.view:git`) opens the one you used last (Changes at first); `dg-nav.view:changes` and `dg-nav.view:prs` open a given chip.
+- **Page icons** (Dashboard, Usage, Skills; in the right-panel layout Skills is a side item, see below): a click opens that page as a page tab and shows it under the tab bar; a click on an open page focuses its tab instead of opening a second one. The side bar stays as it is. Switching tab or space, or clicking a terminal tab, returns to the terminals; a page opens as a **preview** (italic tab, like a file preview): opening another page replaces it; going back to the terminals keeps it open. Double-click its tab to pin it; a pinned page stays open until closed with × or `ctrl-w`. `dg-nav.pin-page:<id>` pins from the command line.
+- **Settings** opens Settings (a dot shows when an update is ready); **Add machine** opens the machine dialog.
+- **Hide icons:** Settings > Style > Rail and strip has a switch per item. A hidden item is not drawn on the rail or the strip; its `ctrl-space` key and `dg-nav.view:<id>` still open it. The divider shows only when both groups have an icon. Settings and Add machine cannot be hidden.
+- **Marks:** the picked side icon (Git for Changes and PRs) has an accent bar on its left edge while the side bar is open and the terminals are shown, and a lighter color only while folded or under a page; the shown page's icon has the bar. Hover any icon for its name and key.
+- **Badges (pins):**
+  - Spaces: a red count of the agents that need you (blocked, or finished and not looked at yet), from `agents.attention`. Hidden while the Spaces panel itself is on screen (picked, side bar open, terminals shown).
+  - Git: a red count of the PRs that need you (review requested, failing CI or changes requested, each PR once), from `prs.count`.
+  - Inbox: a red count of the items that need you plus the alerts.
+  - Usage: a red dot when a plan limit is critical.
+- **Side bar width:** drag its right edge, from 220 to 480 px. Herdr keeps the width, the picked panel and the fold in `layouts/.state` (seen across layout switches); the rail keeps Files apart from Changes and the last Git side in `localStorage` (`rail.state`). Pages are never restored: the rail starts on the terminals with no page tabs.
+
+Ids for `dg-nav.view:<id>` and the keys:
+
+| id | what it does | key |
+|---|---|---|
+| `spaces` | side bar: spaces and agents | `ctrl-space 1` |
+| `files` | side bar: dg-changes in Files mode | `ctrl-space 2` |
+| `git` | side bar: Git on its last chip (`changes` or `prs`) | `ctrl-space 3` |
+| `tasks` | side bar: tasks | `ctrl-space 4` |
+| `inbox` | side bar: inbox | `ctrl-space 5` |
+| `dashboard` | page tab: dashboard | `ctrl-space 6` |
+| `usage` | page tab: usage | `ctrl-space 7` |
+| `skills` | page tab: skills (right-panel layout: the panel on Skills) | `ctrl-space 8` |
+| `prs` | side bar: Git on the PRs chip | `ctrl-space 9` |
+| `changes` | side bar: Git on the Changes chip (dg-changes in Changes mode) | none |
+| `terminals` | main area: terminals; side bar and page tabs untouched | none |
+
+- A side id (`git` included) also opens a folded side bar and returns to the terminals; it never folds. A page id opens its page tab, or shows it again when it is already open. Unknown ids are ignored.
+- `dg-nav.close-page:<page>` closes that page tab. When it was shown, the page tab on its left is shown, else the one on its right, else the terminals (the terminal tab you had).
+- `dg-nav.close` (`ctrl-w` and `ctrl-shift-w`) closes the shown page tab, or, with the terminals shown, the active terminal tab (`tab.close`, confirmed).
+- `dg-nav.toggle-side` (`ctrl-space 0`) folds or opens the side bar and leaves the main area alone.
+- Other mods read `shared("nav.view")` = `{id, side, collapsed, pages, at}`: `id` is the shown page or `terminals`, `side` the picked side id (`spaces`, `files`, `changes`, `prs`, `tasks`, `inbox`), `collapsed` true while the side bar is folded, `pages` the open page tabs `[{id, label, icon}]` in open order.
+
+## Right-panel layout
+
+The window buttons (minimize, maximize, close) sit at the far right of the tab bar in their own 88 px block `winctl` (`dg-nav` with `content.props.part: "window"`); the `tabs` block sets `props.window: false` so `dg-tabs` does not draw them twice. The tab bar's `+` stays with the tabs.
+
+The left column ends with a 36 px footer block `sidebar-foot` (`dg-nav` with `content.props.part: "foot"`): Settings (with the update dot) and Add machine, the buttons the rail keeps at its bottom in the left-rail layout.
+
+In the right-panel layout (`dg-workbench-layout`, the default; Settings > Style > Layout switches to the left rail, `dg-workbench-layout-rail`), Spaces and agents stay in the left column and dg-nav is a 264 px icon **strip** at the right end of the tab bar instead of the rail. The strip has the same items without Spaces (Files, Git, Tasks, Inbox, then Dashboard, Usage, Skills), the same tooltips, clicks, Git and Inbox pins and Usage dot, and the accent bar at the bottom of the current item. Side items open the **right panel** on their tool; a click on the current one with the terminals shown folds the panel. Pages open as page tabs left of the panel, which stays. Icons hidden in Settings > Style > Rail and strip are left out and the rest stay at the right end.
+
+- **Skills** opens in the right panel (the last child of `panel-body`), like a side item: no page tab, and a second click folds the panel. `ctrl-space 8` does the same.
+
+- `ctrl-space 1` (`dg-nav.view:spaces`) returns to the terminals (Spaces is always on screen).
+- `ctrl-space 0` (`dg-nav.toggle-side`) folds or opens the right panel; `collapsed` in `nav.view` means the panel is hidden.
+- No Spaces pin: the agents list is always visible.
+- The other keys and commands work as in the rail layout. dg-nav finds which layout is shown from its nodes and redraws after a layout switch.
+
+## Requirements
+
+- A layout with the nodes above (the tab bar is `dg-tabs`; the panels and pages name `dg-spaces`, `dg-agents`, `dg-workspace-chrome`, `dg-changes`, `dg-prs`, `dg-tasks`, `dg-inbox`, `dg-dashboard`, `dg-usage` and `dg-skills`).
+- No programs, no network and no files of its own (one `localStorage` key, `rail.state`).
+- Side icons come from other mods by path (`workspace-chrome`, `dg-prs` for Git, `dg-tasks`, `dg-inbox`); a missing one leaves the icon blank. The three page icons ship in `mods/dg-nav/icons/`.
+
+See [RECIPE.md](RECIPE.md) for how it is built.

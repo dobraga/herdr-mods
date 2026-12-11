@@ -2,9 +2,9 @@
 
 Keep your projects, agents, files, Git changes and pull requests in one [Herdr](https://herdr.dev) window. Install the whole workbench or pick the mods you need.
 
-![The dg-workbench-layout: spaces in folders, agents by urgency, a tab bar with tool panels and a status bar](dg-workbench-layout/preview.png)
+![The left-rail layout (dg-workbench-layout-rail): spaces in folders, agents by urgency, an icon rail with a side bar and a status bar](dg-workbench-layout/preview.png)
 
-**What you get.** A sidebar of spaces grouped in folders, every running agent ranked by urgency, a tab bar with Explorer (files, changes, history), PRs, Loadout, Tasks and Inbox panels, a file viewer and editor, and a status bar with branch, PR and CI state.
+**What you get.** The default layout, `dg-workbench-layout`, keeps Spaces on the left and puts the tools in a right panel (Skills included) with the nav as a strip in the tab bar. The left-rail layout, `dg-workbench-layout-rail`, has an icon rail that switches a resizable side bar (spaces in folders, every running agent ranked by urgency, Files, Git, Tasks and Inbox), and Dashboard, Usage and Skills that open as closable page tabs in the tab bar. Also a file viewer and editor, and a status bar with branch, PR and CI state.
 
 [Install](#install) · [The layout](#the-layout) · [Mods](#whats-here) · [Tour](#the-tour) · [Development](#development)
 
@@ -19,16 +19,18 @@ Each mod is a top-level folder with a `README.md` (everything it does), a `RECIP
 | [`dg-inbox`](dg-inbox/README.md) | One ranked list of what needs you: blocked agents, PR alerts, task runs, ask cards |
 | [`dg-files`](dg-files/README.md) | Icons and the tab menu of the file tree (the tree itself is the Files tab of `dg-changes`) |
 | [`dg-file-view`](dg-file-view/README.md) | One tab per file: code editor, Markdown, image, audio, video, PDF, git diff |
-| [`dg-file-picker`](dg-file-picker/README.md) | Ctrl+P popup to find a file in the active space |
 | [`dg-changes`](dg-changes/README.md) | Files, Git changes and commit history of the active space: a file tree, changes staged apart from unstaged, and a commit history with a lane graph |
 | [`dg-prs`](dg-prs/README.md) | Your open GitHub and Bitbucket Cloud pull requests across profiles |
 | [`dg-skills`](dg-skills/README.md) | Skills, MCP servers and plugins configured for the folder (Claude, Antigravity, Codex, Gemini) |
 | [`dg-tasks`](dg-tasks/README.md) | Scripts and scheduled tasks for the folder (needs the scheduler) |
 | [`dg-tabs`](dg-tabs/README.md) | The top tab bar |
+| [`dg-nav`](dg-nav/README.md) | The icon rail: side items (Spaces, Files, Git, Tasks, Inbox) pick the side bar's panel, and page items (Dashboard, Usage, Skills) open as page tabs in the tab bar |
+| [`dg-usage`](dg-usage/README.md) | A full page of plan limits and Claude Code token use and cost, by day, space, session, model or skill |
+| [`dg-dashboard`](dg-dashboard/README.md) | A page of cards, one per agent, with its own status report and an Ask update button |
 | [`dg-new-tab`](dg-new-tab/README.md) · [`dg-new-menu`](dg-new-menu/README.md) | The new-tab dialog and the "+" menu |
 | [`dg-status-bar`](dg-status-bar/README.md) | Bottom bar: branch, PR and CI, agents, usage, load |
 | [`dg-workspace-chrome`](dg-workspace-chrome/README.md) | The strip at the top of the sidebar and its Settings footer |
-| [`dg-settings`](dg-settings/README.md) | A modal Settings with a left nav for these mods; Herdr's own settings open from its Native settings entry |
+| [`dg-settings`](dg-settings/README.md) | A modal Settings with a section list for these mods; Herdr's own settings open from its Native settings entry |
 | [`dg-desktop-toast`](dg-desktop-toast/README.md) | A replacement for Herdr's notification toast |
 | [`dg-session-restore`](dg-session-restore/README.md) | Offers to resume Claude sessions after a restart |
 | [`dg-workbench-layout`](dg-workbench-layout/README.md) | The layout that puts them all together |
@@ -39,40 +41,41 @@ The commit history in `dg-changes` is adapted from the `git-panel` package of [h
 
 ## The tour
 
+### Rail, side bar and pages
+
+**The rail picks the side bar; pages open as tabs.** The icon rail (`dg-nav`) lists Spaces, Files, Git, Tasks and Inbox, then Dashboard, Usage and Skills, then Settings and Add machine. Git has Changes, History and PRs chips; the Git icon and the PRs chip show a pin for PRs that need attention, and the Spaces icon shows a pin for agents that are blocked or finished-unseen. A side item shows its panel in the resizable side bar; clicking the current side icon again collapses the side bar. Dashboard, Usage and Skills open as page tabs in the tab bar over the main area, so the side bar and the Inbox stay visible. × or `ctrl-w` closes the page in front, and opening a page that is already open focuses its tab. Terminals show when no page is shown, and your terminals keep running under a page. Keys `ctrl-space 1` to `ctrl-space 8` pick Spaces, Files, Git, Tasks, Inbox, Dashboard, Usage and Skills in that order, `ctrl-space 9` opens Git on the PRs chip, and `ctrl-space 0` toggles the side bar. Alerts sit at the top of the Inbox panel. [More](dg-nav/README.md)
+
 ### Spaces and agents
 
-**Projects in folders.** `dg-spaces` groups spaces in colored folders and profiles; `dg-agents` lists every running agent under it, by urgency (Needs you, Done, Working, Idle).
+**Projects in folders.** `dg-spaces` groups spaces in colored folders and profiles, and pins spaces to the top or into sections of your own; `dg-agents` lists every running agent under it, by urgency (Needs you, Done, Working, Idle), with up to three alert cards for a usage window at critical, low disk, or an agent that has waited too long.
 
 ![dg-spaces](dg-spaces/preview.png)
 ![dg-agents](dg-agents/preview.png)
 
-### Inbox
+### Changes and pull requests
 
-**One list of what needs you.** Blocked or finished agents, PR alerts and task runs, with ask cards to answer a waiting agent from the list. [More](dg-inbox/README.md)
-
-![dg-inbox](dg-inbox/preview.png)
-
-### Files and the file viewer
-
-**Browse, find, open.** The lazy tree is the Files tab of `dg-changes` (its icons come from `dg-files`), `dg-file-picker` finds a file with Ctrl+P, Explorer Search (the Search mode of `dg-changes`, Ctrl+Shift+F) finds text inside files and jumps to the line, and `dg-file-view` opens it the right way: editor, Markdown, image, audio, video, PDF or git diff.
-
-![dg-files](dg-files/preview.png)
-![dg-file-picker](dg-file-picker/preview.png)
-![dg-file-view](dg-file-view/preview.png)
-
-### Git and pull requests
-
-**Files, changes, history and PRs of the folder.** `dg-changes` browses the folder's files in its Files tab, separates staged from unstaged and shows the commit graph (click a commit's file for its diff), and `dg-prs` lists GitHub and Bitbucket Cloud pull requests across profiles.
+**Files, changes, history and PRs of the folder.** The Changes view (`dg-changes`) browses the folder's files in its Files tab, separates staged from unstaged and shows the commit graph (click a commit's file for its diff). The PRs view (`dg-prs`) lists GitHub and Bitbucket Cloud pull requests across profiles. The lazy file tree's icons come from `dg-files`, Go to file (Ctrl+P) in the Files tab finds a file, and `dg-file-view` opens it as editor, Markdown, image, audio, video, PDF or git diff.
 
 ![dg-changes](dg-changes/preview.png)
 ![dg-prs](dg-prs/preview.png)
+![dg-file-view](dg-file-view/preview.png)
 
-### Loadout and tasks
+### Tasks and inbox
 
-**What your AI setup has, and what runs on a schedule.** `dg-skills` inventories skills, MCP servers and plugins; `dg-tasks` runs scripts and scheduled tasks.
+**What runs on a schedule, and what needs you.** `dg-tasks` runs scripts and scheduled tasks. `dg-inbox` is one ranked list of blocked or finished agents, PR alerts and task runs, with ask cards to answer a waiting agent from the list. [More](dg-inbox/README.md)
+
+![dg-tasks](dg-tasks/preview.png)
+![dg-inbox](dg-inbox/preview.png)
+
+### Dashboard
+
+**A card per agent, with its own report.** `dg-dashboard` shows one card for each agent you follow, with the last answer it wrote. **Ask update** types a request into the agent's terminal and the card updates when the agent answers. [More](dg-dashboard/README.md)
+
+### Usage and skills
+
+**How much of your plans you have used, and what it cost.** `dg-usage` shows plan limits as bars with a pace tick, and Claude Code token use and estimated cost from your local session logs. `dg-skills` inventories skills, MCP servers and plugins, and each global skill shows its load count and an estimated cost over 30 days.
 
 ![dg-skills](dg-skills/preview.png)
-![dg-tasks](dg-tasks/preview.png)
 
 ### Window chrome
 
@@ -108,7 +111,7 @@ Mods (`<name>/mods/<name>/`) are symlinked into `~/.config/herdr-app/mods/`, so 
 
 ### The layout
 
-The mods are built for [dg-workbench-layout](dg-workbench-layout/README.md). After `./install.sh --setup`, pick `dg-workbench-layout` in Herdr's own Settings, on its Look page (Ctrl+, then Native settings). If you already have a `keys.json`, merge `dg-workbench-layout/keys.json` into it by hand. `setup/` and `tools/sync-layout.sh` keep that folder in step with the dotfiles repo, which owns the layout.
+The mods are built for [dg-workbench-layout](dg-workbench-layout/README.md). After `./install.sh --setup`, pick `dg-workbench-layout` in Herdr's own Settings, on its Look page (Ctrl+, then Native settings). `./install.sh --setup` also links `dg-workbench-layout-rail` (an icon rail with a side bar); `dg-workbench-layout` (Spaces on the left, the tools in a right panel) is the default and Settings > Style > Layout switches between them. If you already have a `keys.json`, merge `dg-workbench-layout/keys.json` into it by hand. `setup/` and `tools/sync-layout.sh` keep that folder in step with the dotfiles repo, which owns the layout.
 
 ### The Tasks scheduler
 

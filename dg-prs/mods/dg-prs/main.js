@@ -1,13 +1,14 @@
 // Docked right-side Pull Requests panel (GitHub & Bitbucket) + Profiles dialog host.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
-import { appHome, checking, exec as hostExec, focused, openOverlay, panes, readTextFile, setShared, shared, spaces, theme, window } from "herdr";
+import { appHome, checking, exec as hostExec, focused, openOverlay, panes, readTextFile, run, setShared, shared, spaces, theme, window } from "herdr";
 import { formatRelTime, renderDetailView } from "./detail-view.js";
 import { profilesOf, forgeFor } from "./space-match.js";
 import { pythonRunner, onOf } from "./machine-io.js";
-import { WC, header, iconButton, segmented, pill, meta, tag, caption, emptyState, button, cardRow, field } from "./look.js";
+import { WC, panel, header, iconButton, segmented, pill, meta, tag, caption, emptyState, button, cardRow, field } from "./look.js";
 import { normalizeRemoteSlug, discoverRepoRoots, repoName } from "./repos.js";
 import { limited, isBusy } from "./exec-limit.js";
+import { gitChipOptions } from "./git-chips.js";
 const exec = limited(hostExec, { max: 3 });
 
 const DEFAULT_PROFILES = [
@@ -43,6 +44,13 @@ export default class PrsPanel extends View {
   }
 
   close() { this.offSleep?.(); }
+
+  // A click on the Git chip row: PRs is this panel; Changes and History are dg-changes' modes, asked through dg-changes.ask, then the rail shows that panel.
+  pickGitChip(value) {
+    if (value === "prs") return;
+    setShared("dg-changes.ask", value === "history" ? { mode: "history", at: Date.now() } : { mode: "changes", at: Date.now() });
+    run("dg-nav.view:changes");
+  }
 
   profileList() {
     return profilesOf(shared("space-folders"), shared("space-folders.machine"), DEFAULT_PROFILES);
@@ -268,17 +276,14 @@ export default class PrsPanel extends View {
 
     const scopedErrors = Object.entries(state.errors ?? {}).filter(([k]) => !effectiveProf || k.startsWith(`${effectiveProf}:`));
 
-    return v_flex()
-      .id("prs-panel")
-      .size_full()
-      .min_h(0)
-      .rounded(10)
-      .overflow_hidden()
-      .bg(t.background)
-      .border_1()
-      .border_color(t.border)
+    return panel(t, { id: "prs-panel" })
       .text_color(t.foreground)
       .text_size(13)
+      .when(Boolean(shared("nav.view")), (el) => el.child(
+        h_flex().flex_none().flex_wrap().px(14).pt(10).pb(10).child(
+          segmented(t, "git-chips", gitChipOptions({ prs: shared("prs.count")?.attention ?? 0 }), "prs", (v) => this.pickGitChip(v)),
+        ),
+      ))
       .child(
         header(t, {
           icon: "mods/dg-prs/pull-request.svg",

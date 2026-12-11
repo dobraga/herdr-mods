@@ -256,3 +256,22 @@ export function consolidateOutcome(runs, sinceMs) {
   return { state: "failed", bad: true, message: `Consolidation failed: ${why}` };
 }
 const firstText = (s) => s.split("\n").map((l) => l.trim()).find(Boolean) ?? "";
+
+/** Scanner totals for a skill by name ({loads, tokensEst, costEst}), or null when the ledger or the skill is missing. */
+export function skillCost(ledger, name) {
+  const s = ledger && typeof ledger === "object" && typeof name === "string" && Object.hasOwn(ledger.skills ?? {}, name) ? ledger.skills[name] : null;
+  if (!s || typeof s !== "object" || !Number.isFinite(s.loads)) return null;
+  const num = (v) => (Number.isFinite(v) ? v : null);
+  return { loads: s.loads, tokensEst: num(s.tokensEst), costEst: num(s.costEst) };
+}
+
+/** "N loads (30d) · ~T tok · ~$C" for a skillCost() result; tokens and cost are left out when null (loads only). "" for null. */
+export function costLine(entry) {
+  if (!entry) return "";
+  const tok = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(Math.round(n)));
+  const cost = (c) => (c > 0 && c < 0.01 ? "<$0.01" : `$${c.toFixed(2)}`);
+  const parts = [`${entry.loads} ${entry.loads === 1 ? "load" : "loads"} (30d)`];
+  if (entry.tokensEst != null) parts.push(`~${tok(entry.tokensEst)} tok`);
+  if (entry.costEst != null) parts.push(`~${cost(entry.costEst)}`);
+  return parts.join(" · ");
+}

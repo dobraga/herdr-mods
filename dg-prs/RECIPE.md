@@ -8,6 +8,7 @@ A right-docked panel that lists your open GitHub and Bitbucket Cloud pull reques
 
 A rounded (10px) column filling its pane, `background` fill, 1px `border`, 13px text. Top to bottom:
 
+0. Git chip row (only when `shared("nav.view")` exists), first row, 14px side padding, 10px top and bottom: `segmented(t, "git-chips", gitChipOptions({prs: prs.count.attention}), "prs", pickGitChip)` with `Changes | History | PRs` (`git-chips.js`, a byte copy of the one in `dg-changes`; the PRs chip carries the red count pill). A click on Changes or History runs `setShared("dg-changes.ask", {mode, at})` then `run("dg-nav.view:changes")`; the PRs chip does nothing here.
 1. Header, 46px (`look.js` `header`): a 26px accent tile with `mods/dg-prs/pull-request.svg`, "PRs" (14px semibold), dim subtitle `<profile name> · <n> open`, then two 24px borderless icon buttons: refresh (`↻`, swaps to a spinning `mods/workspace-chrome/spinner.svg` in the `working` color while syncing) and settings (`mods/workspace-chrome/settings.svg`).
 2. Filter block (14px side padding, bottom border): a segmented switch All / Mine / Review with counts (shown when above 0); when the workspace holds more than one git repo, a row of repo pills `All repos` plus one per repo; then a 28px search field (search icon, placeholder "Filter PRs…").
 3. Optional error banner: `ansi1` tint, one line of `<profile>:<provider>: <error>` joined by ` | `, and a small "Fix config" button.
@@ -54,7 +55,7 @@ Herdr commands: `space.select {id}`, `space.new {folder, name}`, `tab.new {name,
 
 Programs run: `python3 forge-helper.py ...` via `exec` (from `appHome()/mods/dg-prs/`); `git rev-parse --show-toplevel`, `git config --get remote.origin.url`, `git rev-parse --abbrev-ref HEAD` (with `--no-optional-locks -c core.fsmonitor=false`) and `find <folder> -mindepth 2 -maxdepth 2 -name .git`, all through `exec` with `cwd` and the space's `on` machine. The helper itself runs `gh auth token|status|login`, and `git worktree list|show-ref|fetch origin <branch>|branch --track`.
 
-`shared()` keys read: `forge.state`, `forge.loading`, `forge.focusPrKey`, `space-folders` (`[""].profiles`), `space-folders.profile`. Written: `forge.refreshReq`. Not written by this mod: `forge.state`, `forge.loading`, `forge.notifs`.
+`shared()` keys read: `nav.view`, `prs.count`, `forge.state`, `forge.loading`, `forge.focusPrKey`, `space-folders` (`[""].profiles`), `space-folders.profile`. Written: `forge.refreshReq`, `dg-changes.ask` (`{mode, at}`, from the Changes and History chips). Not written by this mod: `forge.state`, `forge.loading`, `forge.notifs`.
 
 Network (all from the helper, never from the JS): GitHub GraphQL at `https://api.github.com/graphql` (or `https://<host>/api/graphql` for Enterprise) with a token from `gh auth token`; Bitbucket Cloud REST at `https://api.bitbucket.org/2.0/...` with credentials from env vars (`BB_USER`/`BB_EMAIL` and `BB_TOKEN` by default) or a stored token.
 

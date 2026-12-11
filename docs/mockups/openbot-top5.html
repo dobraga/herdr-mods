@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>openbot-top5 mockup (fake data)</title>
+<style>
+:root{--bg:#090b10;--panel:#0f1218;--card:#141821;--line:#22262f;--text:#e7e9ee;--mut:#868c99;--acc:#e8a13a;--red:#f0675a;--yel:#e6c35c;--grn:#5cc08a;--blu:#5a9bff;--claude:#e27d60}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/1.4 system-ui,sans-serif}
+.mono{font-family:ui-monospace,Menlo,monospace}
+#app{display:flex;flex-direction:column;height:100vh}
+#body{display:flex;flex:1;min-height:0}
+#sidebar{width:268px;flex:none;background:var(--panel);border-right:1px solid var(--line);overflow:auto;padding:8px}
+#main{flex:1;min-width:0;display:flex;flex-direction:column}
+.view{display:none;flex:1;min-height:0;overflow:auto;padding:14px}
+.view.on{display:flex;flex-direction:column}
+#view-terminals{padding:0}
+#statusbar{height:28px;flex:none;background:var(--panel);border-top:1px solid var(--line);display:flex;align-items:center;gap:14px;padding:0 12px;color:var(--mut);font-size:12px;white-space:nowrap;overflow:hidden}
+.h{display:flex;align-items:center;justify-content:space-between;color:var(--mut);padding:8px 4px 4px;font-size:12px;cursor:default}
+.chev{display:inline-block;width:12px;transition:transform .1s}.folded .chev{transform:rotate(-90deg)}.folded .items{display:none}
+.ni{display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:6px;cursor:pointer}
+.ni:hover{background:#171b24}.ni.on{background:#1d222d}
+.ni .sp{flex:1}
+.badge{background:#3a1b1b;color:var(--red);border-radius:8px;padding:0 6px;font-size:11px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--red)}
+button{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:3px 9px;font:inherit;cursor:pointer}
+button:hover{border-color:#39404e}button.on{background:#2a2113;border-color:var(--acc);color:var(--acc)}
+button.mini{padding:0 6px;font-size:11px}
+#alerts{display:flex;flex-direction:column;gap:5px;margin:6px 0}
+.al{border:1px solid var(--line);border-left:3px solid var(--acc);background:var(--card);border-radius:6px;padding:5px 8px;font-size:12px;cursor:pointer}
+.al.crit{border-left-color:var(--red)}.al small{color:var(--mut);display:block}.al.nc{cursor:default}
+.more{color:var(--mut);font-size:11px;padding:0 4px}
+.sec{margin-top:4px}.sec>.h{color:var(--text)}
+.fold{padding:4px 6px;color:var(--text);display:flex;gap:6px;align-items:center;cursor:pointer}
+.sp-item{display:flex;align-items:center;gap:6px;padding:3px 8px 3px 14px;border-radius:6px;margin-left:8px;border-left:2px solid transparent;color:#cfd3dc}
+.sp-item.act{background:#1d222d;border-left-color:var(--acc);color:var(--text)}
+.sw{width:9px;height:9px;border-radius:3px;display:inline-block}
+.pin{color:var(--acc);font-size:11px}
+.grp{font-size:12px;padding:6px 4px 2px}.grp b{font-weight:500}
+.ag{display:flex;gap:8px;padding:3px 6px;align-items:center}.ag .t{margin-left:auto;color:var(--mut)}
+.tabs{display:flex;gap:6px;padding:6px 8px;border-bottom:1px solid var(--line);background:var(--panel);align-items:center}
+.tab{padding:3px 10px;border-radius:6px;color:var(--mut)}.tab.on{background:#1d222d;color:var(--text)}
+#work-body{display:flex;flex:1;min-height:0}
+.term{flex:1;background:#0b0e13;margin:8px;border:1px solid #2a3b57;border-radius:8px;padding:12px;overflow:auto;white-space:pre-wrap}
+#side{display:none;width:368px;flex:none;border-left:1px solid var(--line);background:var(--panel);padding:10px;overflow:auto}
+#side.on{display:block}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.lbl{color:var(--mut)}
+.box{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:12px}
+.bar{height:8px;background:#1b2029;border-radius:4px;position:relative;overflow:visible;flex:1;min-width:120px}
+.bar i{display:block;height:100%;border-radius:4px}.bar u{position:absolute;top:-3px;width:2px;height:14px;background:#fff;opacity:.8}
+.lim{display:flex;align-items:center;gap:8px;margin:4px 0}.lim span.n{width:130px;color:var(--mut)}.lim span.v{width:200px;color:var(--mut);font-size:12px}
+.ok{background:var(--grn)}.warn{background:var(--yel)}.crit{background:var(--red)}
+table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:4px 8px;border-bottom:1px solid var(--line);font-weight:400}th{color:var(--mut)}
+td.r,th.r{text-align:right}.na{color:var(--mut);font-style:italic}
+.tot{display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap}.tot div{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 12px}.tot b{display:block;font-size:15px}
+.days{display:flex;align-items:flex-end;gap:3px;height:70px;margin-bottom:14px}.days i{flex:1;background:var(--claude);border-radius:2px 2px 0 0;opacity:.85}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:10px}
+.dc{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:6px}
+.dc.m{grid-column:span 2}.dc.l{grid-column:span 2;grid-row:span 2}
+.dc .body{background:#0b0e13;border-radius:6px;padding:8px;color:#b8bdc9;flex:1;white-space:pre-wrap;min-height:60px}
+.dc input{background:#0b0e13;border:1px solid var(--line);border-radius:6px;color:var(--text);padding:4px 8px;font:inherit;width:100%}
+.list>div{padding:6px 8px;border-bottom:1px solid var(--line);display:flex;gap:10px}.list .m{margin-left:auto;color:var(--mut)}
+.add{color:var(--grn)}.del{color:var(--red)}
+</style></head><body>
+<!-- Superseded by openbot-rail.html (plan-openbot-rail): kept for its ids and history. -->
+<div style="background:#2a200e;color:#e8a13a;padding:4px 10px;font:12px system-ui,sans-serif">Superseded by openbot-rail.html</div>
+<div id="app"><div id="body">
+<aside id="sidebar">
+ <div id="nav">
+  <div class="sec" data-sec><div class="h" data-fold><span><span class="chev">▾</span> Work</span></div><div class="items">
+   <div class="ni on" data-view="terminals"><span>▸</span><span class="sp">Terminals</span><button id="split" class="mini" title="Toggle Changes split">▥ split</button></div>
+   <div class="ni" data-view="changes"><span>±</span><span class="sp">Changes</span><span class="mut lbl">3</span></div>
+   <div class="ni" data-view="prs"><span>⇄</span><span class="sp">PRs</span><span class="lbl">2</span></div>
+   <div class="ni" data-view="tasks"><span>◷</span><span class="sp">Tasks</span></div></div></div>
+  <div class="sec" data-sec><div class="h" data-fold><span><span class="chev">▾</span> Agents</span></div><div class="items">
+   <div class="ni" data-view="inbox"><span>✉</span><span class="sp">Inbox</span><span class="badge">2</span></div>
+   <div class="ni" data-view="dashboard"><span>▦</span><span class="sp">Dashboard</span></div></div></div>
+  <div class="sec" data-sec><div class="h" data-fold><span><span class="chev">▾</span> Insights</span></div><div class="items">
+   <div class="ni" data-view="usage"><span>◔</span><span class="sp">Usage</span><span class="dot" title="usage critical"></span></div>
+   <div class="ni" data-view="skills"><span>✦</span><span class="sp">Skills</span></div></div></div>
+ </div>
+ <div class="h"><span>Agents</span><span>◷</span></div>
+ <div id="alerts">
+  <div class="al crit" data-go="usage">Claude 5h at 94% (pace 61%)<small>usage critical · opens Usage</small></div>
+  <div class="al nc">Disk low: 6.2 GB free of 512 GB<small>disk · no action</small></div>
+  <div class="al" data-go="terminals">demo-api is waiting for you<small>waiting · blocked 14m</small></div>
+  <div class="more">+2 more (idle, long run)</div>
+  <div class="al" data-go="terminals">sample-web finished<small>idle · done 75m</small></div>
+  <div class="al" data-go="terminals">sample-etl still working<small>long run · working 52m</small></div>
+ </div>
+ <div class="grp"><b style="color:var(--red)">Needs you</b> 1</div><div class="ag"><span style="color:var(--claude)">▣</span>demo-api<span class="t">14m <span class="badge">!</span></span></div>
+ <div class="grp"><b style="color:var(--yel)">Working</b> 1</div><div class="ag"><span style="color:var(--claude)">▣</span>sample-etl <span class="lbl">· claude</span><span class="t">52m</span></div>
+ <div class="grp lbl">Idle 2</div>
+ <div class="h" style="margin-top:8px"><span>Spaces</span><span>+ ▤</span></div>
+ <div id="pins-sections">
+  <div class="sec"><div class="h"><span class="pin">★ Pinned</span></div>
+   <div class="sp-item act"><span class="sw" style="background:#5a9bff"></span>demo-api<span class="lbl" style="margin-left:auto">3</span></div>
+   <div class="sp-item"><span class="sw" style="background:#5cc08a"></span>notes</div></div>
+  <div class="sec"><div class="h"><span>▾ Client work</span></div>
+   <div class="fold"><span class="sw" style="background:#e8a13a"></span>Folder Alpha <span class="lbl">▾</span></div>
+   <div class="sp-item"><span class="sw" style="background:#e8a13a"></span>sample-web</div>
+   <div class="sp-item"><span class="sw" style="background:#e8a13a"></span>sample-etl</div>
+   <div class="fold"><span class="sw" style="background:#b57aff"></span>Folder Beta <span class="lbl">▸</span></div></div>
+  <div class="fold"><span class="sw" style="background:#868c99"></span>Scratch <span class="lbl">▸ 2</span></div>
+ </div>
+</aside>
+<div id="main">
+ <section class="view on" id="view-terminals">
+  <div class="tabs"><span class="tab on mono">pi</span><span class="tab">Files</span><span class="tab">Changes</span><span class="lbl">+</span></div>
+  <div id="work-body"><div class="term mono">demo pi agent (idle)
+$ npm test
+ PASS  sample.test.js
+$ ▌</div>
+  <div id="side"><b>Changes</b> <span class="lbl">(second instance, 368 px)</span>
+   <div class="list"><div><span class="add">M</span>src/sample.js<span class="m">+12 -3</span></div><div><span class="add">A</span>docs/demo.md<span class="m">+40</span></div><div><span class="del">D</span>old.txt<span class="m">-8</span></div></div></div></div>
+ </section>
+ <section class="view" id="view-changes"><h3>Changes</h3><div class="list box"><div><span class="add">M</span>src/sample.js<span class="m">+12 -3</span></div><div><span class="add">A</span>docs/demo.md<span class="m">+40</span></div><div><span class="del">D</span>old.txt<span class="m">-8</span></div></div></section>
+ <section class="view" id="view-prs"><h3>PRs</h3><div class="list box"><div>#42 feat: greeting <span class="m">CI passing</span></div><div>#43 fix: sample typo <span class="m">1 review</span></div></div></section>
+ <section class="view" id="view-tasks"><h3>Tasks</h3><div class="list box"><div>nightly-backup <span class="m">cron 02:00 · ok</span></div><div>sample-lint <span class="m">manual</span></div></div></section>
+ <section class="view" id="view-inbox"><h3>Inbox</h3><div class="list box"><div>demo-api asks: run the migration? <span class="m">14m</span></div><div>sample-web finished <span class="m">75m</span></div></div></section>
+ <section class="view" id="view-dashboard"><div class="row"><h3 style="margin:0">Dashboard</h3><button>+ Card</button></div>
+  <div class="grid" id="cards"></div></section>
+ <section class="view" id="view-usage"><div class="row"><h3 style="margin:0;margin-right:10px">Usage</h3>
+   <span class="lbl">Period</span><span id="periods"></span><span class="lbl" style="margin-left:10px">Group by</span><span id="groups"></span>
+   <span class="lbl" style="margin-left:10px">Provider</span><button class="on">All</button><button>Claude</button></div>
+  <div class="box"><b>Plan limits</b> <span class="lbl">(fake data · pace tick = expected use now)</span>
+   <div class="lim"><span class="n">Claude · 5h</span><div class="bar"><i class="crit" style="width:94%"></i><u style="left:61%"></u></div><span class="v">94% · pace 61% · resets in 1h 05m</span></div>
+   <div class="lim"><span class="n">Claude · 7d</span><div class="bar"><i class="ok" style="width:38%"></i><u style="left:45%"></u></div><span class="v">38% · pace 45% · resets in 3d</span></div>
+   <div class="lim" style="margin-top:10px"><span class="n"><b>Antigravity</b></span></div>
+   <div class="lim"><span class="n">Gemini Models · Five Hour</span><div class="bar"><i class="warn" style="width:62%"></i><u style="left:50%"></u></div><span class="v">62% · resets in 2h</span></div>
+   <div class="lim"><span class="n">Gemini Models · Weekly</span><div class="bar"><i class="ok" style="width:20%"></i><u style="left:30%"></u></div><span class="v">20% · resets in 4d</span></div>
+   <div class="lim"><span class="n">Claude and GPT models · Five Hour</span><div class="bar"><i class="ok" style="width:35%"></i><u style="left:40%"></u></div><span class="v">35% · resets in 3h</span></div>
+   <div class="lim"><span class="n">Claude and GPT models · Weekly</span><div class="bar"><i class="ok" style="width:12%"></i><u style="left:30%"></u></div><span class="v">12% · resets in 4d</span></div>
+  </div>
+  <div class="tot"><div>input<b>1.2M</b></div><div>output<b>310K</b></div><div>cache read<b>48M</b></div><div>cache write<b>2.1M</b></div><div>est. cost<b>~$31.40</b></div></div>
+  <div class="days" id="days"></div>
+  <table><thead><tr><th>Provider</th><th>Name</th><th class="r">Input</th><th class="r">Output</th><th class="r">Est. cost</th></tr></thead><tbody>
+   <tr><td>Claude</td><td>demo-api</td><td class="r">640K</td><td class="r">180K</td><td class="r">~$18.10</td></tr>
+   <tr><td>Claude</td><td>sample-web</td><td class="r">410K</td><td class="r">90K</td><td class="r">~$9.80</td></tr>
+   <tr><td>Codex</td><td colspan="4" class="na">n/a (no data on this machine)</td></tr>
+   <tr><td>OpenCode</td><td colspan="4" class="na">n/a (no data on this machine)</td></tr>
+   <tr><td>Antigravity</td><td colspan="4" class="na">n/a (no data on this machine) · plan limits above</td></tr></tbody></table></section>
+ <section class="view" id="view-skills"><h3>Skills</h3><table><thead><tr><th>Skill</th><th class="r">Loads (30d)</th><th class="r">Tokens</th><th class="r">Est. cost</th></tr></thead><tbody>
+  <tr><td>sample-plan</td><td class="r">14</td><td class="r">~21K tok</td><td class="r">~$0.31</td></tr>
+  <tr><td>sample-review</td><td class="r">9</td><td class="r">~12K tok</td><td class="r">~$0.18</td></tr>
+  <tr><td>sample-commit</td><td class="r">3</td><td class="r">~2K tok</td><td class="r">~$0.03</td></tr></tbody></table></section>
+</div></div>
+<div id="statusbar"><span>This computer</span><span>⎇ feat/greeting</span><span>#42 ✓ CI</span><span>4 agents · <span style="color:var(--red)">1 needs you</span></span><span>Claude 5h 94% 7d 38%</span><span>AGY 5h 62% W 20%</span><span>CPU 5%</span><span>MEM 63%</span><span style="color:var(--red)">disk 99%</span><span style="margin-left:auto">Ctrl+Shift+P commands</span></div></div>
+<script>
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+function show(v){$$('.view').forEach(e=>e.classList.toggle('on',e.id==='view-'+v));$$('.ni').forEach(e=>e.classList.toggle('on',e.dataset.view===v))}
+$$('.ni').forEach(e=>e.onclick=()=>show(e.dataset.view));
+$$('[data-go]').forEach(e=>e.onclick=()=>show(e.dataset.go));
+$$('[data-fold]').forEach(e=>e.onclick=()=>e.parentElement.classList.toggle('folded'));
+$('#split').onclick=ev=>{ev.stopPropagation();const o=$('#side').classList.toggle('on');ev.currentTarget.classList.toggle('on',o);show('terminals')};
+function btns(id,names,sel){const h=$(id);names.forEach(n=>{const b=document.createElement('button');b.textContent=n;if(n===sel)b.className='on';b.onclick=()=>{$$('button',h).forEach(x=>x.classList.remove('on'));b.classList.add('on')};h.append(b)})}
+btns('#periods',['Today','7 days','30 days'],'7 days');btns('#groups',['Space','Session','Model','Skill','Provider'],'Space');
+const d=$('#days');for(let i=0;i<30;i++){const x=document.createElement('i');x.style.height=(15+((i*37)%60))+'%';x.title='day '+(i+1);d.append(x)}
+const cards=[['demo-api','Summarize open work','Migration pending; 2 tests failing.\nNext: run migration.',''],['sample-etl','Report progress','No answer yet',''],['sample-web','Status?','Done: 3 files changed.','']];
+const g=$('#cards');cards.forEach((c,i)=>{const e=document.createElement('div');e.className='dc';
+e.innerHTML='<div class="row" style="margin:0"><b>'+c[0]+'</b><span style="flex:1"></span><button class="mini" data-a="l">◀</button><button class="mini" data-a="r">▶</button><button class="mini" data-s="">S</button><button class="mini" data-s="m">M</button><button class="mini" data-s="l">L</button><button class="mini" data-a="x">×</button></div><div class="body">'+c[2]+'</div><input value="'+c[1]+'" aria-label="request"><div><button>Ask update</button></div>';
+e.onclick=ev=>{const t=ev.target;if(t.dataset.s!==undefined)e.className='dc '+t.dataset.s;else if(t.dataset.a==='x')e.remove();else if(t.dataset.a==='l'&&e.previousElementSibling)g.insertBefore(e,e.previousElementSibling);else if(t.dataset.a==='r'&&e.nextElementSibling)g.insertBefore(e.nextElementSibling,e)};g.append(e)});
+</script></body></html>

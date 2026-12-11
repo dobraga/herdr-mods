@@ -2,7 +2,7 @@
 
 ![Tasks in Herdr](preview.png)
 
-A side panel that lists, runs and schedules the tasks of the folder you are working in.
+A view that lists, runs and schedules the tasks of the folder you are working in. It is the Tasks panel of the side bar, opened from the rail (`dg-nav`, `ctrl-space 4`).
 
 Tasks follows the active space and shows the scripts it finds in that folder (npm, bun, pnpm, yarn, make, just, pyproject). Every task you save is a workflow: a trigger and one or more steps (shell commands, agent prompts, other saved tasks, approvals), drawn as a canvas of cards. Run it now, on a cron schedule or once at a chosen time, and see what ran, what failed, what waits for approval and what is coming next. Scheduling and background runs are done by a separate program, `herdr-tasks`; the panel is its front end.
 
@@ -37,7 +37,7 @@ The mod ships with `"place": "none"`, so it is not placed anywhere by default. A
 
 ## Usage
 
-- **Scripts:** detected from `package.json`, `Makefile`, `justfile` and `pyproject.toml`, each with a source badge. Nothing runs when the panel opens.
+- **Scripts:** detected from `package.json`, `Makefile`, `justfile` and `pyproject.toml`, each with a source badge. Nothing runs when the view opens.
 - **Remote machine:** with a remote space active, scripts are detected on that machine; the store, settings and `herdr-tasks` scheduler are that machine's too (needs `./install.sh dg-tasks` there; a remote refreshes every 30 s and after each action).
 - **Workflows:** every task is a workflow. Tasks saved before workflows (commands, prompts and chains of them, each a legacy kind) load as workflows; the old file is kept once as `tasks.json.pre-workflows`.
 - **Filters:** All, Scripts, Workflows, Scheduled.

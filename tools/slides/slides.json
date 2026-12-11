@@ -48,21 +48,6 @@
       0.9
     ]
   },
-  "dg-file-picker": {
-    "title": "Quick Open",
-    "lead": "Jump to any file in a few keystrokes.",
-    "points": [
-      "Fuzzy search across the space's folder",
-      "Type ~ or / to browse any folder",
-      "Enter opens it in a file tab"
-    ],
-    "crop": [
-      0.15,
-      0.05,
-      0.85,
-      0.88
-    ]
-  },
   "dg-files": {
     "title": "Files",
     "lead": "A fast tree for the folder you work in.",

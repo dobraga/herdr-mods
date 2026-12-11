@@ -1,12 +1,12 @@
 # Tasks
 
-A side panel for the folder you are working in. It lists the scripts it finds there (npm/bun/pnpm/yarn, make, just, pyproject) and the workflows saved for it: every saved task is a workflow, a trigger and one or more steps (shell commands, agent prompts, other saved tasks, approvals) drawn as a canvas of cards. It runs them now, on a cron schedule or once at a time, and shows what ran, what failed, what waits for approval and what is coming next. Workflows are made and changed in an editor that opens in its own tab. Scheduling and background runs are done by a separate program, `herdr-tasks`; the panel is its front end.
+A view for the folder you are working in, the Tasks panel of the side bar, opened from the rail (`dg-nav`). It lists the scripts it finds there (npm/bun/pnpm/yarn, make, just, pyproject) and the workflows saved for it: every saved task is a workflow, a trigger and one or more steps (shell commands, agent prompts, other saved tasks, approvals) drawn as a canvas of cards. It runs them now, on a cron schedule or once at a time, and shows what ran, what failed, what waits for approval and what is coming next. Workflows are made and changed in an editor that opens in its own tab. Scheduling and background runs are done by a separate program, `herdr-tasks`; the panel is its front end.
 
 ![Tasks](preview.png)
 
 ## What you see
 
-A single rounded panel (10px radius, 1px theme border, theme background, 13px text) filling its pane, with three stacked parts:
+A single rounded box (10px radius, 1px theme border, theme background, 13px text) filling its pane, with three stacked parts:
 
 - **Header (46px):** a 26px tile (`tasks.svg`, accent at ~12% alpha), bold "Tasks" over a dim 11px subtitle `<machine or "This computer"> · <folder name>`, a `+` button on the right (new workflow, opens the editor tab). In the detail view a quiet `chevron-left` icon button (tooltip "Back") appears on the left and `+` is hidden.
 - **Banner (only when the scheduler is not running):** a strip tinted with the theme "blocked" color at ~13% alpha, reading "Scheduler stopped: scheduled tasks will not run on time." with a solid "Start" button.
@@ -37,7 +37,7 @@ Colors come only from the theme (the icon tile tint is the color plus an alpha s
 - **Workflows:** a workflow is a trigger (by hand, `{cron}` or `{at}`, run once) and steps: `command`, `prompt`, `task` (a reference to another saved task: live, editing that task changes this workflow, deleting it makes this workflow fail before it runs; a workflow cannot include itself) and `approval`. A step with `parallel: true` runs alongside the step above; such steps form a layer of at most 3 that runs at the same time and sees only the results of earlier layers (an approval step always runs on its own). Results flow to later prompt steps via `{{steps.<id>.<field>}}` and to command steps only as `$HERDR_<ID>_<FIELD>` environment variables (never text-substituted). An approval step stops the run as `waiting` ("waiting for approval"); Approve on its card runs `herdr-tasks run <id> --from <step> --retry-of <run> --approve`. Approve continues the same run; a second Approve is refused. The timeout applies to each step (side-by-side steps each their own; an approval step waits with no timeout). Tasks saved before workflows (each a legacy kind: command, script, prompt, or a chain of steps) are converted on read by `migrateTask`; before the first write that converts anything the raw file is copied once to `tasks.json.pre-workflows`.
 - **Remote space:** the store (`tasks.json`), settings and `herdr-tasks` scheduler are the active space's machine's, read and written through `machine-io.js` (`readOn`, `writeOn`, `tasksOn`; store under `~/.config/herdr-app/data/tasks`). Without `herdr-tasks` there the banner gives the install hint (`tasksNote`). Agent probes run there too. `watchFolder` is local only, so a remote refreshes on the 30 s timer and after each action.
 - **Profiles:** a task saved with "All <profile> spaces" is stored under the key `@<profile>` and shows in every folder of that profile.
-- Delete asks for a second click. Nothing runs when the panel opens.
+- Delete asks for a second click. Nothing runs when the view opens.
 
 ## Built from
 

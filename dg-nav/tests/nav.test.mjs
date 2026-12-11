@@ -1,0 +1,550 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  ITEMS, SIDE_IDS, PAGE_IDS, CAPS, panelOf, groupOf, initialState, parseCommand, reduce, layoutOps,
+  focusChanged, stateFromLayout, navView, sameView, tooltipOf, itemOf, inboxBadge, prsBadge, spacesBadge, usageCritical,
+  SHAPES, shapeOf, itemsOf, STRIP_WIDTH, pagesOf, hiddenOf, visibleItems,
+} from "../mods/dg-nav/nav.js";
+
+const S = (over = {}) => ({ ...initialState(), ...over });
+// A layout() tree with the three picks the rail reads.
+const tree = ({ body = "spaces", views = "terminals", hidden = false } = {}) => ({
+  id: "root", children: [
+    { id: "rail" },
+    { id: "sidebar", hidden, children: [{ id: "sidebar-body", active: body, children: [] }] },
+    { id: "work", children: [{ id: "views", active: views, children: [] }] },
+  ],
+});
+
+test("ITEMS: five side items (Git groups Changes and PRs) then three pages, keys 1..8, each with an icon", () => {
+  assert.deepEqual(ITEMS.map((i) => i.id), ["spaces", "files", "git", "tasks", "inbox", "dashboard", "usage", "skills"]);
+  assert.deepEqual(SIDE_IDS, ["spaces", "files", "changes", "prs", "tasks", "inbox"]);
+  assert.deepEqual(PAGE_IDS, ["dashboard", "usage", "skills"]);
+  assert.deepEqual(ITEMS.map((i) => i.key), [1, 2, 3, 4, 5, 6, 7, 8]);
+  for (const i of ITEMS) assert.ok(i.label && i.icon, i.id);
+  for (const id of PAGE_IDS) assert.equal(itemOf(id).icon, `mods/dg-nav/icons/${id}.svg`);
+  assert.equal(itemOf("git").icon, "mods/dg-prs/pull-request.svg");
+  assert.equal(itemOf("git").kind, "side");
+});
+
+test("groupOf: changes and prs are Git; the others are themselves", () => {
+  assert.equal(groupOf("changes"), "git");
+  assert.equal(groupOf("prs"), "git");
+  assert.equal(groupOf("files"), "files");
+  assert.equal(groupOf("spaces"), "spaces");
+});
+
+test("panelOf: Files and Changes share the changes panel", () => {
+  assert.equal(panelOf("files"), "changes");
+  assert.equal(panelOf("changes"), "changes");
+  assert.equal(panelOf("prs"), "prs");
+});
+
+test("parseCommand: view:<id>, close-page:<id>, close and toggle-side, with or without the dg-nav. prefix", () => {
+  assert.deepEqual(parseCommand("view:files"), { type: "view", id: "files" });
+  assert.deepEqual(parseCommand("dg-nav.view:usage"), { type: "view", id: "usage" });
+  assert.deepEqual(parseCommand("dg-nav.view:git"), { type: "view", id: "git" });
+  assert.deepEqual(parseCommand("toggle-side"), { type: "toggle-side" });
+  assert.deepEqual(parseCommand("close"), { type: "close" });
+  assert.deepEqual(parseCommand("dg-nav.close"), { type: "close" });
+  assert.deepEqual(parseCommand("dg-nav.close-page:usage"), { type: "close-page", id: "usage" });
+  assert.equal(parseCommand("toggle-split"), null);
+  assert.equal(parseCommand("next-view"), null);
+  assert.equal(parseCommand(""), null);
+  assert.equal(parseCommand(undefined), null);
+});
+
+test("focusChanged: true when space or tab differs", () => {
+  assert.equal(focusChanged({ space: "a", tab: "1" }, { space: "b", tab: "1" }), true);
+  assert.equal(focusChanged({ space: "a", tab: "1" }, { space: "a", tab: "2" }), true);
+  assert.equal(focusChanged({ space: "a", tab: "1" }, { space: "a", tab: "1" }), false);
+});
+
+test("focusChanged: null or undefined on either side is no change", () => {
+  assert.equal(focusChanged(null, { space: "a", tab: "1" }), false);
+  assert.equal(focusChanged({ space: "a", tab: "1" }, undefined), false);
+  assert.equal(focusChanged(undefined, null), false);
+});
+
+test("view:files from a page: side files, Terminals shown, panel changes", () => {
+  const next = reduce(S({ side: "prs", git: "prs", page: "usage", pages: ["usage"], focus: { space: "a", tab: "1" } }), { type: "view", id: "files" });
+  assert.deepEqual(next, { side: "files", git: "prs", page: null, pages: ["usage"], collapsed: false, focus: null });
+  assert.equal(panelOf(next.side), "changes");
+});
+
+test("a click on the current side with Terminals shown collapses; a second reopens", () => {
+  const a = reduce(S({ side: "tasks" }), { type: "click", id: "tasks" });
+  assert.equal(a.collapsed, true);
+  assert.equal(a.side, "tasks");
+  const b = reduce(a, { type: "click", id: "tasks" });
+  assert.equal(b.collapsed, false);
+});
+
+test("a click on the current side under a page returns to Terminals and does not collapse", () => {
+  const next = reduce(S({ side: "tasks", page: "dashboard" }), { type: "click", id: "tasks" });
+  assert.equal(next.page, null);
+  assert.equal(next.collapsed, false);
+});
+
+test("a click on another side icon selects it; Files and Git are different icons", () => {
+  const next = reduce(S({ side: "files" }), { type: "click", id: "git" });
+  assert.equal(next.side, "changes");
+  assert.equal(next.collapsed, false);
+});
+
+test("view:git opens the last Git side; view:changes and view:prs set it", () => {
+  const a = reduce(S({ side: "tasks", git: "prs" }), { type: "view", id: "git" });
+  assert.equal(a.side, "prs");
+  assert.deepEqual(layoutOps(S({ side: "tasks", git: "prs" }), a, CAPS), [["layout.select", { stack: "sidebar-body", child: "prs" }]]);
+  assert.equal(reduce(S(), { type: "view", id: "git" }).side, "changes");
+  assert.equal(reduce(S({ git: "changes" }), { type: "view", id: "prs" }).git, "prs");
+  assert.equal(reduce(S({ git: "prs" }), { type: "view", id: "changes" }).git, "changes");
+  assert.equal(reduce(S({ git: "prs" }), { type: "view", id: "tasks" }).git, "prs");
+});
+
+test("a Git click while on changes with Terminals shown collapses; on prs too; under a page it returns to Terminals", () => {
+  const a = reduce(S({ side: "changes" }), { type: "click", id: "git" });
+  assert.equal(a.collapsed, true);
+  assert.equal(a.side, "changes");
+  assert.equal(reduce(S({ side: "prs", git: "prs" }), { type: "click", id: "git" }).collapsed, true);
+  const b = reduce(S({ side: "prs", git: "prs", page: "usage", pages: ["usage"] }), { type: "click", id: "git" });
+  assert.equal(b.page, null);
+  assert.equal(b.side, "prs");
+  assert.equal(b.collapsed, false);
+});
+
+test("view:usage keeps the side bar and stores the focus baseline", () => {
+  const prev = S({ side: "inbox", collapsed: true });
+  const next = reduce(prev, { type: "view", id: "usage", focus: { space: "a", tab: "1" } });
+  assert.equal(next.page, "usage");
+  assert.equal(next.side, "inbox");
+  assert.equal(next.collapsed, true);
+  assert.deepEqual(next.focus, { space: "a", tab: "1" });
+});
+
+test("a click on the shown page does nothing more", () => {
+  const prev = S({ page: "skills", pages: ["skills"], focus: { space: "a", tab: "1" } });
+  assert.equal(reduce(prev, { type: "click", id: "skills", focus: { space: "b", tab: "2" } }), prev);
+});
+
+test("view:usage appends to pages and shows it; a second view:usage does not duplicate it", () => {
+  const a = reduce(S({ page: "dashboard", pages: ["dashboard"] }), { type: "view", id: "usage", focus: { space: "a", tab: "1" } });
+  assert.deepEqual(a.pages, ["dashboard", "usage"]);
+  assert.equal(a.page, "usage");
+  const b = reduce(a, { type: "view", id: "usage" });
+  assert.equal(b, a);
+  const c = reduce(reduce(a, { type: "view", id: "terminals" }), { type: "view", id: "usage", focus: { space: "a", tab: "1" } });
+  assert.deepEqual(c.pages, ["dashboard", "usage"]);
+});
+
+test("view:<page> of an open page that is not shown shows it and re-captures focus", () => {
+  const prev = S({ page: "dashboard", pages: ["dashboard", "usage"], focus: { space: "a", tab: "1" } });
+  const next = reduce(prev, { type: "view", id: "usage", focus: { space: "b", tab: "2" } });
+  assert.equal(next.page, "usage");
+  assert.deepEqual(next.pages, ["dashboard", "usage"]);
+  assert.deepEqual(next.focus, { space: "b", tab: "2" });
+  const back = reduce(S({ pages: ["usage"] }), { type: "view", id: "usage", focus: { space: "c", tab: "3" } });
+  assert.deepEqual(back.focus, { space: "c", tab: "3" });
+});
+
+test("close-page of the shown middle page shows its left neighbour, focus kept", () => {
+  const focus = { space: "a", tab: "1" };
+  const next = reduce(S({ page: "usage", pages: ["dashboard", "usage", "skills"], focus }), { type: "close-page", id: "usage" });
+  assert.deepEqual(next.pages, ["dashboard", "skills"]);
+  assert.equal(next.page, "dashboard");
+  assert.deepEqual(next.focus, focus);
+});
+
+test("close-page of the shown first page shows its right neighbour; of a hidden page keeps the shown one", () => {
+  const a = reduce(S({ page: "dashboard", pages: ["dashboard", "usage"] }), { type: "close-page", id: "dashboard" });
+  assert.equal(a.page, "usage");
+  assert.deepEqual(a.pages, ["usage"]);
+  const b = reduce(S({ page: "usage", pages: ["dashboard", "usage"] }), { type: "close-page", id: "dashboard" });
+  assert.equal(b.page, "usage");
+  assert.deepEqual(b.pages, ["usage"]);
+  assert.deepEqual(layoutOps(S({ page: "usage", pages: ["dashboard", "usage"] }), b, CAPS), []);
+});
+
+test("closing the last page gives Terminals with page null and focus null", () => {
+  const prev = S({ side: "tasks", page: "usage", pages: ["usage"], focus: { space: "a", tab: "1" } });
+  const next = reduce(prev, { type: "close-page", id: "usage" });
+  assert.equal(next.page, null);
+  assert.equal(next.focus, null);
+  assert.deepEqual(next.pages, []);
+  assert.deepEqual(layoutOps(prev, next, CAPS), [["layout.select", { stack: "views", child: "terminals" }]]);
+  // Pages open, Terminals shown: closing the last hidden one leaves Terminals.
+  const t = reduce(S({ pages: ["skills"] }), { type: "close-page", id: "skills" });
+  assert.equal(t.page, null);
+  assert.deepEqual(t.pages, []);
+});
+
+test("edge: close-page of an unopened or unknown page changes nothing", () => {
+  const s = S({ page: "usage", pages: ["usage"] });
+  assert.equal(reduce(s, { type: "close-page", id: "skills" }), s);
+  assert.equal(reduce(s, { type: "close-page", id: "nosuch" }), s);
+  assert.equal(reduce(S(), { type: "close-page", id: "usage" }).pages.length, 0);
+});
+
+test("view:terminals returns from a page; side bar untouched; pages stay open", () => {
+  const next = reduce(S({ side: "prs", git: "prs", page: "dashboard", pages: ["dashboard"], collapsed: true }), { type: "view", id: "terminals" });
+  assert.deepEqual(next, { side: "prs", git: "prs", page: null, pages: ["dashboard"], collapsed: true, focus: null });
+});
+
+test("view:terminals with Terminals shown is idempotent: same state, no layout ops", () => {
+  const prev = S({ pages: ["usage"] });
+  const next = reduce(prev, { type: "view", id: "terminals" });
+  assert.equal(next, prev);
+  assert.deepEqual(layoutOps(prev, next, CAPS), []);
+});
+
+test("toggle-side folds and unfolds; the main area is untouched", () => {
+  const a = reduce(S({ page: "usage" }), { type: "toggle-side" });
+  assert.equal(a.collapsed, true);
+  assert.equal(a.page, "usage");
+  assert.equal(reduce(a, { type: "toggle-side" }).collapsed, false);
+});
+
+test("focus-change while a page is shown returns to Terminals and keeps pages; without a page, no change", () => {
+  const next = reduce(S({ page: "dashboard", pages: ["dashboard", "usage"], focus: { space: "a", tab: "1" } }), { type: "focus-change" });
+  assert.equal(next.page, null);
+  assert.equal(next.focus, null);
+  assert.deepEqual(next.pages, ["dashboard", "usage"]);
+  const t = S();
+  assert.equal(reduce(t, { type: "focus-change" }), t);
+});
+
+test("edge: an unknown id is no change", () => {
+  const s = S({ side: "prs" });
+  assert.equal(reduce(s, { type: "view", id: "nosuch" }), s);
+  assert.equal(reduce(s, { type: "click", id: "nosuch" }), s);
+  assert.equal(reduce(s, { type: "nosuch" }), s);
+});
+
+test("edge: a side command while collapsed reopens and never collapses", () => {
+  const a = reduce(S({ side: "prs", collapsed: true }), { type: "view", id: "prs" });
+  assert.equal(a.collapsed, false);
+  const b = reduce(a, { type: "view", id: "prs" });
+  assert.equal(b.collapsed, false);
+});
+
+test("layoutOps: select in sidebar-body, hide/show sidebar, select in views", () => {
+  assert.equal(CAPS.show, "select");
+  assert.equal(CAPS.collapse, "hide");
+  assert.deepEqual(layoutOps(S({ side: "spaces" }), S({ side: "files" }), CAPS),
+    [["layout.select", { stack: "sidebar-body", child: "changes" }]]);
+  assert.deepEqual(layoutOps(S({ side: "files" }), S({ side: "changes" }), CAPS), []);
+  assert.deepEqual(layoutOps(S(), S({ collapsed: true }), CAPS), [["layout.hide", { id: "sidebar" }]]);
+  assert.deepEqual(layoutOps(S({ collapsed: true }), S(), CAPS), [["layout.show", { id: "sidebar" }]]);
+  assert.deepEqual(layoutOps(S(), S({ page: "usage" }), CAPS), [["layout.select", { stack: "views", child: "usage" }]]);
+  assert.deepEqual(layoutOps(S({ page: "usage" }), S(), CAPS), [["layout.select", { stack: "views", child: "terminals" }]]);
+});
+
+test("layoutOps: a side key from a collapsed page reopens, picks and returns to Terminals", () => {
+  const prev = S({ side: "spaces", page: "dashboard", collapsed: true });
+  const next = reduce(prev, { type: "view", id: "inbox" });
+  assert.deepEqual(layoutOps(prev, next, CAPS), [
+    ["layout.select", { stack: "sidebar-body", child: "inbox" }],
+    ["layout.show", { id: "sidebar" }],
+    ["layout.select", { stack: "views", child: "terminals" }],
+  ]);
+});
+
+test("stateFromLayout: the picks of the tree", () => {
+  assert.deepEqual(stateFromLayout(tree({ body: "prs", views: "usage", hidden: true })),
+    { side: "prs", git: "prs", page: "usage", pages: ["usage"], collapsed: true, focus: null });
+});
+
+test("stateFromLayout keeps git and pages from prev; an unlisted views pick is appended", () => {
+  const prev = S({ side: "tasks", git: "prs", pages: ["dashboard"] });
+  const a = stateFromLayout(tree({ body: "tasks" }), prev);
+  assert.equal(a.git, "prs");
+  assert.deepEqual(a.pages, ["dashboard"]);
+  const b = stateFromLayout(tree({ body: "tasks", views: "skills" }), prev);
+  assert.equal(b.page, "skills");
+  assert.deepEqual(b.pages, ["dashboard", "skills"]);
+  const c = stateFromLayout(tree({ body: "tasks", views: "dashboard" }), prev);
+  assert.deepEqual(c.pages, ["dashboard"]);
+});
+
+test("stateFromLayout: a Git panel picked outside the rail becomes the last Git side", () => {
+  assert.equal(stateFromLayout(tree({ body: "prs" }), S({ side: "changes", git: "changes" })).git, "prs");
+  assert.equal(stateFromLayout(tree({ body: "changes" }), S({ side: "prs", git: "prs" })).git, "changes");
+});
+
+test("edge: stateFromLayout with rail.state ({side, git} only) or junk as prev", () => {
+  // After a restart: rail.state says Files, the layout says the changes panel.
+  const a = stateFromLayout(tree({ body: "changes" }), { side: "files", git: "prs" });
+  assert.equal(a.side, "files");
+  assert.equal(a.git, "prs");
+  assert.deepEqual(a.pages, []);
+  const b = stateFromLayout(tree({ body: "nosuch" }), { side: "bogus", git: "bogus", pages: "x" });
+  assert.equal(b.side, "spaces");
+  assert.equal(b.git, "changes");
+  assert.deepEqual(b.pages, []);
+});
+
+test("stateFromLayout: the changes panel is Files only when Files was picked", () => {
+  assert.equal(stateFromLayout(tree({ body: "changes" }), S({ side: "files" })).side, "files");
+  assert.equal(stateFromLayout(tree({ body: "changes" }), S({ side: "files", git: "prs" })).git, "prs");
+  assert.equal(stateFromLayout(tree({ body: "changes" }), S({ side: "changes" })).side, "changes");
+  assert.equal(stateFromLayout(tree({ body: "changes" }), S({ side: "prs" })).side, "changes");
+  assert.equal(stateFromLayout(tree({ body: "changes" })).side, "changes");
+  assert.equal(stateFromLayout(tree({ body: "tasks" }), S({ side: "files" })).side, "tasks");
+});
+
+test("stateFromLayout: the layout wins over a stale cached side (the spike's click bug)", () => {
+  const cur = stateFromLayout(tree({ body: "inbox" }), S({ side: "spaces" }));
+  assert.equal(cur.side, "inbox");
+  assert.equal(reduce(cur, { type: "click", id: "spaces" }).collapsed, false);
+});
+
+test("edge: stateFromLayout with an old views pick changes is Terminals", () => {
+  assert.equal(stateFromLayout(tree({ views: "changes" })).page, null);
+  assert.equal(stateFromLayout(tree({ views: "inbox" })).page, null);
+});
+
+test("stateFromLayout keeps the focus baseline only while the same page is shown", () => {
+  const focus = { space: "a", tab: "1" };
+  assert.deepEqual(stateFromLayout(tree({ views: "usage" }), S({ page: "usage", focus })).focus, focus);
+  assert.equal(stateFromLayout(tree({ views: "skills" }), S({ page: "usage", focus })).focus, null);
+  assert.equal(stateFromLayout(tree(), S({ page: "usage", focus })).focus, null);
+});
+
+test("navView: id is the page or terminals, pages the open page tabs; sameView ignores the time", () => {
+  assert.deepEqual(navView(S({ side: "prs", page: "usage", pages: ["dashboard", "usage"] }), 5), {
+    id: "usage", side: "prs", collapsed: false, at: 5,
+    pages: [
+      { id: "dashboard", label: "Dashboard", icon: "mods/dg-nav/icons/dashboard.svg" },
+      { id: "usage", label: "Usage", icon: "mods/dg-nav/icons/usage.svg" },
+    ],
+  });
+  assert.equal(navView(S(), 1).id, "terminals");
+  assert.deepEqual(navView(S(), 1).pages, []);
+  assert.equal(sameView(navView(S(), 1), navView(S(), 2)), true);
+  assert.equal(sameView(navView(S(), 1), navView(S({ collapsed: true }), 1)), false);
+  assert.equal(sameView(navView(S({ pages: ["usage"] }), 1), navView(S({ pages: ["usage", "skills"] }), 1)), false);
+  assert.equal(sameView(navView(S({ pages: ["usage", "skills"] }), 1), navView(S({ pages: ["skills", "usage"] }), 1)), false);
+  assert.equal(sameView(undefined, navView(S(), 1)), false);
+});
+
+test("tooltipOf: label and key", () => {
+  assert.equal(tooltipOf(itemOf("files")), "Files (Ctrl+Space 2)");
+  assert.equal(tooltipOf(itemOf("git")), "Git (Ctrl+Space 3)");
+  assert.equal(tooltipOf(itemOf("skills")), "Skills (Ctrl+Space 8)");
+});
+
+test("inboxBadge: needsYou + alerts; missing inbox.count is no badge", () => {
+  assert.equal(inboxBadge({ needsYou: 1, alerts: 2 }), 3);
+  assert.equal(inboxBadge({ needsYou: 0, alerts: 0 }), 0);
+  assert.equal(inboxBadge({ needsYou: 4 }), 4);
+  assert.equal(inboxBadge(undefined), 0);
+  assert.equal(inboxBadge(null), 0);
+  assert.equal(inboxBadge({ needsYou: "x", alerts: -1 }), 0);
+});
+
+test("usageCritical: only a usage item at level critical", () => {
+  assert.equal(usageCritical(undefined), false);
+  assert.equal(usageCritical({ usage: [] }), false);
+  assert.equal(usageCritical({ usage: [{ level: "warning" }] }), false);
+  assert.equal(usageCritical({ usage: [{ level: "warning" }, { level: "critical" }] }), true);
+});
+
+test("prsBadge: prs.count.attention; missing or zero is no badge", () => {
+  assert.equal(prsBadge({ attention: 2 }), 2);
+  assert.equal(prsBadge({ attention: 0, review: 3 }), 0);
+  assert.equal(prsBadge(undefined), 0);
+  assert.equal(prsBadge(null), 0);
+  assert.equal(prsBadge({ attention: "2" }), 0);
+});
+
+test("spacesBadge: agents.attention.count unless the Spaces panel is on screen", () => {
+  assert.equal(spacesBadge({ count: 3 }, { side: "tasks" }), 3);
+  assert.equal(spacesBadge({ count: 3 }, S({ side: "tasks" })), 3);
+  // Spaces picked, side bar open, Terminals shown: the agents are in view, no pin.
+  assert.equal(spacesBadge({ count: 3 }, S({ side: "spaces" })), 0);
+  assert.equal(spacesBadge({ count: 3 }, { side: "spaces" }), 0);
+  // Collapsed, or a page in front: the pin shows.
+  assert.equal(spacesBadge({ count: 3 }, S({ side: "spaces", collapsed: true })), 3);
+  assert.equal(spacesBadge({ count: 3 }, S({ side: "spaces", page: "usage", pages: ["usage"] })), 3);
+});
+
+test("edge: spacesBadge with a missing agents.attention or state", () => {
+  assert.equal(spacesBadge(undefined, S({ side: "tasks" })), 0);
+  assert.equal(spacesBadge(null, S({ side: "tasks" })), 0);
+  assert.equal(spacesBadge({ count: -1 }, S({ side: "tasks" })), 0);
+  assert.equal(spacesBadge({ count: 2 }, undefined), 2);
+});
+
+test("a page opened from the rail is a preview: the next page replaces it, leaving keeps it, pin keeps it", () => {
+  const a = reduce(S(), { type: "view", id: "usage", focus: { space: "a", tab: "1" } });
+  assert.equal(a.preview, "usage");
+  const b = reduce(a, { type: "view", id: "skills", focus: { space: "a", tab: "1" } });
+  assert.deepEqual(b.pages, ["skills"]);
+  assert.equal(b.preview, "skills");
+  const gone = reduce(b, { type: "view", id: "terminals" });
+  assert.deepEqual(gone.pages, ["skills"]);
+  assert.equal(gone.preview, "skills");
+  assert.deepEqual(reduce(gone, { type: "view", id: "usage" }).pages, ["usage"]);
+  const pinned = reduce(a, { type: "pin-page", id: "usage" });
+  assert.equal("preview" in pinned, false);
+  assert.deepEqual(reduce(pinned, { type: "view", id: "terminals" }).pages, ["usage"]);
+  const c = reduce(pinned, { type: "view", id: "skills" });
+  assert.deepEqual(c.pages, ["usage", "skills"]);
+  assert.deepEqual(parseCommand("dg-nav.pin-page:usage"), { type: "pin-page", id: "usage" });
+});
+
+// Layout B (right panel): the strip `nav` in the tab bar, the tools in `panel` > `panel-body`.
+const P = (over = {}) => ({ ...initialState("panel"), ...over });
+const panelTree = ({ body = "changes", views = "terminals", hidden = true } = {}) => ({
+  id: "root", children: [
+    { id: "sidebar", children: [{ id: "brand" }, { id: "sidebar-lists", children: [{ id: "spaces" }, { id: "agents" }] }] },
+    { id: "work", children: [
+      { id: "topbar", children: [{ id: "tabs" }, { id: "nav" }] },
+      { id: "body", children: [
+        { id: "views", active: views, children: [] },
+        { id: "panel", hidden, children: [{ id: "panel-body", active: body, children: [] }] },
+      ] },
+      { id: "status" },
+    ] },
+  ],
+});
+
+test("shapeOf: panel with panel-body and nav; rail otherwise", () => {
+  assert.equal(shapeOf(panelTree()), "panel");
+  assert.equal(shapeOf(tree()), "rail");
+  assert.equal(shapeOf({ id: "root", children: [] }), "rail");
+  assert.equal(shapeOf(null), "rail");
+  // edge: panel-body without the strip node is not the panel layout.
+  assert.equal(shapeOf({ id: "root", children: [{ id: "panel", children: [{ id: "panel-body" }] }] }), "rail");
+});
+
+test("SHAPES, itemsOf and STRIP_WIDTH: the strip has 7 items without Spaces", () => {
+  assert.deepEqual(SHAPES.rail, { stack: "sidebar-body", fold: "sidebar", sides: SIDE_IDS, pages: PAGE_IDS });
+  assert.deepEqual(SHAPES.panel, { stack: "panel-body", fold: "panel", sides: ["files", "changes", "prs", "tasks", "inbox", "skills"], pages: ["dashboard", "usage"] });
+  assert.equal(itemsOf("rail"), ITEMS);
+  assert.equal(itemsOf(), ITEMS);
+  assert.deepEqual(itemsOf("panel").map((i) => i.id), ["files", "git", "tasks", "inbox", "dashboard", "usage", "skills"]);
+  assert.equal(STRIP_WIDTH, 264);
+  assert.equal(STRIP_WIDTH, itemsOf("panel").length * 36 + 2 * 6);
+});
+
+test("initialState: rail as before; panel on Changes, folded", () => {
+  assert.deepEqual(initialState(), { side: "spaces", git: "changes", page: null, pages: [], collapsed: false, focus: null });
+  assert.deepEqual(initialState("rail"), initialState());
+  assert.deepEqual(initialState("panel"), { side: "changes", git: "changes", page: null, pages: [], collapsed: true, focus: null });
+});
+
+test("panel: Files opens the panel on changes; a second Files click folds it", () => {
+  const a = reduce(P(), { type: "view", id: "files" }, "panel");
+  assert.equal(a.side, "files");
+  assert.equal(a.collapsed, false);
+  assert.deepEqual(layoutOps(P(), a, CAPS, "panel"), [
+    ["layout.select", { stack: "panel-body", child: "changes" }],
+    ["layout.show", { id: "panel" }],
+  ]);
+  const b = reduce(a, { type: "click", id: "files" }, "panel");
+  assert.equal(b.collapsed, true);
+  assert.deepEqual(layoutOps(a, b, CAPS, "panel"), [["layout.hide", { id: "panel" }]]);
+});
+
+test("panel: view:prs selects prs in panel-body; view:dashboard selects in views and leaves the panel", () => {
+  const open = P({ side: "changes", collapsed: false });
+  const a = reduce(open, { type: "view", id: "prs" }, "panel");
+  assert.deepEqual(layoutOps(open, a, CAPS, "panel"), [["layout.select", { stack: "panel-body", child: "prs" }]]);
+  const b = reduce(open, { type: "view", id: "dashboard" }, "panel");
+  assert.deepEqual(layoutOps(open, b, CAPS, "panel"), [["layout.select", { stack: "views", child: "dashboard" }]]);
+  const folded = reduce(P(), { type: "view", id: "dashboard" }, "panel");
+  assert.equal(folded.collapsed, true);
+  assert.deepEqual(layoutOps(P(), folded, CAPS, "panel"), [["layout.select", { stack: "views", child: "dashboard" }]]);
+});
+
+test("edge: panel view:spaces (and a Spaces click) is Terminals: from a page it returns, else no change", () => {
+  const onPage = reduce(P({ side: "tasks", collapsed: false }), { type: "view", id: "usage" }, "panel");
+  for (const type of ["view", "click"]) {
+    const back = reduce(onPage, { type, id: "spaces" }, "panel");
+    assert.equal(back.page, null);
+    assert.equal(back.side, "tasks");
+    assert.deepEqual(layoutOps(onPage, back, CAPS, "panel"), [["layout.select", { stack: "views", child: "terminals" }]]);
+  }
+  const s = P({ side: "tasks", collapsed: false });
+  assert.equal(reduce(s, { type: "view", id: "spaces" }, "panel"), s);
+  assert.equal(reduce(s, { type: "click", id: "spaces" }, "panel"), s);
+});
+
+test("edge: panel stateFromLayout ignores a Spaces prev side and reads panel hidden", () => {
+  const a = stateFromLayout(panelTree({ body: "inbox", hidden: false }), { side: "spaces", git: "prs" });
+  assert.equal(a.side, "inbox");
+  assert.equal(a.git, "prs");
+  assert.equal(a.collapsed, false);
+  assert.equal(stateFromLayout(panelTree({ hidden: true })).collapsed, true);
+  assert.equal(stateFromLayout(panelTree({ body: "changes" }), { side: "files" }).side, "files");
+  assert.equal(stateFromLayout(panelTree({ body: "nosuch" })).side, "changes");
+  // The shape is read from the tree unless given.
+  assert.equal(stateFromLayout(panelTree({ body: "prs" }), null, "panel").side, "prs");
+  // An old .state with Skills picked in `views` reads as Terminals: Skills is no page in `panel`.
+  assert.equal(stateFromLayout(panelTree({ views: "skills" })).page, null);
+});
+
+test("panel: Skills is a side; pagesOf per shape; itemsOf panel turns Skills into a side", () => {
+  assert.equal(SHAPES.panel.sides.at(-1), "skills");
+  assert.deepEqual(pagesOf("panel"), ["dashboard", "usage"]);
+  assert.equal(pagesOf(), PAGE_IDS);
+  assert.equal(pagesOf("rail"), PAGE_IDS);
+  assert.deepEqual(itemsOf("panel").map((i) => i.id), ["files", "git", "tasks", "inbox", "dashboard", "usage", "skills"]);
+  assert.equal(itemsOf("panel").find((i) => i.id === "skills").kind, "side");
+  assert.equal(itemOf("skills").kind, "page");
+});
+
+test("panel: view:skills opens the panel on Skills, no page; a second Skills click folds it", () => {
+  const a = reduce(P(), { type: "view", id: "skills" }, "panel");
+  assert.equal(a.side, "skills");
+  assert.equal(a.collapsed, false);
+  assert.equal(a.page, null);
+  assert.deepEqual(a.pages, []);
+  assert.deepEqual(layoutOps(P(), a, CAPS, "panel"), [
+    ["layout.select", { stack: "panel-body", child: "skills" }],
+    ["layout.show", { id: "panel" }],
+  ]);
+  const b = reduce(a, { type: "click", id: "skills" }, "panel");
+  assert.equal(b.collapsed, true);
+  assert.deepEqual(layoutOps(a, b, CAPS, "panel"), [["layout.hide", { id: "panel" }]]);
+  const d = reduce(a, { type: "view", id: "dashboard" }, "panel");
+  assert.equal(d.page, "dashboard");
+  assert.deepEqual(d.pages, ["dashboard"]);
+});
+
+test("edge: rail view:skills still opens a page tab", () => {
+  const a = reduce(S(), { type: "view", id: "skills" });
+  assert.equal(a.page, "skills");
+  assert.deepEqual(a.pages, ["skills"]);
+  assert.equal(a.side, "spaces");
+  assert.deepEqual(layoutOps(S(), a), [["layout.select", { stack: "views", child: "skills" }]]);
+});
+
+test("edge: stateFromLayout reads Skills as a panel side; a rail prev side skills falls back", () => {
+  assert.equal(stateFromLayout(panelTree({ body: "skills", hidden: false })).side, "skills");
+  assert.equal(stateFromLayout(tree({ body: "prs" }), { side: "skills" }).side, "prs");
+  assert.equal(stateFromLayout(tree({ body: "nosuch" }), { side: "skills" }).side, "spaces");
+});
+
+test("hiddenOf and visibleItems: ids from style.settings.navHidden, in ITEMS order", () => {
+  assert.deepEqual(hiddenOf({ navHidden: ["usage", "spaces"] }), ["spaces", "usage"]);
+  assert.equal(visibleItems("panel", ["skills"]).length, 6);
+  assert.deepEqual(visibleItems("rail", ["git", "usage"]).map((i) => i.id), ["spaces", "files", "tasks", "inbox", "dashboard", "skills"]);
+});
+
+test("edge: hiddenOf of nothing, a non-array or unknown ids is []; visibleItems rail with none hidden is ITEMS", () => {
+  for (const raw of [null, undefined, {}, { navHidden: "x" }, { navHidden: ["settings", "nope"] }]) assert.deepEqual(hiddenOf(raw), []);
+  assert.deepEqual(visibleItems("rail", []), ITEMS);
+  assert.deepEqual(visibleItems(), ITEMS);
+});
+
+test("rail defaults: reduce, layoutOps and stateFromLayout give what they did before", () => {
+  const s = S({ side: "tasks" });
+  assert.deepEqual(reduce(s, { type: "view", id: "spaces" }, "rail"), reduce(s, { type: "view", id: "spaces" }));
+  assert.equal(reduce(s, { type: "view", id: "spaces" }).side, "spaces");
+  // The rail does not re-select on unfold.
+  assert.deepEqual(layoutOps(S({ collapsed: true }), S(), CAPS, "rail"), [["layout.show", { id: "sidebar" }]]);
+  assert.deepEqual(stateFromLayout(tree({ body: "prs" }), null, "rail"), stateFromLayout(tree({ body: "prs" })));
+  assert.equal(stateFromLayout(tree({ body: "nosuch" })).side, "spaces");
+});

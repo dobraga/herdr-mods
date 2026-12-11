@@ -1,0 +1,143 @@
+// Runs `python3 -I usage-scan.py` on the synthetic fixtures, copied into a temporary folder (never the real logs).
+import { test, expect, beforeEach, afterEach } from "bun:test";
+import { mkdtempSync, cpSync, rmSync, appendFileSync, mkdirSync, readFileSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
+
+const HERE = import.meta.dir;
+const SCRIPT = join(HERE, "../mods/dg-usage/usage-scan.py");
+const NOW = "2026-12-03T12:00:00Z";
+let dir;
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "dg-usage-scan-"));
+  cpSync(join(HERE, "fixtures/projects"), join(dir, "projects"), { recursive: true });
+  cpSync(join(HERE, "fixtures/home"), join(dir, "home"), { recursive: true });
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+function scan(extra = [], { maxAge = "0", now = NOW } = {}) {
+  const args = ["-I", SCRIPT, "--projects", join(dir, "projects"), "--home", join(dir, "home"), "--cache", join(dir, "cache/ledger.json"), "--max-age", maxAge, "--now", now, ...extra];
+  const r = Bun.spawnSync(["python3", ...args], { env: { ...process.env, TZ: "UTC" } });
+  if (r.exitCode !== 0) throw new Error(r.stderr.toString());
+  return JSON.parse(r.stdout.toString());
+}
+
+const S1 = () => join(dir, "projects/-tmp-demo/s1.jsonl");
+const assistant = (id, ts, usage, model = "claude-opus-5-5") =>
+  JSON.stringify({ type: "assistant", sessionId: "s1", timestamp: ts, cwd: "/tmp/demo", message: { id, model, role: "assistant", content: [], usage } });
+
+test("happy: totals per day and model, with costs from the price table", () => {
+  const l = scan();
+  expect(Object.keys(l.days)).toEqual(["2026-12-01", "2026-12-02"]);
+  expect(l.days["2026-12-01"]["claude-opus-5-5"]).toEqual({ provider: "claude", in: 100, out: 50, cacheRead: 1000, cacheWrite: 200, cost: 0.0026 });
+  // 400 cache-write tokens written for 1 h: priced at 2x input.
+  expect(l.days["2026-12-02"]["claude-sonnet-5-5"]).toEqual({ provider: "claude", in: 10, out: 20, cacheRead: 0, cacheWrite: 400, cost: 0.00182 });
+  // A model missing from the table: tokens only, null cost. <synthetic> lines add nothing.
+  expect(l.days["2026-12-02"]["claude-unknown-9"]).toEqual({ provider: "claude", in: 5, out: 5, cacheRead: 0, cacheWrite: 0, cost: null });
+  expect(Object.keys(l.days["2026-12-02"]).sort()).toEqual(["claude-sonnet-5-5", "claude-unknown-9"]);
+});
+
+test("happy: a session row with per-day breakdown, cwd and last model", () => {
+  const s = scan().sessions.s1;
+  expect(s).toMatchObject({ provider: "claude", cwd: "/tmp/demo", in: 115, out: 75, cacheRead: 1000, cacheWrite: 600, model: "claude-unknown-9", unpriced: true });
+  expect(s.cost).toBeCloseTo(0.00442, 9);
+  expect(s.first).toBe("2026-12-01T10:00:05Z");
+  expect(s.last).toBe("2026-12-02T09:03:00Z");
+  expect(Object.keys(s.byDay)).toEqual(["2026-12-01", "2026-12-02"]);
+  expect(s.byDay["2026-12-01"]).toEqual({ in: 100, out: 50, cacheRead: 1000, cacheWrite: 200, cost: 0.0026 });
+});
+
+test("skills: size from the isMeta body line, not the tool_result; built-in slash commands are not skills", () => {
+  const k = scan().skills;
+  expect(Object.keys(k).sort()).toEqual(["demo-cmd", "demo-skill"]);
+  // 450 characters of body / 4 = 112 tokens, at the session model's input price (Opus 5.5, $4).
+  expect(k["demo-skill"]).toMatchObject({ provider: "claude", loads: 1, tokensEst: 112, costEst: 0.000448, byDay: { "2026-12-01": 1 } });
+  // A slash command counts once its body line follows; priced at the model in use then (Sonnet 5.5, $2).
+  expect(k["demo-cmd"]).toMatchObject({ loads: 1, tokensEst: 70, costEst: 0.00014, byDay: { "2026-12-02": 1 } });
+});
+
+test("edge: a duplicate message.id is counted once, also across files (resumed session copy)", () => {
+  const copy = join(dir, "projects/-tmp-demo/s1/subagents");
+  mkdirSync(copy, { recursive: true });
+  writeFileSync(join(copy, "agent-a.jsonl"), readFileSync(S1(), "utf8"));
+  const l = scan();
+  expect(l.days["2026-12-01"]["claude-opus-5-5"].in).toBe(100);
+  expect(l.skills["demo-skill"].loads).toBe(1);
+  expect(l.skills["demo-skill"].tokensEst).toBe(112);
+  expect(l.skills["demo-cmd"].loads).toBe(1);
+});
+
+test("edge: a bad line is skipped and the rest is read", () => {
+  // The fixture holds one broken line between valid ones; both of its neighbours count.
+  const l = scan();
+  expect(l.days["2026-12-02"]["claude-sonnet-5-5"].out).toBe(20);
+});
+
+test("edge: an appended line is counted on the second run only (offset cache); a partial line waits", () => {
+  const first = scan();
+  expect(first.days["2026-12-03"]).toBeUndefined();
+  const line = assistant("msg_new", "2026-12-03T08:00:00Z", { input_tokens: 7, output_tokens: 3, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 });
+  appendFileSync(S1(), line.slice(0, 40)); // half written
+  expect(scan().days["2026-12-03"]).toBeUndefined();
+  appendFileSync(S1(), line.slice(40) + "\n");
+  const second = scan();
+  expect(second.days["2026-12-03"]["claude-opus-5-5"]).toMatchObject({ in: 7, out: 3 });
+  // Earlier days are not counted again.
+  expect(second.days["2026-12-01"]["claude-opus-5-5"].in).toBe(100);
+});
+
+test("edge: --max-age returns the cached ledger without reading new lines", () => {
+  const first = scan();
+  appendFileSync(S1(), assistant("msg_late", "2026-12-03T08:00:00Z", { input_tokens: 9, output_tokens: 1 }) + "\n");
+  const cached = scan([], { maxAge: "600" });
+  expect(cached).toEqual(first);
+  expect(scan([], { maxAge: "0" }).days["2026-12-03"]["claude-opus-5-5"].in).toBe(9);
+});
+
+test("edge: days older than --days are dropped", () => {
+  const l = scan(["--days", "2"]);
+  expect(Object.keys(l.days)).toEqual(["2026-12-02"]);
+  expect(Object.keys(l.skills)).toEqual(["demo-cmd"]);
+});
+
+test("timestamps in Z form land on the local day of the TZ in use", () => {
+  const r = Bun.spawnSync(["python3", "-I", SCRIPT, "--projects", join(dir, "projects"), "--home", join(dir, "home"), "--cache", join(dir, "c2.json"), "--max-age", "0", "--now", NOW], { env: { ...process.env, TZ: "Asia/Tokyo" } });
+  const l = JSON.parse(r.stdout.toString());
+  // 2026-12-02T09:00Z is 18:00 in Tokyo, still the 2nd; 2026-12-01T10:00Z is 19:00 on the 1st.
+  expect(Object.keys(l.days)).toEqual(["2026-12-01", "2026-12-02"]);
+});
+
+// Providers: only Claude has a reader (T2 verdicts). The others are reported n/a and add no rows, even when
+// their data sits on disk: Codex (fixture rollout file), OpenCode (SQLite built here), Antigravity (fixture folder).
+function buildOpencodeDb() {
+  const db = join(dir, "home/.local/share/opencode/opencode.db");
+  mkdirSync(join(dir, "home/.local/share/opencode"), { recursive: true });
+  const py = "import sqlite3,sys,json;c=sqlite3.connect(sys.argv[1]);c.execute('create table message(id text,session_id text,time_created int,time_updated int,data text)');c.execute('insert into message values (?,?,?,?,?)',('m1','ses1',0,0,json.dumps({'modelID':'demo','tokens':{'input':500,'output':50}})));c.commit()";
+  const r = Bun.spawnSync(["python3", "-I", "-c", py, db]);
+  if (r.exitCode !== 0) throw new Error(r.stderr.toString());
+}
+
+test("providers: claude ok; codex, opencode and antigravity n/a with their data present, and no rows", () => {
+  buildOpencodeDb();
+  const l = scan();
+  expect(l.providers).toEqual({
+    claude: { status: "ok" },
+    codex: { status: "n/a", reason: "no readable token data" },
+    opencode: { status: "n/a", reason: "no readable token data" },
+    antigravity: { status: "n/a", reason: "no readable token data" },
+  });
+  const rows = [...Object.values(l.days).flatMap((d) => Object.values(d)), ...Object.values(l.sessions), ...Object.values(l.skills)];
+  expect(rows.every((r) => r.provider === "claude")).toBe(true);
+});
+
+test("providers: without their data the reason says so; --providers limits the scan", () => {
+  rmSync(join(dir, "home"), { recursive: true, force: true });
+  const l = scan(["--providers", "codex,opencode,antigravity"]);
+  expect(l.providers.codex).toEqual({ status: "n/a", reason: "no data on this machine" });
+  expect(l.providers.opencode.reason).toBe("no data on this machine");
+  expect(l.providers.antigravity.reason).toBe("no data on this machine");
+  expect(l.providers.claude).toBeUndefined();
+  expect(l.days).toEqual({});
+  expect(scan(["--providers", "claude"]).providers).toEqual({ claude: { status: "ok" } });
+});

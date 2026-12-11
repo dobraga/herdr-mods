@@ -1,4 +1,5 @@
 import { keys as segmentKeys } from "./segments/index.js";
+import { PACE_MARGIN, paceLevel } from "./pace.js";
 
 // User settings: <appHome>/data/workspace-status-usage/settings.json
 //   { "style": "ring" | "bar" | "text", "warn": 60, "critical": 90, "showReset": false }
@@ -26,11 +27,9 @@ export function applySettings(raw) {
   cfg.critical = Number.isFinite(crit) ? crit : 90;
 }
 
-// Pace mode: ok at/below the tick, warn above it, critical well above it or near the limit.
-// Falls back to the fixed thresholds when the window position is unknown.
-export const PACE_MARGIN = 15;
+// The pace rule lives in pace.js (shared with dg-usage); this maps its level to a theme colour.
+export { PACE_MARGIN };
 export function usageColor(pct, pace, t, ok) {
-  if (cfg.colorMode !== "pace" || pace == null) return pct >= cfg.critical ? t.ansi1 : pct >= cfg.warn ? t.blocked : ok;
-  if (pct >= 90 || pct > pace + PACE_MARGIN) return t.ansi1;
-  return pct > pace ? t.blocked : ok;
+  const level = paceLevel(pct, pace, cfg);
+  return level === "critical" ? t.ansi1 : level === "warn" ? t.blocked : ok;
 }

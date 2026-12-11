@@ -1,0 +1,131 @@
+import { test, expect } from "bun:test";
+import { filterPeriod, filterProvider, groupBy, totals, dailyBars, spaceOfCwd, fmtTokens, fmtCost, naProviders, lastDays, dayKey } from "../mods/dg-usage/ledger.js";
+
+// Local dates relative to "now", so the test holds in any time zone.
+const NOW = new Date(2026, 11, 10, 15, 0, 0);
+const [D9, D3, D0] = [9, 3, 0].map((i) => dayKey(new Date(2026, 11, 10 - i)));
+const t = (i, o, cr, cw, cost) => ({ in: i, out: o, cacheRead: cr, cacheWrite: cw, cost });
+
+const LEDGER = {
+  generatedAt: "2026-12-10T15:00:00",
+  days: {
+    [D9]: { "claude-opus-5-5": { provider: "claude", ...t(100, 10, 1000, 50, 1.0) } },
+    [D3]: { "claude-sonnet-5-5": { provider: "claude", ...t(40, 4, 0, 0, 0.25) } },
+    [D0]: {
+      "claude-opus-5-5": { provider: "claude", ...t(20, 2, 0, 0, 0.5) },
+      "claude-mystery": { provider: "claude", ...t(7, 1, 0, 0, null) },
+    },
+  },
+  sessions: {
+    "aaaaaaaa-1111": { provider: "claude", cwd: "/home/me/src/api", model: "claude-opus-5-5", ...t(120, 12, 1000, 50, 1.5), byDay: { [D9]: t(100, 10, 1000, 50, 1.0), [D0]: t(20, 2, 0, 0, 0.5) } },
+    "bbbbbbbb-2222": { provider: "claude", cwd: "/home/me/src/api/web", model: "claude-sonnet-5-5", ...t(40, 4, 0, 0, 0.25), byDay: { [D3]: t(40, 4, 0, 0, 0.25) } },
+    "cccccccc-3333": { provider: "claude", cwd: "/tmp/scratch", model: "claude-mystery", ...t(7, 1, 0, 0, null), byDay: { [D0]: t(7, 1, 0, 0, null) } },
+  },
+  skills: {
+    "plan-x": { provider: "claude", loads: 3, tokensEst: 300, costEst: 0.003, byDay: { [D9]: 2, [D0]: 1 }, tokensByDay: { [D9]: 200, [D0]: 100 }, costByDay: { [D9]: 0.002, [D0]: 0.001 } },
+    "review-y": { provider: "claude", loads: 1, tokensEst: 40, costEst: null, byDay: { [D3]: 1 }, tokensByDay: { [D3]: 40 }, costByDay: {} },
+  },
+  providers: { claude: { status: "ok" }, codex: { status: "n/a", reason: "no data on this machine" } },
+};
+
+const SPACES = [
+  { id: "sp-api", name: "demo-api", folder: "/home/me/src/api", machine: null },
+  { id: "sp-web", name: "demo-web", folder: "/home/me/src/api/web", machine: null },
+  { id: "sp-remote", name: "remote", folder: "/tmp", machine: "box" },
+  { id: "sp-home", name: "home", folder: "", machine: null },
+];
+
+test("lastDays: n local dates ending today", () => {
+  expect(lastDays(3, NOW)).toEqual([dayKey(new Date(2026, 11, 8)), dayKey(new Date(2026, 11, 9)), D0]);
+});
+
+test("filterPeriod today: days, sessions and skills cut to today and re-summed", () => {
+  const l = filterPeriod(LEDGER, "today", NOW);
+  expect(Object.keys(l.days)).toEqual([D0]);
+  expect(Object.keys(l.sessions).sort()).toEqual(["aaaaaaaa-1111", "cccccccc-3333"]);
+  expect(l.sessions["aaaaaaaa-1111"]).toMatchObject({ in: 20, out: 2, cacheRead: 0, cost: 0.5 });
+  expect(l.skills["plan-x"]).toMatchObject({ loads: 1, tokensEst: 100, costEst: 0.001 });
+  expect(l.skills["review-y"]).toBeUndefined();
+});
+
+test("filterPeriod 7d and 30d", () => {
+  const w = filterPeriod(LEDGER, "7d", NOW);
+  expect(Object.keys(w.days).sort()).toEqual([D3, D0].sort());
+  expect(w.skills["review-y"]).toMatchObject({ loads: 1, costEst: null });
+  const m = filterPeriod(LEDGER, "30d", NOW);
+  expect(Object.keys(m.days).length).toBe(3);
+  expect(m.sessions["aaaaaaaa-1111"].in).toBe(120);
+});
+
+test("totals: sums, with partial set when a model has no price", () => {
+  const s = totals(LEDGER);
+  expect(s).toMatchObject({ in: 167, out: 17, cacheRead: 1000, cacheWrite: 50, partial: true });
+  expect(s.cost).toBeCloseTo(1.75, 9);
+});
+
+test("groupBy model and provider", () => {
+  const m = groupBy(LEDGER, "model");
+  expect(m.map((r) => r.key)).toEqual(["claude-opus-5-5", "claude-sonnet-5-5", "claude-mystery"]);
+  expect(m[0]).toMatchObject({ in: 120, out: 12, cost: 1.5, provider: "claude" });
+  expect(m[2].cost).toBe(null);
+  const p = groupBy(LEDGER, "provider");
+  expect(p).toHaveLength(1);
+  expect(p[0]).toMatchObject({ key: "claude", label: "Claude", in: 167 });
+});
+
+test("groupBy session: live names first, else folder and short id", () => {
+  const rows = groupBy(LEDGER, "session", { names: { "bbbbbbbb-2222": "web agent" } });
+  expect(rows.map((r) => r.label)).toEqual(["api · aaaaaaaa", "web agent", "scratch · cccccccc"]);
+});
+
+test("groupBy space: longest folder wins, remote spaces skipped, unmatched under Other", () => {
+  const rows = groupBy(LEDGER, "space", { spaces: SPACES.slice(0, 3) });
+  expect(rows.map((r) => [r.key, r.label, r.in])).toEqual([["sp-api", "demo-api", 120], ["sp-web", "demo-web", 40], ["other", "Other", 7]]);
+});
+
+test("groupBy skill: loads, estimated tokens and cost", () => {
+  expect(groupBy(LEDGER, "skill")).toEqual([
+    { key: "plan-x", label: "plan-x", provider: "claude", loads: 3, tokensEst: 300, cost: 0.003 },
+    { key: "review-y", label: "review-y", provider: "claude", loads: 1, tokensEst: 40, cost: null },
+  ]);
+});
+
+test("filterProvider keeps only that provider's rows", () => {
+  expect(filterProvider(LEDGER, "all")).toBe(LEDGER);
+  const none = filterProvider(LEDGER, "codex");
+  expect(none.days).toEqual({});
+  expect(none.sessions).toEqual({});
+  expect(none.skills).toEqual({});
+  expect(Object.keys(filterProvider(LEDGER, "claude").sessions)).toHaveLength(3);
+});
+
+test("an empty or missing ledger gives empty views", () => {
+  for (const l of [null, {}, { days: {}, sessions: {}, skills: {} }]) {
+    expect(totals(l)).toEqual({ in: 0, out: 0, cacheRead: 0, cacheWrite: 0, cost: null });
+    for (const k of ["space", "session", "model", "skill", "provider"]) expect(groupBy(l, k)).toEqual([]);
+    expect(dailyBars(l, NOW)).toHaveLength(30);
+    expect(naProviders(l)).toEqual([]);
+    expect(Object.keys(filterPeriod(l, "7d", NOW).sessions)).toEqual([]);
+  }
+});
+
+test("dailyBars: 30 days oldest first, tokens without cache reads", () => {
+  const bars = dailyBars(LEDGER, NOW);
+  expect(bars).toHaveLength(30);
+  expect(bars[29]).toEqual({ date: D0, tokens: 30, cost: 0.5 });
+  expect(bars[20]).toEqual({ date: D9, tokens: 160, cost: 1.0 });
+  expect(bars[0].cost).toBe(null);
+});
+
+test("spaceOfCwd: path boundary, home for an empty folder", () => {
+  expect(spaceOfCwd("/home/me/src/api/web/x", SPACES)?.id).toBe("sp-web");
+  expect(spaceOfCwd("/home/me/src/apix", SPACES, "/home/me")?.id).toBe("sp-home");
+  expect(spaceOfCwd("/home/me/src/apix", SPACES)).toBe(null);
+  expect(spaceOfCwd(null, SPACES)).toBe(null);
+});
+
+test("naProviders, fmtTokens, fmtCost", () => {
+  expect(naProviders(LEDGER)).toEqual([{ provider: "codex", label: "Codex", reason: "no data on this machine" }]);
+  expect([950, 12_345, 310_000, 1_234_567, 48e6, 2.5e9].map(fmtTokens)).toEqual(["950", "12.3K", "310K", "1.2M", "48M", "2.5B"]);
+  expect([31.4, 0.004, 0, null].map(fmtCost)).toEqual(["~$31.40", "<$0.01", "~$0.00", "n/a"]);
+});

@@ -1,12 +1,12 @@
 # Skills
 
-A side-panel inventory of everything an AI coding setup has configured for the folder you are working in: skills, MCP servers and installed plugins, across Claude, Antigravity, Codex and Gemini. Each row says where it comes from (project, global or plugin), you can filter by text, scope and tool, and a click opens a skill's `SKILL.md` in the file viewer. On the local machine it also maintains your global skills (state, pin, archive, restore, weekly check, doctor) through `skill_usage.py`.
+An inventory opened as a page tab of everything an AI coding setup has configured for the folder you are working in: skills, MCP servers and installed plugins, across Claude, Antigravity, Codex and Gemini. Each row says where it comes from (project, global or plugin), you can filter by text, scope and tool, and a click opens a skill's `SKILL.md` in the file viewer. On the local machine it also maintains your global skills (state, pin, archive, restore, weekly check, doctor) through `skill_usage.py`.
 
 dg-skills never edits files itself. Maintenance actions run `skill_usage.py`; plugin Enable/Disable runs `claude plugin enable|disable --scope …`, which writes `enabledPlugins` in that settings file; its tasks are synced through `herdr-tasks own`.
 
 ![Skills](preview.png)
 
-The layout block and panel id stay `loadout` (what `dg-tabs` enables and what remembered panels use); only the name and label are "Skills".
+The layout block id is `skills`: the mod is the `skills` view of the `views` stack (dg-nav). Only the shared key `shared("loadout.tab")` and the icon file `loadout.svg` keep the old name.
 
 ## What you see
 
@@ -56,13 +56,13 @@ The report is rebuilt on open, on Refresh, and every 5 min otherwise (every 30 s
 
 Files in `mods/dg-skills/`:
 
-- `mod.json`: `{"place": "none", "title": "Skills"}`. It is a panel body mounted by another mod, not placed by itself. No `props` roles are read.
+- `mod.json`: `{"place": "none", "title": "Skills"}`. It is a view mounted by the layout (the `skills` block of the `views` stack), not placed by itself. No `props` roles are read.
 - `look.js`: Shared look, a copy of `dg-changes/mods/dg-changes/look.js` (header, segmented, pill, tag, cards, empty states); it must stay identical (`dg-changes/tests/look-copies.test.js`).
 - `main.js`: the `Skills` view (default export, extends `View`). Imports `gpui-kit` (`View`, `div`), `gpui-base` (`v_flex`, `h_flex`, `Input`, `InputState`, `ScrollHandle`), `herdr`, `scan.js` and `usage.js`.
 - `scan.js`: pure helpers plus the shell script: `TOOLS`, `buildSpecs`, `SCAN_SCRIPT`, `flattenSpecs`, `parseRecords`, `parseFrontmatter`, `describeServer`, `parseCodexToml` (minimal TOML for `[mcp_servers.NAME]`), `buildInventory`, `buildPlugins`, `parseMcpList`, `pluginSpecs`.
 - `usage.js`: pure logic for the Maintenance UI, no I/O and never throws: `parseReport`, `parseDoctor`, `parsePrune`, `parseLog`, `matchSkill`, `badge`, `actions`, `archiveClick`, `doctorView`, `stateCounts`, `passesFilter`, `archivedRows`, `maintenanceView`, `lastLines`, `ageLabel`, `lastCheck`. Tested in `tests/usage.test.mjs`.
 - `tasks.json`: the tasks this mod owns, `{"folder": "@*", "tasks": [...]}`: `dg-skills.weekly` (command `~/.claude/hooks/skill_usage.py prune --auto`, cron `0 9 * * 1`, `catchUpMinutes` 1440) and `dg-skills.consolidate` (a command task, no schedule, run only from the button or from Tasks). Its command is `skill_usage.py report --json | claude -p '<prompt>' --tools Read,Grep,Glob --strict-mcp-config --output-format text`, with `|| exit 1` so a failed report fails the run. The session has no Edit, Write, Bash or MCP tools, so it is read-only by construction; the prompt asks it to edit nothing too. The proposal is the run output: the last 50 lines show in history, and the full Markdown is in the run's output file.
-- `loadout.svg`: 24x24 stroke icon of three stacked layers (used as the panel button icon by `dg-tabs`).
+- `loadout.svg`: 24x24 stroke icon of three stacked layers (the mod's icon).
 
 `herdr` functions used: `spaces`, `panes`, `focused`, `exec`, `theme`, `run`, `shared`, `setShared`, `home`, `appHome`, `readTextFile`, `checking`. Commands via `run`: `tab.select {id}`, `tab.rename {id,name}`, `tab.new {name, space, mod: "dg-file-view", props}`. Timers: `cx.timer.every(30000)`, `cx.timer.after(1200 / 5000 / 8000)`; `cx.write_to_clipboard`.
 
@@ -84,13 +84,16 @@ Paths scanned (`~` expanded by the shell; `<cwd>` is the active folder):
 - `~/.codex/config.toml`: `[mcp_servers.*]` tables.
 - `~/.claude/plugins/installed_plugins.json`, then per installed plugin (project-scoped installs only when `projectPath` equals the folder) `<installPath>/skills` and `<installPath>/.mcp.json`.
 
+Cost line (`usage.js`: `skillCost(ledger, name)` -> `{loads, tokensEst, costEst}` or null; `costLine(entry)` -> `"N loads (30d) · ~T tok · ~$C"`, tokens and cost dropped when null): `refreshCost` runs `python3 -I mods/dg-skills/usage-scan.py --max-age 60` (a byte copy of `dg-usage/mods/dg-usage/usage-scan.py`, same default arguments so both share one cache) on init and on the 30 s timer when `shown()` and the last scan is 5 min old (`MAINT_TTL`); the line sits under the uses line of a row whose `matchSkill` entry has a ledger skill of the same name. No line when the ledger is missing.
+
 Dedupe: skills by scope+label+name, MCPs by scope+name, merging tools and paths.
 
 Shared state and sibling mods:
 
+- Reads `shared("nav.view")` (`{id}`; the token scan runs only while it is `skills`).
 - Reads `shared("loadout.tab")` (see How it behaves). Needs `mods/dg-inbox` only if you want its click to land here.
 - Reads and writes `shared("file-view.slots")` (the same slot map the `dg-files` and `dg-file-view` mods use) and opens tabs with `mod: "dg-file-view"` and props `{slotId, spaceId, tabId: null, kind: "file", path, root, on, name, preview: true, updatedAt, beforeTabs}`. Needs `mods/dg-file-view` (and ideally `dg-files`) present; without them skill/Open clicks create a tab for a missing mod.
-- Provides: the `dg-skills` panel. `dg-tabs` lists it as a panel button (`panelButton("loadout", "Skills", "mods/dg-skills/loadout.svg")`) when `dg-skills` is in its enabled panels.
+- Provides: the `dg-skills` view. `dg-nav` shows it as the `skills` view (page tab from the rail entry, `ctrl-space 8`) when the layout's `views` stack has a `skills` block holding `dg-skills`.
 
 Art: one SVG icon, no images, no network assets.
 
@@ -111,7 +114,7 @@ Art: one SVG icon, no images, no network assets.
 - The Codex TOML parser is minimal: only `command`, `url`, `args` (quoted strings), and key names under `.env` / `.headers` / `.http_headers`.
 - `claude mcp list` output is parsed by a regex for lines starting `claude.ai <name>: <url> - <status>`; other CLI output formats show no connectors.
 - No folder (empty space) shows "No folder in active space".
-- `place: "none"`: it needs a host (panel stack) to show up, for example `dg-tabs`.
+- `place: "none"`: it needs a layout to show up: the `skills` block of the `views` stack that `dg-nav` switches.
 
 - **Watch out.** After the rename or an update, a running Herdr keeps the old mod code until you switch the layout (main, then main-folders) or restart Herdr.
 
