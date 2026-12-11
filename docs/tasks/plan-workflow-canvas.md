@@ -1,6 +1,6 @@
 # Plan: Every task is a workflow, drawn and edited as a node graph
 
-Status: checks V1-V22 and owns pass on 2026-12-11; validated by checks only, NOT tested live.
+Status: checks pass; NOT tested live.
 
 ## Goal
 
