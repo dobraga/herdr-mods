@@ -10,7 +10,7 @@ const DEFAULTS = {
   critical: 90,
   showReset: false,
   showPace: true,
-  colorMode: "threshold",
+  colorMode: "pace",
   showPercent: true,
   ctxWarn: 60,
   ctxCritical: 90,

@@ -182,7 +182,7 @@ export default {
     { key: "showPercent", kind: "toggle", title: "Show percentage", about: "Off keeps only the gauge and its label (Ctx, 5h, 7d). Ignored for Text only.", default: true },
     { key: "showPace", kind: "toggle", title: "Show pace marker", about: "A tick on the bar marking how much of the 5h/7d window has elapsed. Fill past the tick means you are burning faster than the window.", default: true },
     { key: "showReset", kind: "toggle", title: "Show reset time", about: "Append the time until the 5h and 7d limits reset, e.g. ↻2h 10m.", default: false },
-    { key: "colorMode", kind: "choice", title: "Color mode", about: "Threshold: fixed warning/critical percentages. Pace: green at or below the tick, amber above it, red 15+ points above it or at 90%+.", default: "threshold",
+    { key: "colorMode", kind: "choice", title: "Color mode", about: "Threshold: fixed warning/critical percentages. Pace: green at or below the tick, amber above it, red 15+ points above it or at 90%+.", default: "pace",
       options: [{ value: "threshold", label: "Threshold" }, { value: "pace", label: "Pace" }] },
     { key: "warn", ...pct, title: "Warning color from", about: "Usage percentage where the gauge turns to the warning color. Used in Threshold mode, and in Pace mode when the window position is unknown.", default: 60, before: "critical" },
     { key: "critical", ...pct, title: "Critical color from", about: "Usage percentage where the gauge turns red.", default: 90, after: "warn" },
