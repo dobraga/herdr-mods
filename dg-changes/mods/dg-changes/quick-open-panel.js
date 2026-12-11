@@ -442,7 +442,10 @@ export class QuickOpen {
             .items_center()
             .text_size(11.5)
             .child(
-              div().id("qo-crumb-root").px(6).py(2).rounded(5).cursor_pointer().bg(t.background).border(1).border_color(t.border).text_color(t.muted)
+              // Right-priority: the group clips from the left, so the current folder stays visible.
+              h_flex().flex_1().min_w(0).overflow_hidden().justify_end().gap(4).items_center()
+            .child(
+              div().id("qo-crumb-root").flex_none().whitespace_nowrap().px(6).py(2).rounded(5).cursor_pointer().bg(t.background).border(1).border_color(t.border).text_color(t.muted)
                 .hover((s) => s.bg(t.hover).text_color(t.foreground))
                 .on_click((_e, cx) => this.enterDir("", cx))
                 .child(rootLabel),
@@ -452,16 +455,15 @@ export class QuickOpen {
                 const target = crumbs.slice(0, idx + 1).join("/");
                 const last = idx === crumbs.length - 1;
                 return [
-                  div().text_color(t.dim).child("/"),
-                  div().id(`qo-crumb-${idx}`).px(6).py(2).rounded(5).cursor_pointer().bg(last ? t.selected : t.background).border(1).border_color(t.border).text_color(last ? t.foreground : t.muted)
+                  div().flex_none().text_color(t.dim).child("/"),
+                  div().id(`qo-crumb-${idx}`).flex_none().whitespace_nowrap().px(6).py(2).rounded(5).cursor_pointer().bg(last ? t.selected : t.background).border(1).border_color(t.border).text_color(last ? t.foreground : t.muted)
                     .hover((s) => s.bg(t.hover).text_color(t.foreground))
                     .on_click((_e, cx) => this.enterDir(target, cx))
                     .child(seg),
                 ];
               }),
-            )
-            .child(div().flex_1())
-            .child(div().text_size(10.5).text_color(t.dim).child("Backspace: up")),
+            ))
+            .child(div().flex_none().text_size(10.5).text_color(t.dim).child("⌫ up")),
         ),
       )
       .child(
