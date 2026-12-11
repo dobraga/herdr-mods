@@ -123,6 +123,7 @@ Upstream (0.1.16) is a ~30-line view: computer, branch, agent count, spacer, pal
 - Disk scan (`du -kx -d1 $HOME`, plus `~/Library` on macOS) can take tens of seconds (timeout 5 min). GPU polling stops after the first `nvidia-smi` failure.
 - Under `checking()` (the `herdr-app check` dry run) no timers, exec or fetches run.
 - Fixed widths (`w(30)`, `w(34)`, `w(62)`) assume digits are figure-space padded; do not switch to proportional padding.
+- The media poll (busctl every 2 s) stops while the media pill is off or another app is in front.
 
 ## Done when
 

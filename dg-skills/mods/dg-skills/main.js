@@ -4,7 +4,7 @@
 // or, for the plugin Enable/Disable button, the official `claude plugin enable|disable --scope ...` (see toggles.js).
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, ScrollHandle } from "gpui-base";
-import { spaces, panes, focused, exec, theme, run, shared, setShared, home, appHome, readTextFile, checking } from "herdr";
+import { spaces, panes, focused, exec, theme, run, shared, setShared, home, appHome, readTextFile, checking, window } from "herdr";
 import { TOOLS, SCAN_SCRIPT, buildSpecs, flattenSpecs, parseRecords, pluginSpecs, buildInventory, parseMcpList, sortRows, SCOPE_CHIPS, scopeMatches } from "./scan.js";
 import { annotate, toggleClick, toggleExpired, pluginToggleArgs, toggleSuccessText, parseToggleResult, TOGGLE_DISARM_MS, MCP_HINT, MCP_COPY, PROJECT_SCOPE_HINT, SCOPE_LABEL } from "./toggles.js";
 import { sh, tasksOn } from "./machine-io.js";
@@ -67,6 +67,7 @@ const TABS = [
   { id: "plugins", title: "Plugins" },
 ];
 const CONN_TTL = 5 * 60 * 1000;
+const MAINT_TTL = 5 * 60 * 1000;
 
 // Same lookup as dg-tasks and dg-inbox: PATH first, then the link install.sh makes.
 async function locateTasks() {
@@ -123,7 +124,13 @@ export default class Skills extends View {
     this.refresh(cx, true, true);
     this.refreshMaint(cx);
     if (!checking()) this.syncTasks();
-    cx.timer.every(30000, (cx) => { this.refresh(cx, true); this.refreshMaint(cx); });
+    // Skipped while another app is in front. The maintenance report (two python3 runs) is rebuilt only while its
+    // section is open, or when the last try is 5 min old (skill rows use it too).
+    cx.timer.every(30000, (cx) => {
+      if (window()?.active === false) return;
+      this.refresh(cx, true);
+      if (this.maintOpen || Date.now() - (this.maint.at ?? 0) >= MAINT_TTL) this.refreshMaint(cx);
+    });
   }
 
   // Keep the tasks this mod owns up to date, so a `git pull` takes effect on the next start. Idempotent, fail-open.
@@ -143,6 +150,7 @@ export default class Skills extends View {
     const on = location().on;
     if (on !== this.maintMachine) { m.report = null; m.doctor = null; m.log = []; m.error = null; m.exists = null; this.maintMachine = on; }
     m.loading = true;
+    m.at = Date.now();
     cx.spawn(async (cx) => {
       try {
         m.exists = (await (on ? sh(exec, on, '[ -f "$HOME/.claude/hooks/skill_usage.py" ]') : exec("test", ["-f", this.py])).catch(() => ({ code: 1 }))).code === 0;

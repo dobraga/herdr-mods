@@ -77,6 +77,7 @@ Helper behavior worth copying: `sync` runs GitHub searches `is:pr is:open author
 - Chat mode only copies the prompt to the clipboard; the person pastes it.
 
 - Every `exec` goes through `exec-limit.js` (copy of dg-changes'): at most 3 at once per machine, and Herdr's "execs are running already" refusal is retried 4 times (200 ms doubling). A busy session refresh keeps the last repo list; the 10 s timer re-reads.
+- The 10 s branch reread is skipped while another app is in front; a focus or folder change still rereads at once.
 
 ## Done when
 

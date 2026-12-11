@@ -419,7 +419,12 @@ export default class WorkspaceStatusUsage extends View {
   }
 
   async pollMedia(cx) {
-    if (this.mediaBusy) return;
+    // Pill off or another app in front: no busctl calls (1 list + 6 per player every 2 s).
+    if (!cfg.showMedia) {
+      if (this.mediaSig) { this.mediaSig = ""; setShared("media.state", null); this.closeMediaCard(); }
+      return;
+    }
+    if (this.mediaBusy || window()?.active === false) return;
     this.mediaBusy = true;
     try {
       const players = await readPlayers(exec);

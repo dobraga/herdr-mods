@@ -1,7 +1,7 @@
 // Docked right-side Pull Requests panel (GitHub & Bitbucket) + Profiles dialog host.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
-import { appHome, checking, exec as hostExec, focused, openOverlay, panes, readTextFile, setShared, shared, spaces, theme } from "herdr";
+import { appHome, checking, exec as hostExec, focused, openOverlay, panes, readTextFile, setShared, shared, spaces, theme, window } from "herdr";
 import { formatRelTime, renderDetailView } from "./detail-view.js";
 import { profilesOf, forgeFor } from "./space-match.js";
 import { pythonRunner, onOf } from "./machine-io.js";
@@ -39,7 +39,7 @@ export default class PrsPanel extends View {
       this.searchQuery = this.searchInput.value().trim().toLowerCase();
       cx.notify();
     });
-    cx.timer.every(10000, (cx) => this.refreshSession(cx, true));
+    cx.timer.every(10000, (cx) => { if (window()?.active !== false) this.refreshSession(cx, true); });
   }
 
   close() { this.offSleep?.(); }

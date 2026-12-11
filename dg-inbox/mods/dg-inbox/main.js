@@ -160,15 +160,16 @@ export default class Inbox extends View {
   async scan(cx) {
     if (this.scanning || !this.settings) return;
     this.scanning = true;
+    // redraw only when something changed: every redraw repaints the whole window
+    let changed = false;
     try {
       const list = agents();
-      this.agentList = list;
       const byAddr = new Map(list.map((a) => [a.address, a]));
       // A card goes when its agent moved on (answered here, in the terminal, or closed).
       for (const [key, c] of this.cards) {
         const a = byAddr.get(c.address);
         const stillWaiting = a && (c.mode === "dialog" ? a.status === "blocked" : a.status === "done" || a.status === "idle");
-        if (!stillWaiting && c.state !== "sending") { this.cards.delete(key); this.release(key); }
+        if (!stillWaiting && c.state !== "sending") { this.cards.delete(key); this.release(key); changed = true; }
       }
       if (this.settings.asks.enabled && this.settings.sources.asks) {
         for (const a of list) {
@@ -177,11 +178,12 @@ export default class Inbox extends View {
           if (this.sig.get(a.address) === sig) continue;
           this.sig.set(a.address, sig);
           await this.inspect(a);
+          changed = true;
         }
       }
       this.announce();
-    } catch (e) { this.error = String(e?.message ?? e); }
-    finally { this.scanning = false; cx.notify(); }
+    } catch (e) { this.error = String(e?.message ?? e); changed = true; }
+    finally { this.scanning = false; if (changed) cx.notify(); }
   }
 
   release(key) {

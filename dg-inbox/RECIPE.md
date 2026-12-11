@@ -97,6 +97,7 @@ Skills source (items.js `skillItems`, loaded by `loadSkills` every 30 s and once
 - Card ids: a card key is its agent address plus a hash of question and options, so the next question of a set is a new card.
 - Text boxes: only 8 open asks get an input; more cards render without one.
 - No keys.json needed.
+- The 400 ms scan redraws only when a card came or went or an error showed (a redraw repaints the whole window); agent status redraws come from Herdr itself.
 
 ## Done when
 
