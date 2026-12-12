@@ -240,6 +240,8 @@ class Scan:
         sid = text_or_none(o.get("sessionId"))
         if sid:
             self.s["sessionModel"][sid] = model
+            for pk in self.s.get("parkedLoads", {}).pop(sid, []):
+                self.add_load_size(pk["skill"], pk["day"], model, pk["chars"], tokens=False)
         ts = text_or_none(o.get("timestamp"))
         day = local_day(ts)
         if day is None or day < self.cutoff:
@@ -296,7 +298,14 @@ class Scan:
         p = self.s["pendingCmds"].pop(parent, None) if isinstance(parent, str) else None
         if p:
             self.add_load(p["skill"], p["day"], p["ts"])
-            self.add_load_size(p["skill"], p["day"], p["model"], text_chars(content))
+            chars = text_chars(content)
+            sid = p.get("sid")
+            if p["model"] is None and sid:
+                # A command that opens a session: the model is only known at its first assistant line, so the size is priced then.
+                self.s.setdefault("parkedLoads", {}).setdefault(sid, []).append(
+                    {"skill": p["skill"], "day": p["day"], "chars": chars}
+                )
+            self.add_load_size(p["skill"], p["day"], p["model"], chars)
 
     def slash_command(self, o: dict, content: str) -> None:
         m = CMD_RE.search(content)
@@ -319,6 +328,7 @@ class Scan:
             "day": day,
             "ts": ts,
             "model": model,
+            "sid": sid,
         }
 
     def add_tokens(self, row: "Row", usage: dict) -> None:
@@ -388,15 +398,19 @@ class Scan:
         if ts and (not sk["last"] or ts > sk["last"]):
             sk["last"] = ts
 
-    def add_load_size(self, name: str, day: str, model: str | None, chars: int) -> None:
+    def add_load_size(
+        self, name: str, day: str, model: str | None, chars: int, tokens: bool = True
+    ) -> None:
+        """Adds a skill load's size; `tokens=False` only prices a size whose tokens were already counted."""
         sk = self.s["skills"].get(name)
         if not sk:
             return
-        tokens = round(chars / 4)
-        sk["tokensByDay"][day] = sk["tokensByDay"].get(day, 0) + tokens
+        tokens_n = round(chars / 4)
+        if tokens:
+            sk["tokensByDay"][day] = sk["tokensByDay"].get(day, 0) + tokens_n
         p = price_of(model) if model else None
         if p:
-            sk["costByDay"][day] = sk["costByDay"].get(day, 0) + tokens * p[0] / 1e6
+            sk["costByDay"][day] = sk["costByDay"].get(day, 0) + tokens_n * p[0] / 1e6
 
 
 class Row:
@@ -437,6 +451,11 @@ def prune(s: dict, cutoff: str, pending_cutoff: str) -> None:
         if not se["byDay"]:
             del s["sessions"][sid]
     s["sessionModel"] = {sid: m for sid, m in s.get("sessionModel", {}).items() if sid in s["sessions"]}
+    s["parkedLoads"] = {
+        sid: kept
+        for sid, lst in s.get("parkedLoads", {}).items()
+        if (kept := [x for x in lst if x["day"] >= cutoff])
+    }
     for name in list(s["skills"]):
         sk = s["skills"][name]
         for key in ("byDay", "tokensByDay", "costByDay"):
