@@ -25,7 +25,7 @@ import { onOf, readOn, writeOn } from "./machine-io.js";
 import { profilesOn, machineLabel } from "./machine.js";
 import { WC, tint, tile, header, segmented, pill, caption, cardRow, button, styleOf } from "./look.js";
 import { layoutShape, layoutTarget } from "./layout-pick.js";
-import { cleanStyle, isHex, parseSettingsText, withAccent, NAV_ITEMS, cleanNavHidden, toggleNavHidden } from "./style.js";
+import { cleanStyle, STYLE_KEYS, isHex, parseSettingsText, withAccent, NAV_ITEMS, cleanNavHidden, toggleNavHidden } from "./style.js";
 import { STATIC_MODELS, listsModels, shape, baseOf, pickModel as pickModelFor, pickEffort as pickEffortFor, effortOf, levelsOf } from "./agent-models.js";
 
 const SECTIONS = [
@@ -995,7 +995,8 @@ export default class SettingsCustom extends View {
       try {
         await fs.mkdir(`${appHome()}/data/style`, { recursive: true });
         const file = this.styleFile();
-        await writeJsonGuarded(file, next);
+        // Keys this form does not own (a newer version, another tool) stay in the file.
+        await writeJsonGuarded(file, next, (disk) => { const keep = {}; for (const k of Object.keys(disk)) if (!STYLE_KEYS.includes(k)) keep[k] = disk[k]; return { ...keep, ...next }; });
       } catch (e) {
         this.styleError = String(e?.message ?? e);
         notify({ title: "Failed to save the style", body: this.styleError, level: "error" });
