@@ -77,7 +77,10 @@ export const pollingMethods = {
   },
 
   async locate() {
-    try { if ((await exec("herdr-tasks", ["version"])).code === 0) return "herdr-tasks"; } catch {}
+    // Windows: the bare name is a bash script (error 193); the .cmd shim next to it runs the CLI under bun.
+    for (const name of ["herdr-tasks", "herdr-tasks.cmd"]) {
+      try { if ((await exec(name, ["version"])).code === 0) return name; } catch {}
+    }
     return `${home()}/.local/bin/herdr-tasks`;
   },
 
