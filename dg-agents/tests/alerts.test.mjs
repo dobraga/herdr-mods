@@ -29,7 +29,7 @@ test("usage: only level critical makes a card, and it opens Usage", () => {
 });
 
 test("agent kinds and minute thresholds", () => {
-  const list = [ag("a", "blocked", 9), ag("b", "blocked", 10), ag("c", "idle", 59), ag("d", "done", 60), ag("e", "working", 44), ag("f", "working", 45), ag("g", "idle", 0)];
+  const list = [ag("a", "blocked", 9), ag("b", "blocked", 10), ag("c", "idle", 179), ag("d", "done", 180), ag("e", "working", 44), ag("f", "working", 45), ag("g", "idle", 0), ag("h", "idle", 1440)];
   const kinds = allAlerts(sig(), list, now).map((c) => `${c.kind}:${c.id}`);
   assert.deepEqual(kinds, ["waiting:b", "idle:d", "long run:f"]);
   const wait = allAlerts(sig(), [ag("b", "blocked", 14, "demo-api")], now)[0];
@@ -44,7 +44,7 @@ test("an agent without a known since never alerts", () => {
 
 test("at most 3 cards, the rest counted", () => {
   const s = sig({ disk: { free: 0.5 * GB, total: 512 * GB }, usage: [{ label: "Claude 5h", pct: 99, pace: 50, level: "critical", reset: "r" }] });
-  const list = [ag("a", "blocked", 20), ag("b", "idle", 90), ag("c", "working", 50)];
+  const list = [ag("a", "blocked", 20), ag("b", "idle", 200), ag("c", "working", 50)];
   const r = buildAlerts(s, list, now, []);
   assert.deepEqual(r.cards.map((c) => c.kind), ["usage", "disk", "waiting"]);
   assert.equal(r.more, 2);
@@ -64,7 +64,7 @@ test("a dismissed card stays hidden until its key changes", () => {
 
 const many = () => ({
   s: sig({ disk: { free: 0.5 * GB, total: 512 * GB }, usage: [{ label: "Claude 5h", pct: 99, pace: 50, level: "critical", reset: "r" }] }),
-  list: [ag("a", "blocked", 20), ag("b", "idle", 90), ag("c", "working", 50)],
+  list: [ag("a", "blocked", 20), ag("b", "idle", 200), ag("c", "working", 50)],
 });
 
 test("liveAlerts: every undismissed card, uncapped, as {id, kind, text, sub, action}", () => {

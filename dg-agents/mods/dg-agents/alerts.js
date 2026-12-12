@@ -5,7 +5,8 @@ const MIN = 60000;
 const GB = 2 ** 30;
 export const MAX_CARDS = 3;
 export const WAITING_MS = 10 * MIN;
-export const IDLE_MS = 60 * MIN;
+export const IDLE_MS = 180 * MIN;
+export const IDLE_MAX_MS = 24 * 60 * MIN; // an idle card older than this expires: it was forgotten, not waiting
 export const LONG_RUN_MS = 45 * MIN;
 
 export function diskState(disk) {
@@ -50,7 +51,7 @@ export function allAlerts(signals, agents, now) {
     if (!a.since) continue;
     const age = now - a.since;
     if (a.status === "blocked" && age >= WAITING_MS) rows.push({ rank: 0, kind: "waiting", text: `${a.name} is waiting for you`, state: "blocked", age, a });
-    else if ((a.status === "idle" || a.status === "done") && age >= IDLE_MS) rows.push({ rank: 1, kind: "idle", text: `${a.name} finished`, state: a.status, age, a });
+    else if ((a.status === "idle" || a.status === "done") && age >= IDLE_MS && age < IDLE_MAX_MS) rows.push({ rank: 1, kind: "idle", text: `${a.name} finished`, state: a.status, age, a });
     else if (a.status === "working" && age >= LONG_RUN_MS) rows.push({ rank: 2, kind: "long run", text: `${a.name} still working`, state: "working", age, a });
   }
   rows.sort((x, y) => x.rank - y.rank || y.age - x.age);
