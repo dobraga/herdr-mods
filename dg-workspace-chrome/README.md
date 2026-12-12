@@ -31,7 +31,7 @@ cd herdr-mods
 
 This links the mod into `~/.config/herdr-app/mods`; `git pull` updates it.
 
-The mod has `place: none`, so a layout must host it by name. Use it as a block in the sidebar column, once for the header and once more with `props: { footer: true }` for the footer. The sidebar node needs the id `sidebar` and a pixel size. Footer block as used by the author:
+The mod has `place: none`, so a layout must host it by name. Use it as a block in the sidebar column: without `props` it is the header (the shipped layouts use it so, as `brand`, 46 px), with `props: { footer: true }` it is the footer (optional: the shipped layouts use a `dg-nav` block as the footer). The sidebar node needs the id `sidebar` and a pixel size. A footer block:
 
 ```json
 {
@@ -42,7 +42,7 @@ The mod has `place: none`, so a layout must host it by name. Use it as a block i
 }
 ```
 
-For the header, use the same block without `props` (the author's layout keeps the stock `workspace-chrome` header and uses this mod for the footer only).
+For the header, use the same block without `props`.
 
 </details>
 

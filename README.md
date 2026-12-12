@@ -10,7 +10,7 @@ Keep your projects, agents, files, Git changes and pull requests in one [Herdr](
 
 ## What's here
 
-Each mod is a top-level folder with a `README.md` (everything it does), a `RECIPE.md` (a brief an agent can rebuild it from) and a `preview.png`.
+Each mod is a top-level folder with a `README.md` (everything it does), a `RECIPE.md` (a brief an agent can rebuild it from) and, where the demo shoots one, a `preview.png`. `dg-workbench-layout` is a layout, not a mod.
 
 | Mod | In short |
 |---|---|
