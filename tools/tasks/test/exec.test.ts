@@ -265,3 +265,37 @@ describe("approval steps", () => {
     expect(r.output!.indexOf("## s1")).toBeLessThan(r.output!.indexOf("## s2"));
   });
 });
+
+describe("alert and condition steps", () => {
+  const wf = (steps: any[], folder = dir()) => ({ id: "w", name: "w", kind: "workflow", folder, steps }) as unknown as Task;
+  const steps = () => [
+    { id: "s1", kind: "command", command: "echo built" },
+    { id: "s2", kind: "condition", check: { step: "s1", field: "stdout", op: "equals", value: "built" } },
+    { id: "s3", kind: "alert", level: "warn", message: "result: {{steps.s1.stdout}}", branch: { of: "s2", on: "yes" } },
+    { id: "s4", kind: "alert", message: "never", branch: { of: "s2", on: "no" } },
+  ];
+
+  test("alert and condition steps reach the run record", async () => {
+    const r = await executeTask(wf(steps()));
+    expect(r.status).toBe("done");
+    expect(r.steps?.map((s) => s.status)).toEqual(["done", "done", "done", "skipped"]);
+    expect(r.steps?.[2]).toMatchObject({ id: "s3", level: "warn", message: "result: built", tail: "result: built" });
+    expect(r.steps?.[1].level).toBeUndefined();
+    expect(r.steps?.[3].reason).toBe("branch not taken");
+    expect(r.results?.s2).toMatchObject({ response: "yes" });
+    expect(r.output).toContain("## s3 (alert)");
+    expect(r.output).toContain("result: {{steps.s1.stdout}}"); // the message as written
+    expect(r.output).toContain("result: built"); // and as filled in
+    expect(r.output).toContain('s1 output is "built"');
+    expect(r.output).not.toContain("never");
+  });
+
+  test("a saved task with an alert step cannot be used as a step", async () => {
+    const inner = wf(steps());
+    const outer = { id: "o", name: "outer", kind: "workflow", folder: dir(), steps: [{ id: "s1", kind: "task", ref: "w" }] } as unknown as Task;
+    const r = await executeTask(outer, { tasks: [inner, outer] });
+    expect(r.status).toBe("failed");
+    expect(r.error).toContain("which has an alert step");
+    expect(r.error).toContain("alerts work only in the workflow you run");
+  });
+});

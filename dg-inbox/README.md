@@ -53,6 +53,7 @@ The `dg-nav` rail lists it as the Inbox icon and shows the badge (rows that need
 - Seen, dismissed and answered marks are stored in `~/.config/herdr-app/data/inbox/state.json`. Answers are also logged under `decisions/<space>.md` (when `decisionsLog` is on).
 - Skills source (`sources.skills`, on by default, polled every 30 s): rows in REVIEW from the skill-maintenance hooks. `EVOLVE` for each nudge marker (`<folder> · <tool>`, "N tool calls, M corrections since the last review: run /skill-evolve"), and `SKILLS` for a weekly check with skills ready to archive, an auto-archive, or failing doctor checks. Only the latest weekly check yields rows, and skills a later archive or pin already dealt with leave its "ready to archive" list (no names left, no row). Rows older than `retentionDays` are dropped. A click opens the Skills view (`dg-skills`) on its Maintenance section. Each new row raises a toast unless `notify` is `off`, never on the first read after start. Inbox only reads `~/.local/state/skill-learning/nudges/*.json` and `<~/.claude/skills resolved>/.maintenance.log`; it never writes them.
 - Task runs waiting at an approval step show as cards in Needs you now, with Approve and Reject (Reject ends the run as cancelled; Dismiss only hides the card).
+- A finished task run whose workflow passed alert steps shows their messages on its row, tagged INFO or WARN; a warn alert puts the row under Review.
 
 ## Requirements
 

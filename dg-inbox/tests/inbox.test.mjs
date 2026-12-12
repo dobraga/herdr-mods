@@ -428,3 +428,19 @@ test("items: a rejected run is a read task row, not an approval", () => {
   pruneMarks([rejected], m);
   assert.equal(m.size, 0);
 });
+
+test("items: a run with alert steps shows them on its row; warn goes to REVIEW", () => {
+  const taskRun = (over) => ({ run_id: "r20", task: "ops", name: "Ops", status: "done", at: "2026-12-10T10:00:00Z", steps: [{ id: "s1", status: "done" }], ...over });
+  const alert = (level, message, status = "done") => ({ id: "a1", kind: "alert", status, level, message });
+  const rowOf = (run) => apItems({ runs: [run] }).find((i) => i.key === "task-r20");
+  const warn = rowOf(taskRun({ steps: [{ id: "s1", status: "done" }, alert("warn", "Disk 91% full")] }));
+  assert.equal(warn.section, 1); assert.equal(warn.kind, "WARN"); assert.equal(warn.tone, "blocked"); assert.equal(warn.body, "Disk 91% full");
+  const info = rowOf(taskRun({ steps: [alert("info", "Deployed")] }));
+  assert.equal(info.section, 2); assert.equal(info.kind, "INFO"); assert.equal(info.tone, "accent");
+  const failed = rowOf(taskRun({ status: "failed", error: "step s1 failed", steps: [alert("warn", "Disk 91% full")] }));
+  assert.equal(failed.section, 0); assert.equal(failed.kind, "WARN"); assert.equal(failed.tone, "error"); assert.equal(failed.body, "step s1 failed · Disk 91% full");
+  const skipped = rowOf(taskRun({ steps: [alert("warn", "never", "skipped")] }));
+  assert.equal(skipped.kind, "TASK"); assert.equal(skipped.section, 2); assert.equal(skipped.body, "");
+  const counted = apItems({ runs: [taskRun({ run_id: "r21", status: "failed", error: "boom" }), taskRun({ steps: [alert("warn", "Disk 91% full")] })] });
+  assert.equal(needsYouCount(counted), 1);
+});

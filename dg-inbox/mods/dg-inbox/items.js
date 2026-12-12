@@ -144,7 +144,10 @@ export function buildItems({ agents = [], notifs = [], runs = [], asks = [], ski
         continue;
       }
       const bad = r.status === "failed" || r.status === "missed";
-      out.push({ key: `task-${r.run_id}`, group: "tasks", section: bad ? 0 : 2, kind: "TASK", tone: bad ? "error" : "done", title: `${r.name ?? r.task} ${r.status}`, body: r.error || r.reason || "", time: toMs(r.at), read: Boolean(r.seen), profiles: folderProfiles(r.task), data: { runId: r.run_id, task: r.task, status: r.status, outputFile: r.output_file } });
+      // Alert steps the run passed (`level` info or warn): their messages join the row; a warn moves a finished run to REVIEW.
+      const alerts = (r.steps ?? []).filter((x) => x.level && x.status === "done");
+      const warn = alerts.some((x) => x.level === "warn");
+      out.push({ key: `task-${r.run_id}`, group: "tasks", section: bad ? 0 : warn ? 1 : 2, kind: alerts.length ? (warn ? "WARN" : "INFO") : "TASK", tone: bad ? "error" : warn ? "blocked" : alerts.length ? "accent" : "done", title: `${r.name ?? r.task} ${r.status}`, body: [r.error || r.reason, ...alerts.map((x) => x.message)].filter(Boolean).join(" · "), time: toMs(r.at), read: Boolean(r.seen), profiles: folderProfiles(r.task), data: { runId: r.run_id, task: r.task, status: r.status, outputFile: r.output_file } });
     }
   }
   if (s.sources.skills) out.push(...skills);

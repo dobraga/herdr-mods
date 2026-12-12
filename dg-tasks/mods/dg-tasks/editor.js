@@ -5,8 +5,8 @@ import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui
 import { exec as hostExec, theme, spaces, panes, run, notify, readTextFile, props } from "herdr";
 import { TASKS_REL } from "./scope.js";
 import { tasksOn, readOn } from "./machine-io.js";
-import { availableVars, insertionFor, validateWorkflow, soleStep } from "./workflows.js";
-import { newDraft, normalizeParallel, keepLayer, insertAt, layerEnd, problemsByNode } from "./graph.js";
+import { availableVars, insertionFor, validateWorkflow, soleStep, runsAlone, OPS, FIELD_WORDS, needsValue } from "./workflows.js";
+import { newDraft, normalizeParallel, keepLayer, insertAt, layerEnd, problemsByNode, dropBranch, pickCheckStep, checkFields } from "./graph.js";
 import { parseStore, newId, tasksFor, upsert, remove } from "./store.js";
 import { limited } from "./exec-limit.js";
 import { PRESETS, tint, WC, human, atText, scheduleText, until, activeProfile, profileName, colored } from "./common.js";
@@ -92,7 +92,7 @@ export const editorMethods = {
     let n = 1;
     while (used.includes(`s${n}`)) n++;
     const notify_ = (s) => (s.on("change", (_e, cx) => cx.notify()), s);
-    const kind = st.kind === "workflow" ? "task" : ["command", "prompt", "task", "approval"].includes(st.kind) ? st.kind : "command";
+    const kind = st.kind === "workflow" ? "task" : ["command", "prompt", "task", "approval", "alert", "condition"].includes(st.kind) ? st.kind : "command";
     const e = {
       id: st.id ?? `s${n}`, kind, ref: st.ref ?? null, parallel: st.parallel === true,
       when: st.when ?? "always", onFailure: st.onFailure ?? "stop",
@@ -102,7 +102,10 @@ export const editorMethods = {
       prompt: notify_(TextareaState.new({ placeholder: "What should the agent do each time?", value: st.prompt ?? "" })),
       model: notify_(InputState.new({ placeholder: "agent default", value: st.model ?? "" })),
       input: notify_(TextareaState.new({ placeholder: "Optional extra context for this prompt. Use the chips to pass an earlier result.", value: st.input ?? "" })),
-      message: notify_(InputState.new({ placeholder: "Continue?", value: st.message ?? "" })),
+      message: notify_(InputState.new({ placeholder: kind === "alert" ? "What to say, e.g. Backup failed: {{steps.s1.stderr}}" : "Continue?", value: st.message ?? "" })),
+      level: st.level === "warn" ? "warn" : "info",
+      check: { step: st.check?.step ?? null, field: st.check?.field ?? "exit_code", op: st.check?.op ?? "equals", value: notify_(InputState.new({ placeholder: "a value, e.g. 0", value: st.check?.value ?? "0" })) },
+      branch: st.branch ? { of: st.branch.of, on: st.branch.on } : null,
     };
     e.command.set_auto_grow(3, 8);
     e.prompt.set_auto_grow(4, 12);
@@ -113,7 +116,10 @@ export const editorMethods = {
   // The steps as stored: only the fields of each step's kind.
   stepsOut(f) {
     return f.steps.map((e) => {
-      const common = { id: e.id, ...(e.when !== "always" ? { when: e.when } : {}), ...(e.kind !== "approval" ? { onFailure: e.onFailure } : {}), ...(e.parallel ? { parallel: true } : {}) };
+      const common = { id: e.id, ...(e.when !== "always" ? { when: e.when } : {}), ...(!["approval", "alert", "condition"].includes(e.kind) ? { onFailure: e.onFailure } : {}), ...(e.parallel ? { parallel: true } : {}),
+        ...(e.branch ? { branch: { of: e.branch.of, on: e.branch.on } } : {}) };
+      if (e.kind === "alert") return { ...common, kind: "alert", level: e.level, message: e.message.value().trim() };
+      if (e.kind === "condition") return { ...common, kind: "condition", check: { step: e.check.step, field: e.check.field, op: e.check.op, ...(needsValue(e.check.op) ? { value: e.check.value.value().trim() } : {}) } };
       if (e.kind === "approval") return { ...common, kind: "approval", ...(e.message.value().trim() ? { message: e.message.value().trim() } : {}) };
       if (e.kind === "task") return { ...common, kind: "task", ref: e.ref, ...(e.input.value().trim() ? { input: e.input.value() } : {}) };
       if (e.kind === "prompt") {
@@ -158,14 +164,26 @@ export const editorMethods = {
     this.addStep(f, step, cx);
   },
 
-  // Adds a step where the open "+" menu points (a new layer, or alongside a layer), else at the end, and selects it.
+  // Adds a step where the open "+" menu points (a new layer, alongside a layer, or at the end of a condition's Yes or No
+  // lane), else at the end, and selects it. A new condition checks the step above it (exit code is 0 when it has one).
   addStep(f, step, cx) {
     const at = f.menu ?? { index: f.steps.length, parallel: false };
     const e = this.stepEditor(step, f.steps.map((x) => x.id));
-    f.steps = insertAt(f.steps, at.index, e, at.parallel && step.kind !== "approval");
+    if (at.branch) e.branch = { ...at.branch };
+    if (e.kind === "condition" && !e.check.step) {
+      e.check.step = f.steps[at.index - 1]?.id ?? null;
+      const fields = e.check.step ? checkFields(this.earlierVars(f, at.index), e.check.step) : [];
+      if (fields.length && !fields.includes(e.check.field)) e.check.field = fields[0];
+    }
+    f.steps = insertAt(f.steps, at.index, e, at.parallel && !runsAlone(e));
     f.selected = e.id;
     f.menu = null;
     cx.notify();
+  },
+
+  // The steps before step index `i` that a later step can use, with their fields (a saved task as the kind it runs as).
+  earlierVars(f, i) {
+    return availableVars(this.stepsOut(f).map((x, j) => ({ ...x, kind: this.stepKind(f.steps[j]) ?? "command" })), i);
   },
 
   pickable(f) {
@@ -337,7 +355,8 @@ export const editorMethods = {
     return h_flex().h(28).px(8).items_center().rounded(7).border_1().border_color(t.input).bg(t.background);
   },
 
-  // The menu of a "+": what the new step is. A detected script adds a copy of its command; Approval is not offered alongside.
+  // The menu of a "+": what the new step is. A detected script adds a copy of its command; Approval is not offered alongside,
+  // Condition neither alongside nor in a lane of another condition.
   addMenu(f, t) {
     const at = f.menu;
     const entry = (id, icon, label, note, pick) => h_flex().id(id).h(28).px(8).gap(8).items_center().rounded(5).text_size(12).cursor_pointer()
@@ -350,6 +369,9 @@ export const editorMethods = {
       .child(entry("add-prompt", image("icons/claude.svg").size(13).flex_none(), "Prompt", "an agent", (cx) => this.addStep(f, { kind: "prompt", prompt: "" }, cx)))
       .child(entry("add-task", ico("mods/dg-tasks/workflow.svg"), "Saved task", "pick it on the right", (cx) => this.addStep(f, { kind: "task" }, cx)));
     if (!at?.parallel) menu.child(entry("add-approval", ico("mods/dg-tasks/user-check.svg"), "Approval", "waits for Approve", (cx) => this.addStep(f, { kind: "approval" }, cx)));
+    menu.child(entry("add-alert-info", ico("mods/dg-tasks/info.svg"), "Info alert", "shows a message", (cx) => this.addStep(f, { kind: "alert", level: "info", message: "" }, cx)))
+      .child(entry("add-alert-warn", ico("mods/dg-tasks/triangle-alert.svg"), "Warning alert", "flags the run", (cx) => this.addStep(f, { kind: "alert", level: "warn", message: "" }, cx)));
+    if (!at?.parallel && !at?.branch) menu.child(entry("add-condition", ico("mods/dg-tasks/split.svg"), "Condition", "yes or no branches", (cx) => this.addStep(f, { kind: "condition" }, cx)));
     for (const sc of this.scripts) menu.child(entry(`add-script-${sc.source}-${sc.name}`, ico(WC + "file-text.svg"), sc.name, `script · ${sc.source}`, (cx) => this.pickScript(f, sc, cx)));
     return menu;
   },
@@ -459,13 +481,27 @@ export const editorMethods = {
         .child(this.iconButton(`up-${e.id}`, "↑", "Move up", move(-1)))
         .child(this.iconButton(`down-${e.id}`, "↓", "Move down", move(1)))
         .child(this.iconButton(`rm-${e.id}`, "mods/dg-tasks/trash.svg", "Remove step", (cx) => {
+          // A removed condition frees its branch steps: they become plain steps.
+          if (e.kind === "condition") dropBranch(f.steps, e.id);
           keepLayer(f.steps, i);
           f.steps.splice(i, 1); normalizeParallel(f.steps);
           f.selected = f.steps[Math.min(i, f.steps.length - 1)]?.id ?? "trigger";
           cx.notify();
         }, t.ansi1)))
       .child(label("KIND"))
-      .child(this.segmented("kind", [["command", "Command"], ["prompt", "Prompt"], ["task", "Saved task"], ["approval", "Approval"]], e.kind, (v, cx) => { e.kind = v; normalizeParallel(f.steps); cx.notify(); }));
+      .child(this.segmented("kind", [["command", "Command"], ["prompt", "Prompt"], ["task", "Saved task"], ["approval", "Approval"], ["alert", "Alert"], ["condition", "If"]], e.kind, (v, cx) => {
+        // A condition that becomes another kind frees its branch steps; a condition never sits in a branch.
+        const was = e.kind;
+        e.kind = v;
+        if (was === "condition" && v !== "condition") dropBranch(f.steps, e.id);
+        if (v === "condition") e.branch = null;
+        normalizeParallel(f.steps);
+        cx.notify();
+      }));
+    if (e.branch) {
+      what.child(label("BRANCH"))
+        .child(this.pills(`br-${e.id}`, [["yes", "Yes"], ["no", "No"]], e.branch.on, t, (v, cx) => { e.branch.on = v; cx.notify(); }));
+    }
     if (e.kind === "command") {
       what.child(label("COMMAND")).child(area(e.command)).child(label("SUBFOLDER")).child(input(e.cwd));
       if (e.command.value().trim()) what.child(label("PREVIEW")).child(div().p(8).rounded(7).bg(t.raised).text_size(12).child(colored(e.command.value(), t)));
@@ -477,14 +513,31 @@ export const editorMethods = {
       if (ref) what.child(div().text_size(11).text_color(t.dim).truncate().child(soleStep(ref) ? (soleStep(ref).kind === "prompt" ? soleStep(ref).prompt : soleStep(ref).command) ?? "" : `${(ref.steps ?? []).length} steps`));
       else if (e.ref) what.child(div().text_size(11).text_color(t.ansi1).child("This task no longer exists: the workflow fails until you remove this step or pick another."));
       if (this.stepKind(e) === "prompt") what.child(label("INPUT")).child(area(e.input));
+    } else if (e.kind === "alert") {
+      what.child(label("LEVEL"))
+        .child(this.pills(`lv-${e.id}`, [["info", "Info"], ["warn", "Warning"]], e.level, t, (v, cx) => { e.level = v; cx.notify(); }))
+        .child(label("MESSAGE")).child(input(e.message))
+        .child(div().text_size(11).text_color(t.dim).child("Shown when the run ends: a toast, the run's Inbox row and this card. It never stops the workflow."));
+    } else if (e.kind === "condition") {
+      const earlier = this.earlierVars(f, i);
+      const fields = e.check.step ? checkFields(earlier, e.check.step) : Object.keys(FIELD_WORDS);
+      what.child(label("CHECK STEP"))
+        .child(this.dropdown(`ck-${e.id}`, [["", "Pick a step…"], ...earlier.map((v) => [v.id, `${v.id} · ${v.kind}`])], e.check.step ?? "", f, t,
+          (v, cx) => { Object.assign(e.check, pickCheckStep(earlier, v, e.check.field)); cx.notify(); }))
+        .child(label("FIELD"))
+        .child(this.dropdown(`cf-${e.id}`, fields.map((k) => [k, FIELD_WORDS[k] ?? k]), e.check.field, f, t, (v, cx) => { e.check.field = v; cx.notify(); }))
+        .child(label("TEST"))
+        .child(this.dropdown(`co-${e.id}`, OPS, e.check.op, f, t, (v, cx) => { e.check.op = v; cx.notify(); }));
+      if (needsValue(e.check.op)) what.child(label("VALUE")).child(input(e.check.value));
+      what.child(div().text_size(11).text_color(t.dim).child("Yes when the test holds: the steps under Yes run and the steps under No are skipped. Add them with + Yes and + No on its card."));
     } else {
       what.child(label("MESSAGE")).child(input(e.message))
         .child(div().text_size(11).text_color(t.dim).child("The workflow stops here and waits, with no timeout, until someone presses Approve (the same run goes on) or Reject (the run ends as cancelled)."));
     }
     // Earlier results: a template for a prompt, an environment variable for a command (never text in a shell command).
-    const target = e.kind === "prompt" ? ["prompt", e.prompt] : e.kind === "command" ? ["command", e.command] : e.kind === "task" && this.stepKind(e) === "prompt" ? ["prompt", e.input] : null;
+    const target = e.kind === "alert" ? ["alert", e.message] : e.kind === "prompt" ? ["prompt", e.prompt] : e.kind === "command" ? ["command", e.command] : e.kind === "task" && this.stepKind(e) === "prompt" ? ["prompt", e.input] : null;
     if (target) {
-      const vars = availableVars(this.stepsOut(f).map((x, j) => ({ ...x, kind: this.stepKind(f.steps[j]) ?? "command" })), i);
+      const vars = this.earlierVars(f, i);
       const chips = vars.flatMap((v) => v.fields.filter((fl) => fl === "response" || (fl === "stdout" && v.kind === "command")).map((fl) => [v.id, fl]));
       if (chips.length) what.child(h_flex().flex_wrap().gap(4).items_center().child(div().text_size(11).text_color(t.dim).child("Pass:"))
         .children(chips.map(([vid, fl]) => h_flex().id(`chip-${e.id}-${vid}-${fl}`).h(22).px(7).items_center().rounded(5).text_size(11).cursor_pointer().bg(t.chrome).border_1().border_color(t.border)
@@ -493,12 +546,12 @@ export const editorMethods = {
     }
     if (e.parallel) what.child(div().text_size(11).text_color(t.dim).child("Shares the worktree with the other steps in its layer."));
     const flow = this.formCard(`e-flow-${e.id}`);
-    if (i > 0 && e.kind !== "approval" && f.steps[i - 1].kind !== "approval") {
+    if (i > 0 && !runsAlone(e) && !runsAlone(f.steps[i - 1])) {
       flow.child(label("RUN")).child(this.pills(`sp-${e.id}`, [["after", "After the step above"], ["alongside", "Alongside the step above"]], e.parallel ? "alongside" : "after", t,
         (v, cx) => { e.parallel = v === "alongside"; normalizeParallel(f.steps); cx.notify(); }));
     }
     if (i >= layerEnd(f.steps, 0)) flow.child(label("RUN THIS STEP")).child(this.dropdown(`sw-${e.id}`, WHEN, e.when, f, t, (v, cx) => { e.when = v; cx.notify(); }));
-    if (e.kind !== "approval") flow.child(label("IF THIS STEP FAILS")).child(this.dropdown(`sf-${e.id}`, ON_FAIL, e.onFailure, f, t, (v, cx) => { e.onFailure = v; cx.notify(); }));
+    if (!["approval", "alert", "condition"].includes(e.kind)) flow.child(label("IF THIS STEP FAILS")).child(this.dropdown(`sf-${e.id}`, ON_FAIL, e.onFailure, f, t, (v, cx) => { e.onFailure = v; cx.notify(); }));
     return col.child(what).child(flow);
   },
 

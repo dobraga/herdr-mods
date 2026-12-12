@@ -182,7 +182,8 @@ export const pollingMethods = {
   },
 
   // Toasts for runs that finished since the panel started, as far as Settings → Tasks → Notifications allows:
-  // failures (failed or missed), failures and late catch-up runs, every run, or none.
+  // failures (failed or missed), failures and late catch-up runs, every run, or none. Each alert step a run passed raises
+  // its own info or warning toast too, unless notifications are off.
   announce() {
     const mode = this.settings?.notify ?? "failures";
     const ids = new Set(this.runs.map((r) => r.run_id + r.status));
@@ -190,6 +191,8 @@ export const pollingMethods = {
       if (this.known.has(r.run_id + r.status)) continue;
       // Toasts follow the selected space profile (the Inbox rule); a task whose folder no space uses is never hidden.
       if (!taskVisible(this.info(r.task)?.folder, spaces(), shared("space-folders"), shared("space-folders.profile") ?? null)) continue;
+      // Each alert step the run passed raises its own toast, unless notifications are off.
+      if (mode !== "off") for (const s of r.steps ?? []) if (s.level && s.status === "done") notify({ title: `${r.name ?? r.task}: ${s.level === "warn" ? "warning" : "info"}`, body: String(s.message ?? "").slice(0, 160), level: s.level === "warn" ? "warning" : "info" });
       // A run waiting for approval always says so: it does not go on until someone approves it.
       if (r.status === "waiting") { notify({ title: `${r.name ?? r.task} is waiting for approval`, body: r.reason ?? "", level: "info" }); continue; }
       if (mode === "off") continue;

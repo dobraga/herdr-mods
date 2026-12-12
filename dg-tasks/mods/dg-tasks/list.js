@@ -94,7 +94,7 @@ export const listMethods = {
     const sub = this.statusText(r);
     const sole = soleStep(r);
     const detail = sole?.kind === "prompt" ? `${sole.agent ?? "claude"}${sole.model ? " · " + sole.model : ""} · ${(sole.prompt ?? "").replace(/\s+/g, " ")}` : sole ? (sole.command ?? "").replace(/\s+/g, " ")
-      : (r.steps ?? []).map((x) => { const t0 = x.kind === "task" ? this.taskById(x.ref) : null; return x.kind === "task" ? (t0 ? t0.name : "⚠ deleted") : x.kind === "approval" ? "Approval" : x.kind === "prompt" ? "✦" : "$"; }).join(" → ") + ` · ${(r.steps ?? []).length} steps`;
+      : (r.steps ?? []).map((x) => { const t0 = x.kind === "task" ? this.taskById(x.ref) : null; return x.kind === "task" ? (t0 ? t0.name : "⚠ deleted") : x.kind === "approval" ? "Approval" : x.kind === "alert" ? (x.level === "warn" ? "Warning" : "Info") : x.kind === "condition" ? "If" : x.kind === "prompt" ? "✦" : "$"; }).join(" → ") + ` · ${(r.steps ?? []).length} steps`;
     const scheduled = this.isScheduled(r) && !r.paused;
     return h_flex().id(`task-${r.id}`).mx(8).my(3).px(10).py(8).gap(10).items_center().rounded(9).border_1().border_color(t.border).bg(t.surface ?? t.raised)
       .cursor_pointer().hover((s) => s.border_color(t.input))

@@ -4,7 +4,7 @@ import { div, svg, image, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { home, run, settings } from "herdr";
 import { soleStep } from "./workflows.js";
-import { canvasModel, centerPct, edgesBetween, layerEnd } from "./graph.js";
+import { canvasModel, centerPct } from "./graph.js";
 import { upsert, remove } from "./store.js";
 import { style } from "./look.js";
 import { FINISHED, tint, WC, scheduleText, ago, until, duration, profileName, colored } from "./common.js";
@@ -136,17 +136,20 @@ export const detailMethods = {
     const tile = (child) => div().size(20).flex_none().flex().items_center().justify_center().rounded(s.r(6)).bg(t.raised).child(child);
     if (n.icon.startsWith("agent:")) return tile(image(`icons/${n.icon.slice(6) === "agy" ? "antigravity" : "claude"}.svg`).size(13).flex_none());
     const [path, color] = n.icon === "trigger" ? ["mods/dg-tasks/zap.svg", t.muted] : n.icon === "approval" ? ["mods/dg-tasks/user-check.svg", t.muted]
-      : n.icon === "workflow" ? ["mods/dg-tasks/workflow.svg", t.muted] : n.icon === "missing" ? [WC + "file-text.svg", t.ansi1] : [WC + "terminal.svg", t.muted];
+      : n.icon === "workflow" ? ["mods/dg-tasks/workflow.svg", t.muted] : n.icon === "missing" ? [WC + "file-text.svg", t.ansi1]
+      : n.icon === "alert-info" ? ["mods/dg-tasks/info.svg", t.accent] : n.icon === "alert-warn" ? ["mods/dg-tasks/triangle-alert.svg", t.ansi3]
+      : n.icon === "condition" ? ["mods/dg-tasks/split.svg", t.muted] : [WC + "terminal.svg", t.muted];
     return tile(svg(path).size(13).flex_none().text_color(color));
   },
 
-  // The dashed lines from one layer of `a` cards to the next layer of `b` cards: a band between the two rows.
-  canvasBand(a, b, t) {
+  // The dashed lines from one row of `a` cards to the next row of `b` cards (`pairs` of card indices, from canvasModel's
+  // edges): a band between the two rows.
+  canvasBand(pairs, a, b, t) {
     const band = div().relative().w_full().h(26);
     const w = painter();
     if (w) {
       try {
-        for (const [i, j] of edgesBetween(a, b)) band.child(w.paint_path(edgePath(i, a, j, b), t.dim).absolute().top(0).left(0).size_full());
+        for (const [i, j] of pairs) band.child(w.paint_path(edgePath(i, a, j, b), t.dim).absolute().top(0).left(0).size_full());
         return band;
       } catch { paintBroken = true; }
     }
@@ -155,10 +158,12 @@ export const detailMethods = {
     return fallback;
   },
 
-  // A workflow drawn as cards: the trigger, then one row per layer of steps. Each card shows its last status and, for a skipped
-  // or failed step, why. The approval card holds the Approve pill. In Detail the cards do not react to clicks. In the editor
-  // (`opts.editor` = {f, problems}) a click selects a card, a card with problems is red, and "+" buttons add steps: one on
-  // each band between layers and after the last layer (a new layer), one at the end of a row (a step alongside).
+  // A workflow drawn as cards: the trigger, then one row per layer of steps; a condition's branch steps run in two lanes under
+  // its If card (Yes left, No right; a shorter lane is a dashed pass-through). Each card shows its last status and, for a
+  // skipped or failed step, why. The approval card holds the Approve pill. In Detail the cards do not react to clicks. In the
+  // editor (`opts.editor` = {f, problems}) a click selects a card, a card with problems is red, and "+" buttons add steps: one
+  // on each band between rows and after the last row (a new layer; none inside the lanes), one at the end of a row (a step
+  // alongside), and + Yes / + No on an If card (a step at the end of that lane). canvasModel gives the lines and the places.
   renderCanvas(r, t, cx, opts = {}) {
     const s = style();
     const ed = opts.editor ?? null;
@@ -168,9 +173,17 @@ export const detailMethods = {
       const filled = { done: t.ansi2, failed: t.ansi1, waiting: t.accent, running: t.working, skipped: t.dim }[status];
       return filled ? div().size(10).flex_none().rounded(s.r(5)).bg(filled) : div().size(10).flex_none().rounded(s.r(5)).border_1().border_color(t.dim);
     };
+    const laneLabel = (n) => div().text_size(10).font_semibold().text_color(n.lane === "no" ? t.ansi1 : t.ansi2).child(n.label);
     const card = (n) => {
+      // An empty slot of the shorter lane: the lane's line goes on through it.
+      if (n.type === "pass") {
+        return div().flex_1().min_w(0).self_stretch().relative()
+          .child(div().absolute().top(0).h_full().left("50%").w(0).border_l(1).border_dashed().border_color(t.dim))
+          .when(Boolean(n.label), (el) => el.child(div().text_size(11).text_color(t.dim).child(n.label)));
+      }
       const bad = n.missing || Boolean(ed?.problems[n.key]?.length);
       const el = v_flex().id(`node-${n.key}`).p(10).gap(6).rounded(s.r(12)).border_1().border_color(bad ? t.ansi1 : ed?.f.selected === n.key ? t.accent : t.border).bg(t.surface ?? t.raised)
+        .when(Boolean(n.label), (x) => x.child(laneLabel(n)))
         .child(h_flex().gap(6).items_center().child(this.nodeIcon(n, t))
           .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_semibold().child(n.title))
           .child(dot(n.status)))
@@ -186,6 +199,19 @@ export const detailMethods = {
           .when(Boolean(waiting), (row) => row.child(pill(`reject-${n.stepId}`).bg(t.raised).text_color(t.foreground).cursor_pointer().hover((s) => s.opacity(0.85))
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => this.reject(r, lastRun, n.stepId, cx)).child("Reject"))));
       }
+      // In the editor an If card holds + Yes and + No: each opens the add menu for the end of its lane.
+      if (n.type === "condition" && ed) {
+        const lane = (on, text) => {
+          const key = `add-branch-${n.stepId}-${on}`;
+          const open = ed.f.menu?.key === key;
+          return h_flex().id(key).h(22).px(8).items_center().justify_center().rounded(s.r(7)).text_size(11).font_medium().cursor_pointer()
+            .bg(open ? t.accent : t.raised).text_color(open ? t.background : t.foreground).hover((x) => x.opacity(0.85))
+            .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+            .on_click((_e, cx) => { ed.f.menu = open ? null : { key, index: n.branchEnd, parallel: false, branch: { of: n.stepId, on } }; cx.notify(); })
+            .child(text);
+        };
+        el.child(h_flex().gap(6).child(lane("yes", "+ Yes")).child(lane("no", "+ No")));
+      }
       if (ed) el.cursor_pointer().hover((s) => s.border_color(bad ? t.ansi1 : t.accent)).on_click((_e, cx) => { ed.f.selected = n.key; ed.f.openId = null; cx.notify(); });
       return el;
     };
@@ -200,18 +226,20 @@ export const detailMethods = {
     const frame = v_flex().mx(8).my(3).px(10).py(14).rounded(s.r(12)).border_1().border_color(t.border).bg(t.canvas ?? t.background).when(Boolean(opts.width), (el) => el.w(opts.width));
     model.layers.forEach((layer, k) => {
       if (k > 0) {
-        const band = this.canvasBand(model.layers[k - 1].length, layer.length, t);
-        // The "+" on the band adds a layer after layer k - 1 (canvas layer 0 is the trigger).
-        if (ed) band.child(div().absolute().top(3).left("50%").ml(-10).child(plus(`add-${k - 1}`, layerEnd(steps, k - 2), false)));
+        const band = this.canvasBand(model.edges[k - 1], model.layers[k - 1].length, layer.length, t);
+        // The "+" on the band adds a layer where row k - 1 ends (row 0 is the trigger); there is none inside a condition's lanes.
+        const at = model.rows[k - 1].end;
+        if (ed && at !== null) band.child(div().absolute().top(3).left("50%").ml(-10).child(plus(`add-${k - 1}`, at, false)));
         frame.child(band);
         if (ed?.f.menu?.key === `add-${k - 1}`) frame.child(this.addMenu(ed.f, t));
       }
       const row = h_flex().w_full().gap(8).justify_center()
         .children(layer.map((n) => (layer.length === 1 ? card(n).w("72%") : card(n).flex_1().min_w(0))));
       const side = `add-side-${k}`;
-      if (ed && k > 0 && layer.length < 3 && !layer.some((n) => n.type === "approval")) row.child(div().flex_none().self_center().child(plus(side, layerEnd(steps, k - 1), true)));
+      if (ed && model.rows[k].side && layer.length < 3) row.child(div().flex_none().self_center().child(plus(side, model.rows[k].end, true)));
       frame.child(row);
       if (ed?.f.menu?.key === side) frame.child(this.addMenu(ed.f, t));
+      if (ed && layer.some((n) => n.type === "condition" && ed.f.menu?.key?.startsWith(`add-branch-${n.stepId}-`))) frame.child(this.addMenu(ed.f, t));
     });
     if (ed) {
       const k = model.layers.length;
