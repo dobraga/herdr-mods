@@ -162,7 +162,7 @@ export default class SessionRestore extends View {
     }
     if (!this.autoResume) return; // off: the card still offers Resume all, nothing is typed on its own
     const fresh = this.visible().filter((l) => !this.tried.has(l.address + l.sessionId));
-    if (fresh.length) {
+    if (fresh.length && !this.acting) { // resumeAll returns at once while something else acts: do not mark them tried then
       for (const l of fresh) this.tried.add(l.address + l.sessionId);
       await this.resumeAll(cx); // auto-resume, no prompt; failures stay on the card
     }
