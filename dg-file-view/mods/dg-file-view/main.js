@@ -43,7 +43,7 @@ const AUDIO_EXTS = new Set(["mp3", "wav", "flac", "ogg", "oga", "opus", "m4a", "
 const VIDEO_EXTS = new Set(["mp4", "mkv", "webm", "mov", "avi", "m4v", "wmv", "flv", "mpeg", "mpg", "ogv"]);
 const PDF_EXTS = new Set(["pdf"]);
 const UNSUPPORTED_ERR_RE = /utf-?8|invalid data|binary|too large|exceeds/i;
-const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
+const READ = ["--literal-pathspecs", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
 const MAX_CHARS = 400000;
 // Fold/expand of the unchanged lines between hunks: read from the old blob (args: blob, first, last).
 const GAP_LINES = 80, EXPANDED_LINES = 640;
@@ -1567,6 +1567,8 @@ export default class FileView extends View {
   switchMode(nextMode, cx) {
     const slot = this.slot();
     if (!slot || (this.modeWanted ?? this.effectiveMode(slot)) === nextMode) return;
+    // Switching reloads from disk and drops the editor: unsaved edits would be lost without a word.
+    if (this.dirty) { this.saveError = "Save your changes (or close the file) before switching between Diff and File."; cx.notify(); return; }
     // The chips show nextMode at once; the body keeps the current mode until load() has the new content
     // (commitMode). Code/Preview are reset there too, so a Markdown preview does not flip to code meanwhile.
     this.modeWanted = nextMode;
