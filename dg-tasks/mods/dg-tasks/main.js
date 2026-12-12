@@ -196,6 +196,7 @@ export default class Tasks extends View {
     this.cache = new Map(); // folder -> { gitRoot, scripts }
     this.handle = cx.focus_handle();
     this.stateDir = `${home()}/.local/state/herdr/tasks`;
+    this.poke = shared("tasks.poke") ?? null; // last poke from the Inbox seen (see init)
     this.cmdFile = `${appHome()}/data/tasks/tasks.json`;
     if (this.editor) { this.folder = this.editor.folder ?? null; this.on = this.editor.on ?? null; }
     cx.spawn(async (cx) => {
@@ -207,7 +208,13 @@ export default class Tasks extends View {
     cx.spawn(async (cx) => { try { await this.loadAgents(); } catch {} cx.notify(); });
     cx.timer.every(30000, (cx) => this.refresh(cx));
     // Do not wait for the next render to notice a space switch: look every second (cheap, local data only).
-    if (!this.editor) cx.timer.every(1000, (cx) => { if (this.syncContext()) { cx.notify(); this.refresh(cx); } });
+    // The same tick picks up a poke from the Inbox (it approved or rejected a run): re-read the history at once.
+    if (!this.editor) cx.timer.every(1000, (cx) => {
+      const poke = shared("tasks.poke") ?? null;
+      const poked = poke !== this.poke;
+      this.poke = poke;
+      if (this.syncContext()) { cx.notify(); this.refresh(cx); } else if (poked && poke !== null) this.refresh(cx);
+    });
   }
 
   async locate() {

@@ -411,8 +411,10 @@ export default class Inbox extends View {
         this.approving.set(item.key, { state: "sent", at: Date.now() });
         this.state.answered = [...this.state.answered, { at: Date.now(), agent: "herdr-tasks", space: d.name, question: d.message ?? "Approval", answer }].slice(-100);
         this.saveState();
+        setShared("tasks.poke", Date.now()); // the Tasks panel re-reads the history now instead of at its next 30 s refresh
         cx.notify();
-        await this.sleep(1500);
+        // Only Approve waits: its CLI detaches, so the history can still say "waiting". Reject writes the history before it returns.
+        if (answer !== "Rejected") await this.sleep(1500);
       } catch (e) {
         this.approving.set(item.key, { state: "failed", error: String(e?.message ?? e).slice(0, 200) });
       }
