@@ -41,7 +41,7 @@ The `dg-nav` rail lists it as the Inbox icon and shows the badge (rows that need
 
 - Filter chips: `All`, `Asks`, `Agents`, `PRs`, `Tasks`, `Skills`, each with a count. A chip is hidden when its source is turned off in settings.
 - Rows are grouped as `NEEDS YOU NOW`, `REVIEW` and `NEW FOR YOU`, newest first.
-- With the machine dropdown in dg-spaces, agents, asks, task runs, skill nudges and PR alerts all show for the chosen machine only.
+- With the machine switch in dg-spaces (chips or dropdown), agents, asks, task runs, skill nudges and PR alerts all show for the chosen machine only.
 - Alert cards sit under an `ALERTS` header: the first three, then `+N more`. Click one to open Usage or focus the agent; × asks `dg-agents` to dismiss it (`dg-agents` owns the dismissals).
 - Click a row to open it (focus the agent, show the PR or the task) and mark it seen.
 - `Seen` marks one row, `Mark all seen` marks all, `Dismiss` hides a row, `Show seen` / `Hide seen` toggles seen rows.
