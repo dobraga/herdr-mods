@@ -93,6 +93,7 @@ export function renderDetailView(panel, pr, detail, t, cx) {
 
   const launchWorktree = (cx) => {
     if (!pr.localPath || panel.wtBusy) return;
+    if (pr.isFork) { panel.wtStatus = "This PR comes from a fork: its branch is not in this repository, so no worktree is made."; cx.notify(); return; }
     panel.wtBusy = true;
     panel.wtStatus = "Preparing worktree…";
     cx.notify();

@@ -58,6 +58,7 @@ GITHUB_PR_FIELDS = """
   createdAt
   updatedAt
   headRefName
+  isCrossRepository
   baseRefName
   headRefOid
   additions
@@ -1205,6 +1206,7 @@ def normalize_github_pr(
         "createdAt": node.get("createdAt") or "",
         "updatedAt": node.get("updatedAt") or "",
         "sourceBranch": node.get("headRefName") or "",
+        "isFork": bool(node.get("isCrossRepository")),
         "targetBranch": node.get("baseRefName") or "",
         "headSha": (node.get("headRefOid") or "")[:12],
         "ciState": ci_state,
@@ -1579,6 +1581,13 @@ def _bb_ci_status(statuses_payload: dict | list | None) -> tuple[str, list[dict]
     return ci_state, checks
 
 
+def _bb_is_fork(raw: dict) -> bool:
+    """True when the PR's source branch lives in another repository than its destination."""
+    src = ((raw.get("source") or {}).get("repository") or {}).get("full_name")
+    dst = ((raw.get("destination") or {}).get("repository") or {}).get("full_name")
+    return bool(src and dst and src != dst)
+
+
 def normalize_bitbucket_pr(
     raw: dict,
     statuses_payload: dict | None,
@@ -1667,6 +1676,7 @@ def normalize_bitbucket_pr(
         "createdAt": raw.get("created_on") or "",
         "updatedAt": raw.get("updated_on") or "",
         "sourceBranch": ((raw.get("source") or {}).get("branch") or {}).get("name") or "",
+        "isFork": _bb_is_fork(raw),
         "targetBranch": ((raw.get("destination") or {}).get("branch") or {}).get("name") or "",
         "headSha": head_sha,
         "ciState": ci_state,
@@ -1978,7 +1988,8 @@ def _snapshot_entry(pr: dict) -> dict:
 def build_by_branch_index(prs: list[dict]) -> dict[str, dict]:
     by_branch: dict[str, dict] = {}
     for pr in prs:
-        if not pr.get("repo") or not pr.get("sourceBranch"):
+        # A fork PR's branch name belongs to another repository: it must not mark the local branch of the same name.
+        if not pr.get("repo") or not pr.get("sourceBranch") or pr.get("isFork"):
             continue
         bkey = f"{pr['provider']}:{pr['repo'].lower()}::{pr['sourceBranch']}"
         existing = by_branch.get(bkey)

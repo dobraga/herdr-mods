@@ -729,6 +729,13 @@ class ForgeHelperTests(unittest.TestCase):
         idx = forge.build_by_branch_index([pr(3, False), pr(1, True)])
         self.assertEqual(list(idx.values())[0]["number"], 1)
 
+    def test_fork_prs_are_flagged_and_not_indexed_by_branch(self):
+        raw = {"source": {"repository": {"full_name": "me/r"}, "branch": {"name": "main"}}, "destination": {"repository": {"full_name": "up/r"}}}
+        self.assertTrue(forge._bb_is_fork(raw))
+        self.assertFalse(forge._bb_is_fork({"source": {"repository": {"full_name": "up/r"}}, "destination": {"repository": {"full_name": "up/r"}}}))
+        pr = {"repo": "up/r", "sourceBranch": "main", "isFork": True, "provider": "github"}
+        self.assertEqual(forge.build_by_branch_index([pr]), {})
+
 
 if __name__ == "__main__":
     unittest.main()
