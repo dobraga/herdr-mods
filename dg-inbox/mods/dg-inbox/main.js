@@ -273,6 +273,7 @@ export default class Inbox extends View {
     const h = hash(msg);
     if (this.state.classified[h]) { const cached = this.classified?.get(h); if (cached) this.addTextCard(base, h, cached); return; }
     const now = Date.now();
+    if (now - (this.classifyFailed?.get(h) ?? 0) < 300_000) return; // a failed call is retried after 5 min, not every scan
     this.classTimes = this.classTimes.filter((t) => now - t < 60_000);
     if (this.classTimes.length >= MAX_CLASSIFY_PER_MIN) return; // over the cap: left unmarked, so a later scan classifies it
     this.classTimes.push(now);
@@ -283,6 +284,12 @@ export default class Inbox extends View {
     if (this.classifying.has(h)) return;
     this.classifying.add(h);
     this.classify(a, msg).then((res) => {
+      if (!res) { // the call failed (rate limit, network, bad JSON): not "no question", so forget it and retry later
+        delete this.state.classified[h];
+        this.saveState();
+        (this.classifyFailed ??= new Map()).set(h, Date.now());
+        return;
+      }
       this.classified ??= new Map();
       this.classified.set(h, res);
       this.addTextCard(base, h, res);
@@ -305,12 +312,12 @@ export default class Inbox extends View {
       await fs.mkdir(this.dir, { recursive: true });
       await writeTextFile(file, classifyPrompt(message), null).catch(async () => { await exec("rm", ["-f", file]); await writeTextFile(file, classifyPrompt(message), null); });
       const r = await exec(this.bin, ["ask", "--agent", c.agent, ...(c.model ? ["--model", c.model] : []), ...(c.effort ? ["--effort", c.effort] : []), "--prompt-file", file, "--timeout", "60"], { timeout: 70_000 });
-      if (r.code !== 0) { this.classifierNote = `Plain-text detection failed (${c.agent}): ${(r.stderr || r.stdout).trim().slice(-160)}`; return { waiting: false, questions: [] }; }
+      if (r.code !== 0) { this.classifierNote = `Plain-text detection failed (${c.agent}): ${(r.stderr || r.stdout).trim().slice(-160)}`; return null; }
       this.classifierNote = null;
       return parseClassifier(JSON.parse(r.stdout).answer);
     } catch (e) {
       this.classifierNote = `Plain-text detection is off: ${String(e?.message ?? e).slice(0, 160)}`;
-      return { waiting: false, questions: [] };
+      return null;
     } finally { exec("rm", ["-f", file]).catch(() => {}); }
   }
 
