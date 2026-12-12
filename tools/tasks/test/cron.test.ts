@@ -53,3 +53,11 @@ describe("next", () => {
     expect(parseCron("0 0 30 2 *").next(at(2026, 1, 1))).toBeNull();
   });
 });
+
+describe("day-of-week 7", () => {
+  test("a bare 7 is Sunday only, not every day", () => {
+    const runs = nextRuns("0 0 * * 7", new Date("2026-12-01T00:00:00Z"), 4).map((d) => d.getDay());
+    expect(new Set(runs)).toEqual(new Set([0]));
+    expect(new Set(nextRuns("0 0 * * 5-7", new Date("2026-12-01T00:00:00Z"), 6).map((d) => d.getDay()))).toEqual(new Set([5, 6, 0]));
+  });
+});

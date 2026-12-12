@@ -134,12 +134,24 @@ function serversFromObject(obj) {
 }
 
 // Minimal TOML: [mcp_servers.NAME] with command/args/url, and [mcp_servers.NAME.env|headers] key names.
+/** A trailing `# comment` outside quotes removed (TOML allows one after a header or a value). */
+function stripComment(line) {
+  let q = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (c === "\\" && q) i++;
+    else if (c === '"') q = !q;
+    else if (c === "#" && !q) return line.slice(0, i).trimEnd();
+  }
+  return line;
+}
+
 export function parseCodexToml(text) {
   const servers = new Map();
   let cur = null;
   let sub = null;
   for (const raw of String(text).split("\n")) {
-    const line = raw.trim();
+    const line = stripComment(raw.trim());
     const sec = /^\[mcp_servers\.("[^"]+"|[^.\]]+)(?:\.(\w+))?\]$/.exec(line);
     if (sec) {
       const name = sec[1].replace(/^"|"$/g, "");

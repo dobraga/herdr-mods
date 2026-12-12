@@ -189,3 +189,9 @@ test("parseCodexToml: stdio and http servers, env keys without values, unrelated
   assert.deepEqual(r.map((s) => [s.name, s.transport, s.target, s.envKeys]), [["foo", "stdio", "npx -y pkg", ["TOKEN"]], ["bar baz", "http", "http://h", []]]);
   assert.ok(!JSON.stringify(r).includes("s3cr3t"));
 });
+
+test("parseCodexToml: trailing comments after headers and values", async () => {
+  const { parseCodexToml } = await import("../mods/dg-skills/scan.js");
+  const r = parseCodexToml('[mcp_servers.a] # my server\ncommand = "x" # c\nargs = ["#not", "y"]\n');
+  assert.deepEqual(r.map((s) => [s.name, s.target]), [["a", "x #not y"]]);
+});
