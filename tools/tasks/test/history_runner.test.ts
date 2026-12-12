@@ -31,6 +31,16 @@ describe("history", () => {
   });
 });
 
+describe("waiting runs", () => {
+  test("a waiting run is not an orphan", () => {
+    const f = join(dir(), "h.jsonl");
+    append(f, { run_id: "a", task: "t", status: "waiting", pid: 1 });
+    expect(orphans(f)).toEqual([]);
+    append(f, { run_id: "a", task: "t", status: "running", pid: 1 });
+    expect(orphans(f).map((r) => r.run_id)).toEqual(["a"]);
+  });
+});
+
 describe("runCommand", () => {
   const opts = (extra = {}) => ({ cwd: dir(), ...extra });
   test("captures stdout, stderr and a zero exit", async () => {

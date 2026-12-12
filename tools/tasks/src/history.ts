@@ -5,7 +5,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-export type Status = "running" | "done" | "failed" | "skipped" | "missed" | "cancelled";
+export type Status = "running" | "done" | "failed" | "skipped" | "missed" | "cancelled" | "waiting";
 export type Trigger = "cron" | "catchup" | "manual";
 
 export interface Run {
@@ -26,11 +26,11 @@ export interface Run {
   /** Prompt runs in a new worktree: where, and on which branch. */
   worktree?: string;
   branch?: string;
-  /** A Markdown file with the full input and output of this run (prompt runs and sets), for the file viewer. */
+  /** A Markdown file with the full input and output of this run (every run), for the file viewer. */
   output_file?: string;
   /** Last lines of output, for the detail view. */
   tail?: string;
-  /** For sets: one entry per step. */
+  /** One entry per step. */
   steps?: { id: string; status: string; exit_code?: number; tail?: string; reason?: string }[];
   seen?: boolean;
   /** Process that is running this record, so a run whose process vanished can be closed. */

@@ -1,10 +1,12 @@
 #!/usr/bin/env bun
-// herdr-tasks: scheduler for shell commands, scripts and sets of steps (see NOTICE.md for the design it is ported from).
+// herdr-tasks: scheduler for workflows: shell commands, scripts and agent prompts as steps (see NOTICE.md for the design it is ported from).
 //
 //   herdr-tasks daemon [--standby]        run the scheduler (the login service does this)
 //   herdr-tasks ls --json                 our tasks with next run and last run, and the scheduler's pid (0 = stopped)
 //   herdr-tasks history --json [--task id] [--limit n]
 //   herdr-tasks run <task-id> [--wait]    run a task now (detached unless --wait)
+//   herdr-tasks run <id> --from <step> --retry-of <run> [--approve]   resume at a step; with --approve the step is an approval step and the waiting run continues under its own run id
+//   herdr-tasks run-inline '<json>' [--wait]   run a one-off workflow {id, name, folder, steps} now and record it in history (detached unless --wait)
 //   herdr-tasks pause|resume <task-id> | --all     pause one task, or every task (a global flag the daemon honours)
 //   herdr-tasks worktrees prune           remove clean worktrees that never got commits of their own
 //   herdr-tasks import-automations [file] one-time import of a herdr-automations automations.yaml
@@ -16,14 +18,15 @@
 //   herdr-tasks version
 
 import { spawn } from "node:child_process";
-import { runDaemon, lockHolder, writeRunDocument, writeRunResults, readRunResults } from "./daemon.ts";
+import { runDaemon, lockHolder, writeRunDocument, writeRunResults, readRunResults, loadState } from "./daemon.ts";
 import { executeTask } from "./exec.ts";
+import { migrateTask, validateWorkflow } from "./workflows.js";
 import { append, latest, markSeen, newRunId } from "./history.ts";
 import { cronProblem, nextRuns } from "./cron.ts";
 import { nextRun } from "./schedule.ts";
 import { paths } from "./paths.ts";
 import * as service from "./service.ts";
-import { applyOwned, loadTasks, setPaused } from "./tasks.ts";
+import { applyOwned, loadTasks, setPaused, type Task } from "./tasks.ts";
 import { pruneWorktrees } from "./worktree.ts";
 import { importAutomations } from "./import.ts";
 import { HEADLESS } from "./agents.ts";
@@ -41,6 +44,41 @@ const die = (m: string, code = 1): never => { console.error(`error: ${m}`); proc
 
 const p = paths();
 const [cmd, sub] = args;
+
+/**
+ * Start a detached copy of ourselves and answer at once (exec-style callers give up after 30 s).
+ * `hc exec` (the panel on a remote machine) kills everything in its cgroup when it returns, even a setsid child:
+ * on Linux with systemd the copy goes into its own user unit, which outlives the call.
+ */
+function detach(argvTail: string[], answer: unknown) {
+  const argv = [process.execPath, process.argv[1], ...argvTail];
+  const unit = process.platform === "linux" && !process.env.HERDR_TASKS_NO_SYSTEMD && Bun.which("systemd-run");
+  const child = unit
+    ? spawn(unit, ["--user", "--collect", "--quiet", ...Object.entries(process.env).filter(([k, v]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k) && !/^(HC_SCOPE|INVOCATION_ID|JOURNAL_STREAM|NOTIFY_SOCKET|MAINPID|LISTEN_\w+|SYSTEMD_EXEC_PID)$/.test(k) && v !== undefined && !v.includes("\n")).map(([k, v]) => `--setenv=${k}=${v}`), "--", ...argv], { detached: true, stdio: "ignore", env: process.env })
+    : spawn(argv[0], argv.slice(1), { detached: true, stdio: "ignore", env: process.env });
+  child.unref();
+  json(answer);
+}
+
+/** Run a task in this process, record it in history and exit with its status. Shared by `run` and `run-inline`. */
+async function runNow(task: Task, o: { from?: string; retryOf?: string; approve?: boolean; wait?: boolean }): Promise<never> {
+  const { from, retryOf, approve } = o;
+  const prior = retryOf ? readRunResults(p.runs, retryOf) : null;
+  if (from && !prior?.results) die(`run ${retryOf ?? "(none)"} has no saved results to resume from`);
+  // Approve continues the waiting run under its own id (one record: waiting, then running, then done); anything else is a new run.
+  const run_id = approve ? retryOf! : newRunId(task.id);
+  if (approve) append(p.history, { run_id, task: task.id, name: task.name, status: "running", pid: process.pid, seen: false });
+  else append(p.history, { run_id, task: task.id, name: task.name, status: "running", trigger: "manual", started: new Date().toISOString(), pid: process.pid });
+  const { output, results, ...res } = await executeTask(task, {
+    worktrees: p.worktrees, tasks: loadTasks(p.tasks),
+    ...(from ? { from, seed: prior?.results, reuse: prior?.worktree && prior.branch ? { path: prior.worktree, branch: prior.branch } : undefined } : {}),
+    ...(approve ? { approve: from } : {}),
+  });
+  if (results) writeRunResults(p.runs, run_id, { results, worktree: res.worktree, branch: res.branch });
+  append(p.history, { run_id, task: task.id, name: task.name, ...res, ...(output ? { output_file: writeRunDocument(p.runs, run_id, output) } : {}) });
+  if (o.wait) json({ run_id, ...res });
+  process.exit(res.status === "done" || res.status === "waiting" ? 0 : 1);
+}
 
 async function main() {
   switch (cmd) {
@@ -67,12 +105,13 @@ async function main() {
     case "ls": {
       const runs = latest(p.history);
       const now = new Date();
+      const state = loadState(p.stateFile);
       json({
         scheduler: lockHolder(p.lock),
         paused_all: existsSync(p.pauseFlag),
         tasks: loadTasks(p.tasks).map((t) => ({
-          id: t.id, name: t.name, kind: t.kind, folder: t.folder, cron: t.schedule?.cron ?? null, paused: Boolean(t.paused),
-          next: t.schedule?.cron && !t.paused ? nextRun(t.schedule.cron, now)?.toISOString() ?? null : null,
+          id: t.id, name: t.name, kind: t.kind, folder: t.folder, cron: t.schedule?.cron ?? null, ...(t.schedule?.at ? { at: t.schedule.at } : {}), paused: Boolean(t.paused),
+          next: t.paused ? null : (t.schedule?.cron ? nextRun(t.schedule.cron, now) : t.schedule?.at ? nextRun({ at: t.schedule.at, last: state.last[t.id] }, now) : null)?.toISOString() ?? null,
           last: runs.find((r) => r.task === t.id && r.status !== "running" && r.status !== "skipped") ?? null,
         })),
       });
@@ -89,35 +128,31 @@ async function main() {
     case "run": {
       const id = sub ?? die("run needs a task id");
       const task = loadTasks(p.tasks).find((t) => t.id === id) ?? die(`no task "${id}"`);
-      if (!flag("--wait") && !flag("--foreground")) {
-        // exec-style callers give up after 30 s: start a detached copy of ourselves and answer at once.
-        const argv = [process.execPath, process.argv[1], "run", id, "--foreground", ...args.slice(2).filter((a) => a !== "--wait" && a !== "--foreground")];
-        // `hc exec` (the panel on a remote machine) kills everything in its cgroup when it returns, even a setsid child:
-        // on Linux with systemd the copy goes into its own user unit, which outlives the call.
-        const unit = process.platform === "linux" && !process.env.HERDR_TASKS_NO_SYSTEMD && Bun.which("systemd-run");
-        const child = unit
-          ? spawn(unit, ["--user", "--collect", "--quiet", ...Object.entries(process.env).filter(([k, v]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k) && !/^(HC_SCOPE|INVOCATION_ID|JOURNAL_STREAM|NOTIFY_SOCKET|MAINPID|LISTEN_\w+|SYSTEMD_EXEC_PID)$/.test(k) && v !== undefined && !v.includes("\n")).map(([k, v]) => `--setenv=${k}=${v}`), "--", ...argv], { detached: true, stdio: "ignore", env: process.env })
-          : spawn(argv[0], argv.slice(1), { detached: true, stdio: "ignore", env: process.env });
-        child.unref();
-        json({ started: true, task: id });
-        return;
+      // Retry: `--from <step-id> --retry-of <run-id>` resumes a workflow at a step with the earlier run's results and worktree.
+      // Approve: the same, for the approval step a run is waiting at; that run continues under its own run id.
+      const from = opt("--from"), retryOf = opt("--retry-of"), approve = flag("--approve");
+      if (approve) {
+        if (!from || !retryOf) die("--approve needs --from <approval step> and --retry-of <run>");
+        if (task.steps.find((s) => s.id === from)?.kind !== "approval") die(`step ${from} is not an approval step`);
+        const waiting = latest(p.history).find((r) => r.run_id === retryOf);
+        if (!waiting || waiting.task !== id || waiting.status !== "waiting") die(`run ${retryOf} is not waiting`);
       }
-      const run_id = newRunId(task.id);
-      const started = new Date().toISOString();
-      append(p.history, { run_id, task: task.id, name: task.name, status: "running", trigger: "manual", started, pid: process.pid });
-      // Retry: `--from <step-id> --retry-of <run-id>` resumes a set at a step with the earlier run's results and worktree.
-      const from = opt("--from"), retryOf = opt("--retry-of");
-      const prior = retryOf ? readRunResults(p.runs, retryOf) : null;
-      if (from && !prior?.results) die(`run ${retryOf ?? "(none)"} has no saved results to resume from`);
-      const { output, results, ...res } = await executeTask(task, {
-        worktrees: p.worktrees, tasks: loadTasks(p.tasks),
-        ...(from ? { from, seed: prior?.results, reuse: prior?.worktree && prior.branch ? { path: prior.worktree, branch: prior.branch } : undefined } : {}),
-      });
-      const out = res;
-      if (results) writeRunResults(p.runs, run_id, { results, worktree: res.worktree, branch: res.branch });
-      append(p.history, { run_id, task: task.id, name: task.name, ...res, ...(output ? { output_file: writeRunDocument(p.runs, run_id, output) } : {}) });
-      if (flag("--wait")) json({ run_id, ...out });
-      process.exit(out.status === "done" ? 0 : 1);
+      if (!flag("--wait") && !flag("--foreground")) return detach(["run", id, "--foreground", ...args.slice(2).filter((a) => a !== "--wait" && a !== "--foreground")], { started: true, task: id });
+      await runNow(task, { from, retryOf, approve, wait: flag("--wait") });
+      return;
+    }
+
+    case "run-inline": {
+      // A one-off workflow that is not saved (a detected script): same run as `run`, recorded under the given id.
+      let raw: any;
+      try { raw = JSON.parse(sub ?? ""); } catch { die("run-inline needs a task as JSON: {id, name, folder, steps}"); }
+      const task = migrateTask(raw) as Task;
+      if (!task || typeof task.id !== "string" || typeof task.name !== "string" || typeof task.folder !== "string") die("run-inline needs a task with id, name, folder and steps");
+      const problems = validateWorkflow(Array.isArray(task.steps) ? task.steps : []);
+      if (problems.length) die(problems[0]);
+      if (!flag("--wait") && !flag("--foreground")) return detach(["run-inline", sub!, "--wait"], { started: true, task: task.id });
+      await runNow(task, { wait: flag("--wait") });
+      return;
     }
 
     case "pause":
@@ -197,7 +232,7 @@ async function main() {
     }
 
     default:
-      console.log("usage: herdr-tasks daemon|ls|history|run|seen|next|service|version (see the header of src/cli.ts)");
+      console.log("usage: herdr-tasks daemon|ls|history|run|run-inline|seen|next|service|version (see the header of src/cli.ts)");
       process.exit(cmd ? 2 : 0);
   }
 }

@@ -1,22 +1,24 @@
-// Tasks: define what runs (a script, a shell command or an agent prompt), then run it now or schedule it, per folder.
+// Tasks: every task is a workflow (a trigger and steps: shell commands, agent prompts, saved tasks, approvals), drawn as a
+// canvas; run it now or schedule it, per folder.
 //
 // - Scripts are detected in the folder (package.json, Makefile, justfile, pyproject.toml); read-only.
-// - Command and prompt tasks are scheduled and run by one daemon, tools/tasks (CLI `herdr-tasks`): catch-up after sleep,
-//   overlap guard, history, pause. Prompts run headless (claude, agy) with a permission level, optionally in a new git worktree.
-// Definitions of commands/prompts are kept in ~/.config/herdr-app/data/tasks/tasks.json (store.js).
+// - Workflows are scheduled and run by one daemon, tools/tasks (CLI `herdr-tasks`): catch-up after sleep, overlap guard,
+//   history, pause. Prompt steps run headless (claude, agy) with a permission level, optionally in a new git worktree.
+// Definitions are kept in ~/.config/herdr-app/data/tasks/tasks.json (store.js); the legacy kinds are converted on read.
 // The panel runs only what you click or schedule; it runs nothing on open.
 
-import { View, div, svg, image } from "gpui-kit";
+import { View, div, svg, image, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import * as fs from "fs/promises";
-import { exec, home, theme, spaces, panes, focused, run, notify, shared, setShared, watchFolder, knownAgents, appHome, readTextFile, writeTextFile, settings } from "herdr";
+import { exec, home, theme, spaces, panes, focused, run, notify, shared, setShared, watchFolder, knownAgents, appHome, readTextFile, writeTextFile, settings, props } from "herdr";
 import { panel } from "./look.js";
 import { taskVisible, profileNameFor, TASKS_REL, tasksNote } from "./scope.js";
 import { tasksOn, readOn, writeOn } from "./machine-io.js";
 import { highlight } from "./highlight.js";
-import { assignIds, availableVars, insertionFor, validateSet } from "./sets.js";
+import { assignIds, availableVars, insertionFor, validateWorkflow, soleStep } from "./workflows.js";
+import { canvasModel, centerPct, edgesBetween, newDraft, normalizeParallel, keepLayer, insertAt, layerEnd, problemsByNode } from "./graph.js";
 import { DETECT_SCRIPT, parseRecords, detect } from "./detect.js";
-import { parseStore, serializeStore, newId, slug, tasksFor, upsert, remove, scheduled, validTask, isPinnedScript, togglePinScript } from "./store.js";
+import { parseStore, needsBackup, serializeStore, newId, slug, tasksFor, upsert, remove, scheduled, isPinnedScript, togglePinScript } from "./store.js";
 
 const PRESETS = [
   ["Hourly", "0 * * * *"],
@@ -63,18 +65,51 @@ const EFFORT_FALLBACK = ["low", "medium", "high", "xhigh", "max"];
 const WORKSPACES = [["worktree", "New worktree"], ["root", "Folder root"]];
 const CATCHUP = [["", "Use the default from Settings"], ["-1", "Only on time: skip it if missed"], ["30", "Run it if back within 30 min"], ["120", "Run it if back within 2 hours"], ["360", "Run it if back within 6 hours"], ["720", "Run it if back within 12 hours"], ["1440", "Run it if back within 24 hours"]];
 const PAGE = 6; // rows per page in the Inbox / Next feed
-const FINISHED = new Set(["done", "failed", "cancelled"]);
-const KINDS = [["command", "Command"], ["prompt", "Prompt"], ["set", "Set"]];
+const FINISHED = new Set(["done", "failed", "cancelled", "waiting"]);
+const BACKUP = "tasks.json.pre-workflows";
 const WHEN = [["always", "Always run this step"], ["prev_ok", "Only if the previous step succeeded"], ["prev_output", "Only if the previous step succeeded and printed something"]];
-const ON_FAIL = [["stop", "Stop the set (the remaining steps are skipped)"], ["continue", "Keep going (the set still ends as failed)"]];
-const CHIPS = [["all", "All"], ["script", "Scripts"], ["command", "Commands"], ["prompt", "Prompts"], ["set", "Sets"], ["scheduled", "Scheduled"]];
-const KIND_GLYPH = { script: "▸", command: "$", prompt: "✦", set: "⛓" };
+const ON_FAIL = [["stop", "Stop the workflow (the remaining steps are skipped)"], ["continue", "Keep going (the workflow still ends as failed)"]];
+const CHIPS = [["all", "All"], ["script", "Scripts"], ["workflow", "Workflows"], ["scheduled", "Scheduled"]];
 const tint = (c, a) => (/^#[0-9a-f]{6}$/i.test(c ?? "") ? c + a : c);
 const WC = "mods/workspace-chrome/";
-const KIND_ICON = { script: WC + "file-text.svg", command: WC + "terminal.svg", set: WC + "layers.svg" };
+const KIND_ICON = { script: WC + "file-text.svg", command: WC + "terminal.svg", workflow: "mods/dg-tasks/workflow.svg" };
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
+// Dashed lines between canvas layers are drawn with window.paint_path (the global `window`) when it is there; else, or if
+// building or painting a path throws, each line is a dashed 1px border on an absolutely positioned div (the same guard as
+// dg-changes history-view.js). Set FORCE_FALLBACK to true to always use the fallback.
+const FORCE_FALLBACK = false;
+const edgePaths = new Map();
+let paintBroken = false;
+const painter = () => (!FORCE_FALLBACK && !paintBroken && typeof window !== "undefined" && typeof window?.paint_path === "function" ? window : null);
+// One dashed line from the centre of card i of a (top) to the centre of card j of b (bottom), made once and kept.
+function edgePath(i, a, j, b) {
+  const key = `${i}/${a}/${j}/${b}`;
+  let p = edgePaths.get(key);
+  if (!p) {
+    p = PathBuilder.stroke(1.2).move_to(`${centerPct(i, a)}%`, 0).line_to(`${centerPct(j, b)}%`, "100%").dash_array([4, 4]).build();
+    if (edgePaths.size > 500) edgePaths.clear();
+    edgePaths.set(key, p);
+  }
+  return p;
+}
+
 const human = (cron) => PRESETS.find(([, c]) => c === cron)?.[0] ?? cron;
+const pad2 = (n) => String(n).padStart(2, "0");
+// An ISO time as "YYYY-MM-DD HH:mm" (local time), the form the editor's `at` field takes.
+const atText = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+// "YYYY-MM-DD HH:MM" in local time as an ISO string, or null when it is not a real time in that form.
+function parseAt(text) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})$/.exec(String(text ?? "").trim());
+  if (!m) return null;
+  const d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
+  return Number.isNaN(d.getTime()) || d.getMonth() !== +m[2] - 1 || d.getHours() !== +m[4] ? null : d.toISOString();
+}
+// The trigger of a scheduled task in words: the preset name or the cron, or "Once at YYYY-MM-DD HH:mm" (local time).
+function scheduleText(r) {
+  if (!r.schedule?.at) return human(r.schedule?.cron);
+  return `Once at ${atText(r.schedule.at)}`;
+}
 const tilde = (p) => (p && p.startsWith(home()) ? "~" + p.slice(home().length) : p ?? "");
 function ago(iso) {
   const s = (Date.now() - Date.parse(iso)) / 1000;
@@ -132,11 +167,15 @@ function openFileTab({ spaceId, path, root, name, on = null }) {
 
 export default class Tasks extends View {
   init(_props, cx) {
+    // The editor is this same mod opened as the only pane of its own tab (`edit` passes {editor: {id, folder, on, preset}}).
+    // It keeps the folder and machine it was opened for, instead of following the active space.
+    const ed = props() ? props().editor : null;
+    this.editor = ed && typeof ed === "object" ? ed : null;
     this.list = null; // `herdr-tasks ls`: { scheduler, paused_all, tasks: [{id, next, last, ...}] }
     this.runs = []; // `herdr-tasks history`: newest first
     this.store = parseStore("");
     this.scripts = [];
-    this.view = { kind: "list" }; // list | detail {task:{kind,id|name}} | form
+    this.view = { kind: "list" }; // list | detail {ref:{id}}; the editor is its own tab (renderEditor)
     this.chip = "all";
     this.showRead = false;
     this.feed = "inbox";
@@ -156,16 +195,17 @@ export default class Tasks extends View {
     this.handle = cx.focus_handle();
     this.stateDir = `${home()}/.local/state/herdr/tasks`;
     this.cmdFile = `${appHome()}/data/tasks/tasks.json`;
+    if (this.editor) { this.folder = this.editor.folder ?? null; this.on = this.editor.on ?? null; }
     cx.spawn(async (cx) => {
       this.bin = await this.locate();
       await this.refresh(cx);
-      this.watch(cx);
+      if (this.editor) { this.openEditor(cx); cx.notify(); } else this.watch(cx);
     });
     // Warm the agent probes in the background (async, never awaited by init) so the first "New task" opens ready.
     cx.spawn(async (cx) => { try { await this.loadAgents(); } catch {} cx.notify(); });
     cx.timer.every(30000, (cx) => this.refresh(cx));
     // Do not wait for the next render to notice a space switch: look every second (cheap, local data only).
-    cx.timer.every(1000, (cx) => { if (this.syncContext()) { cx.notify(); this.refresh(cx); } });
+    if (!this.editor) cx.timer.every(1000, (cx) => { if (this.syncContext()) { cx.notify(); this.refresh(cx); } });
   }
 
   async locate() {
@@ -181,6 +221,7 @@ export default class Tasks extends View {
 
   // Called on every render when the space or folder changed: drop what belongs to the old one right away.
   syncContext() {
+    if (this.editor) return false; // the editor stays on the folder and machine it was opened for
     const loc = location();
     if (loc.space === this.spaceId && loc.cwd === this.folder && loc.on === this.on) return false;
     this.spaceId = loc.space;
@@ -231,12 +272,14 @@ export default class Tasks extends View {
       const store = parseStore(storeText ?? "");
       if (!current()) { this.again = true; return; }
       this.store = store;
+      this.storeRaw = storeText ?? "";
       this.storeOn = on;
       this.gitRoot = gitRoot;
       this.scripts = scripts;
       if (folder) this.cache.set(JSON.stringify([on, folder]), { gitRoot, scripts });
       cx.notify(); // scripts and local tasks are ready; the scheduler below can take longer
-      if (on || this.bin) {
+      // The editor tab needs only the store: no schedule list, no history, so no second set of run toasts.
+      if ((on || this.bin) && !this.editor) {
         try {
           const [ls, hist] = await Promise.all([this.cli(["ls"]), this.cli(["history", "--limit", "300"])]);
           if (!current()) { this.again = true; return; }
@@ -253,9 +296,10 @@ export default class Tasks extends View {
     } catch (e) { this.error = String(e?.message ?? e); }
   }
 
-  // watchFolder is local only: a remote refreshes on the 30 s timer and after each action.
+  // watchFolder is local only: a remote refreshes on the 30 s timer and after each action. The store folder is watched
+  // too, so a workflow saved in the editor tab shows here at once.
   watch(cx) {
-    const dirs = [this.stateDir];
+    const dirs = [this.stateDir, `${appHome()}/data/tasks`];
     for (const dir of dirs) cx.spawn(async (cx) => {
       for (;;) { try { await watchFolder(dir); } catch { return; } await this.refresh(cx); }
     });
@@ -266,10 +310,13 @@ export default class Tasks extends View {
   announce() {
     const mode = this.settings?.notify ?? "failures";
     const ids = new Set(this.runs.map((r) => r.run_id + r.status));
-    if (this.known && mode !== "off") for (const r of this.runs) {
+    if (this.known) for (const r of this.runs) {
       if (this.known.has(r.run_id + r.status)) continue;
       // Toasts follow the selected space profile (the Inbox rule); a task whose folder no space uses is never hidden.
       if (!taskVisible(this.info(r.task)?.folder, spaces(), shared("space-folders"), shared("space-folders.profile") ?? null)) continue;
+      // A run waiting for approval always says so: it does not go on until someone approves it.
+      if (r.status === "waiting") { notify({ title: `${r.name ?? r.task} is waiting for approval`, body: r.reason ?? "", level: "info" }); continue; }
+      if (mode === "off") continue;
       const bad = r.status === "failed" || r.status === "missed";
       const late = r.status === "done" && (r.trigger === "catchup" || r.late_seconds > 0);
       const finished = bad || r.status === "done";
@@ -304,7 +351,13 @@ export default class Tasks extends View {
     return { rows, scripts, names: new Set(rows.map((r) => r.name)) };
   }
 
-  isScheduled(r) { return Boolean(r.schedule?.cron) && !r.paused; }
+  isScheduled(r) { return Boolean(r.schedule?.cron || r.schedule?.at) && !r.paused; }
+
+  // The run of a task that stopped at an approval step (its newest run, and none running), else null.
+  waitingRun(id) {
+    const last = this.runs.find((x) => x.task === id);
+    return last?.status === "waiting" ? last : null;
+  }
 
   // ---- actions ----
 
@@ -316,12 +369,24 @@ export default class Tasks extends View {
     });
   }
 
+  // True when the store was written; false when the store loaded is not this machine's (nothing is written then).
   async saveStore() {
-    if (this.storeOn !== this.on) return;
+    if (this.storeOn !== this.on) return false;
+    // Before the first write that converts legacy tasks, the raw file is copied to tasks.json.pre-workflows (once).
+    const backup = needsBackup(this.storeRaw ?? "");
+    const text = serializeStore(this.store);
     // A remote store is written whole (last write wins; one person edits it).
-    if (this.on) { await writeOn(exec, this.on, `${TASKS_REL}/tasks.json`, serializeStore(this.store)); return; }
-    await fs.mkdir(`${appHome()}/data/tasks`, { recursive: true });
-    await writeTextFile(this.cmdFile, serializeStore(this.store), await readTextFile(this.cmdFile));
+    if (this.on) {
+      if (backup && (await readOn(exec, this.on, `${TASKS_REL}/${BACKUP}`).catch(() => null)) === null) await writeOn(exec, this.on, `${TASKS_REL}/${BACKUP}`, this.storeRaw);
+      await writeOn(exec, this.on, `${TASKS_REL}/tasks.json`, text);
+    } else {
+      await fs.mkdir(`${appHome()}/data/tasks`, { recursive: true });
+      const bak = `${appHome()}/data/tasks/${BACKUP}`;
+      if (backup && (await readTextFile(bak).catch(() => null)) === null) await writeTextFile(bak, this.storeRaw, null);
+      await writeTextFile(this.cmdFile, text, await readTextFile(this.cmdFile));
+    }
+    this.storeRaw = text;
+    return true;
   }
 
   // The daemon re-reads the store on every tick (30 s), so saving it is all scheduling needs.
@@ -361,11 +426,27 @@ export default class Tasks extends View {
     this.act(cx, ["run", task.id], () => notify({ title: "Started", body: task.name, level: "info" }));
   }
 
-  // Resume a failed set at the step that failed, keeping the earlier steps' results (and the same worktree).
+  // Resume a failed workflow at the step that failed, keeping the earlier steps' results (and the same worktree).
   retryFrom(r, run, stepId, cx) {
     if (this.isRunning(r.id)) return;
     this.note = null;
     this.act(cx, ["run", r.id, "--from", stepId, "--retry-of", run.run_id], () => notify({ title: "Retrying", body: `${r.name} from ${stepId}`, level: "info" }));
+  }
+
+  // Let a run that waits at an approval step go on: the same run continues (`--approve` is `--from` for an approval step).
+  approve(r, run, stepId, cx) {
+    if (this.isRunning(r.id)) return;
+    this.note = null;
+    this.act(cx, ["run", r.id, "--from", stepId, "--retry-of", run.run_id, "--approve"], () => notify({ title: "Approved", body: r.name, level: "info" }));
+  }
+
+  // A detected script runs as a one-off one-step workflow through the daemon, so it follows the machine and shows in History.
+  runScript(s, cx) {
+    const key = `script:${s.source}:${s.name}`;
+    if (this.isRunning(key)) return;
+    this.note = null;
+    const task = { id: key, name: s.name, folder: s.dir ?? this.folder, steps: [{ id: "s1", kind: "command", command: s.command }] };
+    this.act(cx, ["run-inline", JSON.stringify(task)], () => notify({ title: "Started", body: s.name, level: "info" }));
   }
 
   openRunFile(run, cx) {
@@ -375,11 +456,12 @@ export default class Tasks extends View {
   }
 
   // The default run goes through the scheduler (Running… and History), like a scheduled occurrence. `inTab` runs a
-  // command in a terminal tab instead, outside the history.
+  // single-command workflow in a terminal tab instead, outside the history.
   runRow(r, cx, inTab = false) {
-    if (!inTab || r.kind !== "command") return this.runNow(r, cx);
+    const step = soleStep(r);
+    if (!inTab || step?.kind !== "command") return this.runNow(r, cx);
     const base = r.folder.startsWith("@") ? (this.folder || home()) : r.folder;
-    this.runInTab(r.name, r.command, r.cwd ? `${base}/${r.cwd}` : base, cx);
+    this.runInTab(r.name, step.command, step.cwd ? `${base}/${step.cwd}` : base, cx);
   }
 
   open(r, cx) {
@@ -388,56 +470,91 @@ export default class Tasks extends View {
     else { this.view = { kind: "detail", ref: { id: r.task } }; cx.notify(); }
   }
 
-  // ---- form ----
+  // ---- editor (its own tab) ----
 
+  // New and Edit open the editor as a tab of the active space: this same mod, as the only pane of that tab, with the task id,
+  // the folder and the machine in its props. `preset` fills a new workflow ({name, steps}) or picks the node to show first
+  // ({select: "trigger"}).
   edit(task, cx, preset = null) {
-    const t = task ?? { kind: "command", name: "", command: "", prompt: "", agent: "claude", model: "", workspace: "worktree", permission: "read-only", cwd: "", schedule: null, ...(preset ?? {}) };
-    const field = (value, placeholder) => {
-      const s = InputState.new({ placeholder, value: value ?? "" });
-      s.on("change", (_e, cx) => { this.preview(cx); cx.notify(); });
-      return s;
-    };
-    this.form = {
-      id: task?.id ?? null, step: preset?.step ?? 1, permission: t.permission ?? "read-only",
-      kind: ["prompt", "set"].includes(t.kind) ? t.kind : "command",
-      steps: (t.steps ?? []).reduce((acc, st) => (acc.push(this.stepEditor(st, acc.map((x) => x.id))), acc), []), agent: t.agent || "claude", workspace: t.workspace === "root" ? "root" : "worktree",
-      schedule: Boolean(t.schedule?.cron), original: task ? { ...task } : null,
-      effort: t.effort ?? "", global: task?.folder === "@*", profile: task?.folder?.startsWith("@") && task.folder !== "@*" ? task.folder.slice(1) : null,
-      name: field(t.name, "backup, nightly-tests, issue-triage"), cwd: field(t.cwd, "optional subfolder"),
-      cron: field(t.schedule?.cron ?? "0 9 * * 1-5", "0 9 * * 1-5"), model: field(t.model, "agent default"),
-      command: TextareaState.new({ placeholder: "A shell command, e.g. ./scripts/backup.sh --full", value: t.command ?? "" }),
-      prompt: TextareaState.new({ placeholder: "What should the agent do each time?", value: t.prompt ?? "" }),
-      result: null, seq: 0, error: null,
-      openId: null, catchUp: t.catchUpMinutes ? String(t.catchUpMinutes) : "",
-    };
-    this.form.command.set_auto_grow(3, 8);
-    this.form.prompt.set_auto_grow(4, 12);
-    this.view = { kind: "form" };
-    this.preview(cx);
-    cx.spawn(async (cx) => {
-      await this.loadAgents();
-      cx.notify();
-    });
-    this.preview(cx);
+    const space = spaces().find((s) => s.active);
+    if (!space) { notify({ title: "No active space", body: "", level: "warning" }); return; }
+    run("tab.new", { name: task ? `Edit ${task.name}` : "New workflow", space: space.id, mod: "dg-tasks", props: { editor: { id: task?.id ?? null, folder: this.folder, on: this.on, preset } } });
   }
 
-  // A set is a list of references to saved tasks, prompts and sets (live: editing the task changes the set; deleting it
-  // makes the set fail before it runs). Ids are fixed once given (`s1`, `s2`, ...) so references stay valid when steps move.
+  // Builds the editor state once the store has loaded: from the saved task, else from a new draft plus the preset.
+  openEditor(cx) {
+    const ed = this.editor;
+    const task = ed.id ? this.taskById(ed.id) : null;
+    if (ed.id && !task) { this.editorGone = true; return; }
+    const preset = ed.preset ?? {};
+    const src = task ?? { ...newDraft(), ...(preset.name ? { name: preset.name } : {}), ...(preset.steps?.length ? { steps: preset.steps } : {}) };
+    const field = (value, placeholder, onChange) => {
+      const s = InputState.new({ placeholder, value: value ?? "" });
+      s.on("change", (_e, cx) => { onChange?.(cx); cx.notify(); });
+      return s;
+    };
+    const steps = (src.steps ?? []).reduce((acc, st) => (acc.push(this.stepEditor(st, acc.map((x) => x.id))), acc), []);
+    const trigger = src.schedule?.at ? "at" : src.schedule?.cron ? "cron" : "manual";
+    this.form = {
+      id: task?.id ?? null, original: task, steps, trigger,
+      selected: preset.select === "trigger" ? "trigger" : steps[0]?.id ?? "trigger",
+      name: field(src.name, "backup, nightly-tests, issue-triage"),
+      cron: field(src.schedule?.cron ?? "0 9 * * 1-5", "0 9 * * 1-5", (cx) => this.preview(cx)),
+      at: field(src.schedule?.at ? atText(src.schedule.at) : "", "YYYY-MM-DD HH:MM"),
+      catchUp: src.catchUpMinutes ? String(src.catchUpMinutes) : "",
+      workspace: src.workspace === "root" ? "root" : "worktree",
+      global: task?.folder === "@*", profile: task?.folder?.startsWith("@") && task.folder !== "@*" ? task.folder.slice(1) : null,
+      result: null, seq: 0, error: null, openId: null, menu: null, checked: false, saving: false,
+    };
+    this.preview(cx);
+    cx.spawn(async (cx) => { await this.loadAgents(); cx.notify(); });
+  }
+
+  // Closes the editor's own tab. Without a tab id for this pane it says so and leaves the tab open.
+  closeEditor() {
+    const me = panes().find((p) => p.pane === props().pane);
+    if (!me?.tab) { notify({ title: "Could not close this tab", body: "Close it by hand.", level: "warning" }); return; }
+    run("tab.close", { id: me.tab, confirmed: true });
+  }
+
+  // One step of the editor. Every text state is made here, once, so switching the kind never makes state while rendering.
+  // Ids are fixed once given (`s1`, `s2`, ...) so references stay valid when steps move. A stored `workflow` step (a nested
+  // reference) is edited as a saved-task step.
   stepEditor(st, used = []) {
     let n = 1;
     while (used.includes(`s${n}`)) n++;
-    const typed = st.kind === "command" || st.kind === "prompt"; // older sets with text typed into the step: kept, read-only
-    return {
-      id: st.id ?? `s${n}`, ref: st.ref ?? null, legacy: typed ? st : null,
+    const notify_ = (s) => (s.on("change", (_e, cx) => cx.notify()), s);
+    const kind = st.kind === "workflow" ? "task" : ["command", "prompt", "task", "approval"].includes(st.kind) ? st.kind : "command";
+    const e = {
+      id: st.id ?? `s${n}`, kind, ref: st.ref ?? null, parallel: st.parallel === true,
       when: st.when ?? "always", onFailure: st.onFailure ?? "stop",
-      input: TextareaState.new({ placeholder: "Optional extra context for this prompt. Use the chips to pass an earlier result.", value: st.input ?? "" }),
+      agent: st.agent || this.agentList?.[0]?.id || "claude", effort: st.effort ?? "", permission: st.permission ?? "read-only",
+      command: notify_(TextareaState.new({ placeholder: "A shell command, e.g. ./scripts/backup.sh --full", value: st.command ?? "" })),
+      cwd: notify_(InputState.new({ placeholder: "optional subfolder", value: st.cwd ?? "" })),
+      prompt: notify_(TextareaState.new({ placeholder: "What should the agent do each time?", value: st.prompt ?? "" })),
+      model: notify_(InputState.new({ placeholder: "agent default", value: st.model ?? "" })),
+      input: notify_(TextareaState.new({ placeholder: "Optional extra context for this prompt. Use the chips to pass an earlier result.", value: st.input ?? "" })),
+      message: notify_(InputState.new({ placeholder: "Continue?", value: st.message ?? "" })),
     };
+    e.command.set_auto_grow(3, 8);
+    e.prompt.set_auto_grow(4, 12);
+    e.input.set_auto_grow(2, 8);
+    return e;
   }
 
+  // The steps as stored: only the fields of each step's kind.
   stepsOut(f) {
-    return f.steps.map((e) => e.legacy
-      ? { ...e.legacy, id: e.id, when: e.when, onFailure: e.onFailure }
-      : { id: e.id, kind: "task", ref: e.ref, when: e.when, onFailure: e.onFailure, ...(e.input.value().trim() ? { input: e.input.value() } : {}) });
+    return f.steps.map((e) => {
+      const common = { id: e.id, ...(e.when !== "always" ? { when: e.when } : {}), ...(e.kind !== "approval" ? { onFailure: e.onFailure } : {}), ...(e.parallel ? { parallel: true } : {}) };
+      if (e.kind === "approval") return { ...common, kind: "approval", ...(e.message.value().trim() ? { message: e.message.value().trim() } : {}) };
+      if (e.kind === "task") return { ...common, kind: "task", ref: e.ref, ...(e.input.value().trim() ? { input: e.input.value() } : {}) };
+      if (e.kind === "prompt") {
+        const model = e.model.value().trim();
+        return { ...common, kind: "prompt", prompt: e.prompt.value(), agent: e.agent, ...(model ? { model } : {}), ...(e.effort ? { effort: e.effort } : {}), permission: e.permission };
+      }
+      const cwd = e.cwd.value().trim().replace(/^\/+|\/+$/g, "");
+      return { ...common, kind: "command", command: e.command.value(), ...(cwd ? { cwd } : {}) };
+    });
   }
 
   taskById(id) {
@@ -445,31 +562,46 @@ export default class Tasks extends View {
     return null;
   }
 
-  // What a step produces, for the variable chips: a referenced command/script is "command", a prompt "prompt", a set "set".
+  // What a step produces, for the variable chips: a saved task is what its one step is (command or prompt), else a workflow.
   stepKind(e) {
-    if (e.legacy) return e.legacy.kind;
+    if (e.kind !== "task") return e.kind;
     const t = e.ref ? this.taskById(e.ref) : null;
-    return !t ? null : t.kind === "prompt" ? "prompt" : t.kind === "set" ? "set" : "command";
+    return !t ? null : soleStep(t)?.kind ?? "workflow";
   }
 
-  // True when `setId` is reachable from task `id` through set references (adding it would loop).
-  reaches(id, setId, seen = new Set()) {
-    if (id === setId) return true;
+  // True when `workflowId` is reachable from task `id` through workflow references (adding it would loop).
+  reaches(id, workflowId, seen = new Set()) {
+    if (id === workflowId) return true;
     if (seen.has(id)) return false;
     seen.add(id);
     const t = this.taskById(id);
-    return t?.kind === "set" && (t.steps ?? []).some((st) => st.ref && this.reaches(st.ref, setId, seen));
+    return t?.kind === "workflow" && (t.steps ?? []).some((st) => st.ref && this.reaches(st.ref, workflowId, seen));
   }
 
-  // A detected script is not a saved task and is not saved as one: the step carries the command itself (read-only in the set).
-  pickScript(f, sc, cx) {
+  // A detected script as a command step: its command, run in its subfolder of the active folder.
+  scriptStep(sc) {
     const dir = sc.dir && this.folder && sc.dir.startsWith(this.folder + "/") ? sc.dir.slice(this.folder.length + 1) : "";
-    f.steps.push(this.stepEditor({ kind: "command", command: sc.command, cwd: dir }, f.steps.map((x) => x.id)));
+    return { id: "s1", kind: "command", command: sc.command, ...(dir ? { cwd: dir } : {}) };
+  }
+
+  // A detected script is not a saved task and is not saved as one: the new step carries a copy of its command.
+  pickScript(f, sc, cx) {
+    const { id: _id, ...step } = this.scriptStep(sc);
+    this.addStep(f, step, cx);
+  }
+
+  // Adds a step where the open "+" menu points (a new layer, or alongside a layer), else at the end, and selects it.
+  addStep(f, step, cx) {
+    const at = f.menu ?? { index: f.steps.length, parallel: false };
+    const e = this.stepEditor(step, f.steps.map((x) => x.id));
+    f.steps = insertAt(f.steps, at.index, e, at.parallel && step.kind !== "approval");
+    f.selected = e.id;
+    f.menu = null;
     cx.notify();
   }
 
   pickable(f) {
-    return tasksFor(this.store, this.folder).filter((t) => t.id !== f.id && !(t.kind === "set" && f.id && this.reaches(t.id, f.id)));
+    return tasksFor(this.store, this.folder).filter((t) => t.id !== f.id && !(t.kind === "workflow" && f.id && this.reaches(t.id, f.id)));
   }
 
   // Auto-discovery. Herdr's table of runnable agents (`knownAgents`, including ones added in programs.json) is the
@@ -542,7 +674,7 @@ export default class Tasks extends View {
     const f = this.form;
     if (!f) return;
     const seq = ++f.seq;
-    if (!f.schedule || !(this.on || this.bin)) { f.result = null; return; }
+    if (f.trigger !== "cron" || !(this.on || this.bin)) { f.result = null; return; }
     cx.spawn(async (cx) => {
       let result;
       try {
@@ -555,43 +687,75 @@ export default class Tasks extends View {
     });
   }
 
+  // The trigger's problems: a bad cron (from the preview) or an `at` time that is not a time or not in the future.
+  triggerProblems(f) {
+    if (f.trigger === "cron") return f.result?.problem ? [f.result.problem] : [];
+    if (f.trigger !== "at") return [];
+    const iso = parseAt(f.at.value());
+    if (!iso) return ["Write the time as YYYY-MM-DD HH:MM."];
+    return Date.parse(iso) <= Date.now() ? ["Pick a time in the future."] : [];
+  }
+
+  // Everything Save checks, by node: `Step N:` problems go to step N, the trigger's to "trigger", the rest to "workflow".
+  editorProblems(f) {
+    const steps = this.stepsOut(f);
+    const problems = validateWorkflow(steps);
+    steps.forEach((s, i) => { if (s.kind === "task" && s.ref && !this.taskById(s.ref)) problems.push(`Step ${i + 1}: the chosen task no longer exists. Remove or replace it.`); });
+    const out = problemsByNode(problems, steps);
+    const trig = this.triggerProblems(f);
+    if (trig.length) out.trigger = trig;
+    const rest = [...(f.name.value().trim() ? [] : ["Give the workflow a name."]), ...(this.folder ? [] : ["No folder in the active space."])];
+    if (rest.length) out.workflow = [...rest, ...(out.workflow ?? [])];
+    return out;
+  }
+
+  // Save checks everything first; with any problem it saves nothing, marks the nodes and shows the first node with one.
+  // Then it writes the store and closes the tab.
   save(cx) {
     const f = this.form;
-    const name = f.name.value().trim();
-    const text = f.kind === "set" ? "set" : (f.kind === "prompt" ? f.prompt : f.command).value().trim();
-    if (!name) { f.error = "Give the task a name."; cx.notify(); return; }
-    if (!text) { f.error = f.kind === "prompt" ? "Write the prompt." : "Write the command."; cx.notify(); return; }
-    if (f.schedule && f.result?.problem) { f.error = f.result.problem; cx.notify(); return; }
-    const folder = this.folder, target = f.global ? "@*" : f.profile ? `@${f.profile}` : folder;
-    if (!folder) { f.error = "No folder in the active space."; cx.notify(); return; }
-    const steps = f.kind === "set" ? this.stepsOut(f) : null;
-    if (steps) {
-      const problems = validateSet(steps);
-      const gone = f.steps.findIndex((e) => !e.legacy && !this.taskById(e.ref));
-      if (gone >= 0 && !problems.length) problems.push(`Step ${gone + 1}: the chosen task no longer exists. Remove or replace it.`);
-      if (problems.length) { f.error = problems[0]; cx.notify(); return; }
+    if (!f || f.saving) return;
+    f.checked = true;
+    f.error = null;
+    const problems = this.editorProblems(f);
+    if (Object.keys(problems).length) {
+      const first = ["trigger", ...f.steps.map((e) => e.id)].find((k) => problems[k]);
+      if (first) f.selected = first;
+      cx.notify();
+      return;
     }
+    const steps = this.stepsOut(f);
+    const target = f.global ? "@*" : f.profile ? `@${f.profile}` : this.folder;
+    const old = f.original;
+    const schedule = f.trigger === "cron" ? { cron: f.cron.value().trim() } : f.trigger === "at" ? { at: parseAt(f.at.value()) } : null;
     const task = {
-      id: f.id ?? newId(), name, kind: f.kind, folder: undefined,
-      ...(f.kind === "set" ? { steps } : f.kind === "prompt"
-        ? { prompt: f.prompt.value(), agent: f.agent, model: f.model.value().trim(), effort: f.effort, workspace: f.workspace, permission: f.permission }
-        : { command: f.command.value(), cwd: f.cwd.value().trim().replace(/^\/+|\/+$/g, "") }),
-      schedule: f.schedule ? { cron: f.cron.value().trim() } : null,
-      ...(f.schedule && f.catchUp ? { catchUpMinutes: Number(f.catchUp) } : {}),
+      id: f.id ?? newId(), name: f.name.value().trim(), kind: "workflow", steps, schedule,
+      ...(steps.some((x) => x.kind === "prompt") ? { workspace: f.workspace } : {}),
+      ...(schedule && f.catchUp ? { catchUpMinutes: Number(f.catchUp) } : {}),
+      ...(old?.timeoutMinutes ? { timeoutMinutes: old.timeoutMinutes } : {}),
       paused: false,
-      ...(Object.values(this.store.folders).flat().find((x) => x.id === f.id)?.pinned ? { pinned: true } : {}),
+      ...(old?.pinned ? { pinned: true } : {}),
     };
-    delete task.folder;
+    f.saving = true;
     cx.spawn(async (cx) => {
       try {
-        if (!validTask({ ...task, command: task.command ?? task.prompt ?? "set" })) throw new Error("Incomplete task");
+        // The editor's copy of the store can be up to 30 s old (another tab or the panel may have saved since): read it again
+        // first, so this save does not undo theirs.
+        const text = this.on ? await readOn(exec, this.on, `${TASKS_REL}/tasks.json`).catch(() => null) : await readTextFile(this.cmdFile).catch(() => null);
+        if (text !== null) { this.store = parseStore(text); this.storeRaw = text; this.storeOn = this.on; }
         for (const k of Object.keys(this.store.folders)) if (k !== target && tasksFor(this.store, k).some((x) => x.id === task.id)) this.store = remove(this.store, k, task.id);
         this.store = upsert(this.store, target, task);
-        await this.saveStore();
-        this.view = { kind: "detail", ref: { id: task.id } };
-        this.form = null;
-      } catch (e) { f.error = String(e?.message ?? e); }
-      await this.refresh(cx);
+        if (!(await this.saveStore())) throw new Error("The task list of this machine has not loaded yet; try again.");
+        // Saved: if the tab stays open (it could not close), a second Save updates this task instead of adding another.
+        f.id = task.id;
+        f.original = { ...task, folder: target };
+        f.saving = false;
+        this.closeEditor();
+      } catch (e) {
+        f.saving = false;
+        f.error = String(e?.message ?? e);
+        await this.refresh(cx);
+      }
+      cx.notify();
     });
   }
 
@@ -599,9 +763,9 @@ export default class Tasks extends View {
 
   render(cx) {
     const t = theme();
+    if (this.editor) return this.renderEditor(t, cx);
     if (this.syncContext()) this.refresh(cx);
-    const body = this.view.kind === "form" && this.form ? this.renderForm(t, cx)
-      : this.view.kind === "detail" ? this.renderDetail(t, cx) : this.renderList(t, cx);
+    const body = this.view.kind === "detail" ? this.renderDetail(t, cx) : this.renderList(t, cx);
     return panel(t, { id: "tasks" }).text_color(t.foreground).text_size(13).track_focus(this.handle)
       .child(this.header(t, cx))
       .when(Boolean(this.list && !this.list.scheduler), (el) => el.child(this.banner(t, cx)))
@@ -739,7 +903,7 @@ export default class Tasks extends View {
     const back = this.view.kind !== "list";
     const where = `${this.on ?? "This computer"}${this.folder ? ` · ${this.folder.split("/").filter(Boolean).pop() ?? this.folder}` : ""}`;
     return h_flex().h(46).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
-      .when(back, (el) => el.child(this.iconButton("back", WC + "chevron-left.svg", "Back", (cx) => { this.view = { kind: "list" }; this.form = null; cx.notify(); }, t.muted)))
+      .when(back, (el) => el.child(this.iconButton("back", WC + "chevron-left.svg", "Back", (cx) => { this.view = { kind: "list" }; cx.notify(); }, t.muted)))
       .child(div().size(26).flex_none().flex().items_center().justify_center().rounded(8).bg(tint(t.accent, "1f"))
         .child(svg("mods/dg-tasks/tasks.svg").size(14).flex_none().text_color(t.accent)))
       .child(v_flex().flex_1().min_w(0)
@@ -754,11 +918,12 @@ export default class Tasks extends View {
       .child(this.button("start", "Start", t, (cx) => this.act(cx, ["service", "install"]), { solid: true }));
   }
 
-  // Status is the colour of the row's icon: yellow while running, red after a failure, green when scheduled.
+  // Status is the colour of the row's icon: yellow while running, accent while it waits for approval, red after a failure,
+  // green when scheduled.
   statusColor(r, t) {
     const last = r.info?.last;
     const failed = last?.status === "failed" || last?.status === "missed";
-    return this.isRunning(r.id) ? t.working : r.paused ? t.dim : failed ? t.ansi1 : this.isScheduled(r) ? t.ansi2 : t.muted;
+    return this.isRunning(r.id) ? t.working : this.waitingRun(r.id) ? t.accent : r.paused ? t.dim : failed ? t.ansi1 : this.isScheduled(r) ? t.ansi2 : t.muted;
   }
 
   // Schedule button icon: a thin clock, green when the task is scheduled.
@@ -766,14 +931,16 @@ export default class Tasks extends View {
     return svg("mods/dg-tasks/clock.svg").size(13).flex_none().text_color(on ? t.ansi2 : t.foreground);
   }
 
-  // The icon in front of a task: the agent's logo for a prompt, a glyph for a command.
+  // The icon in front of a task: the agent's logo for a workflow of one prompt step, a terminal for one command step,
+  // the workflow icon for the rest.
   kindIcon(r, t, colorOverride, size = 14, small = false) {
     const color = colorOverride ?? this.statusColor(r, t);
-    if (r.kind === "prompt") {
-      const logo = image(`icons/${r.agent === "agy" ? "antigravity" : "claude"}.svg`).size(small ? size : 16).flex_none();
+    const sole = soleStep(r) ?? r;
+    if (sole.kind === "prompt") {
+      const logo = image(`icons/${sole.agent === "agy" ? "antigravity" : "claude"}.svg`).size(small ? size : 16).flex_none();
       return small ? logo : div().size(28).flex_none().flex().items_center().justify_center().rounded(8).bg(tint(color, "1f")).child(logo);
     }
-    const icon = KIND_ICON[r.kind] ?? KIND_ICON.command;
+    const icon = KIND_ICON[soleStep(r)?.kind === "command" ? "command" : r.kind] ?? KIND_ICON.workflow;
     if (small) return svg(icon).size(size).flex_none().text_color(color);
     return div().size(28).flex_none().flex().items_center().justify_center().rounded(8).bg(tint(color, "1f"))
       .child(svg(icon).size(14).flex_none().text_color(color));
@@ -784,11 +951,11 @@ export default class Tasks extends View {
       .child(label).when(n > 0, (el) => el.child(div().px(5).rounded(4).bg(t.raised).child(String(n))));
   }
 
-  // The "running / paused / schedule · next / manual" text of a task row and of the detail title.
+  // The "running / waiting / paused / schedule · next / manual" text of a task row and of the detail title.
   statusText(r) {
     const nextIso = r.info?.next;
-    return this.isRunning(r.id) ? "running" : r.paused ? "paused"
-      : this.isScheduled(r) ? `${human(r.schedule.cron)}${nextIso ? ` · ${until(nextIso)}` : ""}` : "manual";
+    return this.isRunning(r.id) ? "running" : this.waitingRun(r.id) ? "waiting for approval" : r.paused ? "paused"
+      : this.isScheduled(r) ? `${scheduleText(r)}${nextIso ? ` · ${until(nextIso)}` : ""}` : "manual";
   }
 
   renderList(t, cx) {
@@ -839,7 +1006,7 @@ export default class Tasks extends View {
       .child(this.button("empty-new", "New task", t, (cx) => this.edit(null, cx), { solid: true })));
     else if (!others.length) col.child(div().px(14).py(4).text_size(12).text_color(t.dim).child("No tasks for this folder yet."));
     for (const r of others) col.child(this.taskRow(r, t));
-    if (this.chip !== "command" && this.chip !== "prompt" && this.chip !== "scheduled") {
+    if (this.chip !== "workflow" && this.chip !== "scheduled") {
       const restScripts = shownScripts.filter((s) => !pinnedScripts.includes(s));
       col.child(this.section("SCRIPTS", restScripts.length, t));
       if (!restScripts.length) col.child(div().px(14).py(4).text_size(12).text_color(t.dim).child("No package.json, Makefile, justfile or pyproject scripts found here."));
@@ -856,23 +1023,26 @@ export default class Tasks extends View {
     const pinned = isPinnedScript(this.store, this.folder, s);
     return h_flex().id(`script-${key}`).mx(8).my(3).px(10).py(8).gap(10).items_center().rounded(9).border_1().border_color(t.border).bg(t.surface ?? t.raised)
       .cursor_pointer().hover((s2) => s2.border_color(t.input))
-      .on_click((_e, cx) => { this.edit(null, cx, { kind: "command", name: s.name, command: s.command, step: 1 }); })
+      .on_click((_e, cx) => { this.edit(null, cx, { name: s.name, steps: [this.scriptStep(s)] }); })
       .child(this.kindIcon({ kind: "script" }, t, t.muted))
       .child(v_flex().flex_1().min_w(0).gap(4)
         .child(div().truncate().font_semibold().child(s.name))
         .child(h_flex().gap(5).items_center().min_w(0).overflow_hidden()
           .child(this.meta(null, s.source))
           .child(div().flex_1().min_w(0).text_size(10.5).text_color(t.dim).truncate().child(s.preview || s.command))))
-      .child(this.runPill(`srun-${key}`, false, (cx) => this.runInTab(s.name, s.command, s.dir, cx)))
+      .child(this.iconButton(`stab-${key}`, WC + "terminal.svg", "Run in new tab", (cx) => this.runInTab(s.name, s.command, s.dir, cx)))
+      .child(this.runPill(`srun-${key}`, this.isRunning(`script:${s.source}:${s.name}`), (cx) => this.runScript(s, cx)))
       .child(v_flex().gap(2).flex_none()
         .child(this.iconButton(`spin-${key}`, WC + "pin.svg", "Pin", (cx) => this.persist(cx, (st) => togglePinScript(st, this.folder, s)), pinned ? t.accent : t.muted))
-        .child(this.iconButton(`ssched-${key}`, "mods/dg-tasks/clock.svg", "Schedule", (cx) => this.edit(null, cx, { kind: "command", name: s.name, command: s.command, step: 2 }), t.muted)));
+        .child(this.iconButton(`ssched-${key}`, "mods/dg-tasks/clock.svg", "Schedule", (cx) => this.edit(null, cx, { name: s.name, steps: [this.scriptStep(s)], select: "trigger" }), t.muted)));
   }
 
   taskRow(r, t) {
     const running = this.isRunning(r.id);
     const sub = this.statusText(r);
-    const detail = r.kind === "set" ? (r.steps ?? []).map((x) => { const t0 = x.kind === "task" ? this.taskById(x.ref) : null; return x.kind === "task" ? (t0 ? t0.name : "⚠ deleted") : x.kind === "prompt" ? "✦" : "$"; }).join(" → ") + ` · ${(r.steps ?? []).length} steps` : r.kind === "prompt" ? `${r.agent ?? "claude"}${r.model ? " · " + r.model : ""} · ${(r.prompt ?? "").replace(/\s+/g, " ")}` : (r.command ?? "").replace(/\s+/g, " ");
+    const sole = soleStep(r);
+    const detail = sole?.kind === "prompt" ? `${sole.agent ?? "claude"}${sole.model ? " · " + sole.model : ""} · ${(sole.prompt ?? "").replace(/\s+/g, " ")}` : sole ? (sole.command ?? "").replace(/\s+/g, " ")
+      : (r.steps ?? []).map((x) => { const t0 = x.kind === "task" ? this.taskById(x.ref) : null; return x.kind === "task" ? (t0 ? t0.name : "⚠ deleted") : x.kind === "approval" ? "Approval" : x.kind === "prompt" ? "✦" : "$"; }).join(" → ") + ` · ${(r.steps ?? []).length} steps`;
     const scheduled = this.isScheduled(r) && !r.paused;
     return h_flex().id(`task-${r.id}`).mx(8).my(3).px(10).py(8).gap(10).items_center().rounded(9).border_1().border_color(t.border).bg(t.surface ?? t.raised)
       .cursor_pointer().hover((s) => s.border_color(t.input))
@@ -886,18 +1056,18 @@ export default class Tasks extends View {
       .child(this.runPill(`run-${r.id}`, running, (cx) => this.runRow(r, cx)))
       .when(r.source === "task", (el) => el.child(v_flex().gap(2).flex_none()
         .child(this.iconButton(`pin-${r.id}`, WC + "pin.svg", "Pin", (cx) => this.togglePin(r, cx), r.pinned ? t.accent : t.muted))
-        .child(this.iconButton(`sched-${r.id}`, "mods/dg-tasks/clock.svg", "Schedule", (cx) => this.edit(r, cx, { step: 2 }), scheduled ? t.ansi2 : t.muted))));
+        .child(this.iconButton(`sched-${r.id}`, "mods/dg-tasks/clock.svg", "Schedule", (cx) => this.edit(r, cx, { select: "trigger" }), scheduled ? t.ansi2 : t.muted))));
   }
 
   // One compact line per run: dot, name, what happened (error or duration), status, age.
   inboxRow(r, t) {
-    const color = r.status === "done" ? t.ansi2 : r.status === "failed" ? t.ansi1 : t.dim;
+    const color = r.status === "done" ? t.ansi2 : r.status === "failed" ? t.ansi1 : r.status === "waiting" ? t.accent : t.dim;
     const info = r.error || r.reason || (Number.isFinite(r.seconds) ? duration(r.seconds) : "");
     const task = this.taskById(r.task);
     return h_flex().id(`inbox-${r.run_id}`).mx(8).px(8).h(24).gap(6).items_center().rounded(6).text_size(12).cursor_pointer().hover((s) => s.bg(t.hover)).when(Boolean(r.seen), (el) => el.opacity(0.6))
       .on_click((_e, cx) => this.open(r, cx))
       .child(div().w(14).flex_none().flex().items_center().justify_center()
-        .child(task?.kind === "prompt" || task?.kind === "set" ? this.kindIcon(task, t, color, 13, true) : div().size(6).rounded(3).flex_none().bg(color)))
+        .child(task && soleStep(task)?.kind !== "command" ? this.kindIcon(task, t, color, 13, true) : div().size(6).rounded(3).flex_none().bg(color)))
       .child(div().w(96).flex_none().truncate().child(r.name ?? r.task))
       .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(info))
       .child(div().flex_none().text_size(11).text_color(color).child(r.status))
@@ -909,7 +1079,7 @@ export default class Tasks extends View {
       .on_click((_e, cx) => { this.view = { kind: "detail", ref: { id: r.id } }; cx.notify(); })
       .child(div().w(14).flex_none().flex().items_center().justify_center().child(this.kindIcon(r, t, t.muted, 13, true)))
       .child(div().flex_1().min_w(0).truncate().child(r.name))
-      .child(div().flex_none().text_size(11).text_color(t.dim).child(human(r.schedule.cron)))
+      .child(div().flex_none().text_size(11).text_color(t.dim).child(scheduleText(r)))
       .child(div().flex_none().text_size(11).text_color(t.foreground).child(until(r.info.next)));
   }
 
@@ -929,37 +1099,20 @@ export default class Tasks extends View {
     const scheduleOn = scheduledNow && !r.paused;
     const cardBg = t.surface ?? t.raised;
     const moreOpen = this.runMenu === r.id;
+    const sole = soleStep(r);
+    const hasPrompt = (r.steps ?? []).some((x) => x.kind === "prompt");
     const fields = [
-      ["Kind", r.kind === "prompt" ? "Agent prompt" : r.kind === "set" ? "Set of steps" : "Shell command"],
-      ["Folder", r.folder === "@*" ? "Global (all projects)" : r.folder.startsWith("@") ? `All ${profileName(r.folder.slice(1))} projects` : tilde(r.folder)],
-      ...(r.kind === "command" && r.cwd ? [["Subfolder", r.cwd]] : []),
-      ["Schedule", r.schedule ? `${human(r.schedule.cron)}${r.paused ? " (paused)" : ""}` : "manual only", scheduleOn ? t.ansi2 : r.paused ? t.dim : null],
+      ["Trigger", r.schedule ? `${scheduleText(r)}${r.paused ? " (paused)" : ""}` : "manual only", scheduleOn ? t.ansi2 : r.paused ? t.dim : null],
       ...(r.info?.next && scheduledNow ? [["Next", until(r.info.next)]] : []),
-      ...(r.kind === "prompt" ? [["Agent", `${r.agent ?? "claude"}${r.model ? " · " + r.model : ""}`], ["Permission", r.permission ?? "read-only"], ["Runs in", r.workspace === "root" ? "folder root" : "new worktree"]] : []),
-      ...(r.kind === "prompt" && r.effort ? [["Effort", r.effort]] : []),
+      ["Folder", r.folder === "@*" ? "Global (all projects)" : r.folder.startsWith("@") ? `All ${profileName(r.folder.slice(1))} projects` : tilde(r.folder)],
+      ...(hasPrompt ? [["Runs in", r.workspace === "worktree" ? "new worktree" : "folder root"]] : []),
+      ["Steps", String((r.steps ?? []).length)],
     ];
-    const caption = r.kind === "set" ? this.section("STEPS", (r.steps ?? []).length, t) : this.section(r.kind === "prompt" ? "PROMPT" : "COMMAND", 0, t);
-    const chip = (text) => div().flex_none().px(5).rounded(4).bg(t.raised).text_size(10).text_color(t.dim).child(text);
+    const caption = this.section("STEPS", (r.steps ?? []).length, t);
     const codeBox = () => div().mx(8).my(3).p(10).rounded(7).bg(t.background).border_1().border_color(t.border).text_size(12);
-    const code = r.kind === "set"
-      ? v_flex().children((r.steps ?? []).map((x, i) => {
-          const ref = x.kind === "task" ? this.taskById(x.ref) : null;
-          const missing = x.kind === "task" && !ref;
-          const name = x.kind === "task" ? (ref ? ref.name : "task deleted") : x.kind === "prompt" ? "prompt typed in the set" : "command typed in the set";
-          const icon = x.kind === "task" ? (ref ? this.kindIcon(ref, t, t.muted, 13, true) : svg(WC + "file-text.svg").size(13).flex_none().text_color(t.ansi1))
-            : x.kind === "prompt" ? this.kindIcon({ kind: "prompt", agent: "claude" }, t, t.muted, 13, true) : svg(WC + "terminal.svg").size(13).flex_none().text_color(t.muted);
-          return v_flex().mx(8).my(2).px(8).py(6).gap(4).rounded(7).border_1().border_color(t.border).bg(cardBg).text_size(12)
-            .child(h_flex().gap(8).items_center()
-              .child(div().size(18).flex_none().flex().items_center().justify_center().rounded(5).bg(t.raised).text_size(10.5).text_color(t.dim).child(String(i + 1)))
-              .child(icon)
-              .child(div().flex_1().min_w(0).truncate().text_color(missing ? t.ansi1 : t.foreground).child(name))
-              .child(div().flex_none().text_size(10.5).text_color(t.dim).child(`[${x.id}]`))
-              .when(Boolean(i && x.when && x.when !== "always"), (el) => el.child(chip(x.when === "prev_ok" ? "if previous ok" : "if previous printed")))
-              .when(x.onFailure === "continue", (el) => el.child(chip("continues on failure"))))
-            .when(Boolean(x.input), (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(x.input)));
-        }))
-      : r.kind === "prompt" ? codeBox().text_color(t.muted).child(r.prompt || "(no prompt)")
-        : r.command ? codeBox().font_family(settings().font_family ?? "JetBrains Mono").child(colored(r.command, t)) : codeBox().text_color(t.muted).child("(no command)");
+    // The canvas shows each step in a few lines; the one command or the one prompt of a single-step workflow is shown whole below it.
+    const code = sole?.kind === "command" ? codeBox().font_family(settings().font_family ?? "JetBrains Mono").child(colored(sole.command, t))
+      : sole?.kind === "prompt" ? codeBox().text_color(t.muted).child(sole.prompt || "(no prompt)") : null;
     return v_flex().pb(10)
       .child(h_flex().px(14).pt(12).gap(10).items_center().child(this.kindIcon(r, t))
         .child(v_flex().flex_1().min_w(0).gap(4)
@@ -967,14 +1120,14 @@ export default class Tasks extends View {
           .child(h_flex().child(this.meta("mods/dg-tasks/clock.svg", this.statusText(r))))))
       .child(h_flex().px(14).pt(10).pb(4).gap(2).items_center()
         .child(h_flex().gap(1)
-          .child(this.runPill("d-run", running, (cx) => { this.runMenu = null; this.runRow(r, cx); }, running ? "Running…" : "Run").when(r.kind === "command", (el) => el.rounded_l(7).rounded_r(0)))
-          .when(r.kind === "command", (el) => el.child(h_flex().id("d-run-more").w(24).h(24).flex_none().items_center().justify_center().rounded_r(7)
+          .child(this.runPill("d-run", running, (cx) => { this.runMenu = null; this.runRow(r, cx); }, running ? "Running…" : "Run").when(sole?.kind === "command", (el) => el.rounded_l(7).rounded_r(0)))
+          .when(sole?.kind === "command", (el) => el.child(h_flex().id("d-run-more").w(24).h(24).flex_none().items_center().justify_center().rounded_r(7)
             .bg(tint(t.accent, moreOpen ? "33" : "1a")).cursor_pointer().hover((s) => s.bg(tint(t.accent, "33")))
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
             .on_click((_e, cx) => { this.runMenu = this.runMenu === r.id ? null : r.id; cx.notify(); })
             .child(svg(WC + "chevron-down.svg").size(12).flex_none().text_color(t.accent)))))
         .child(div().flex_1())
-        .when(manage, (el) => el.child(this.iconButton("d-sched", "mods/dg-tasks/clock.svg", r.schedule ? "Reschedule" : "Schedule", (cx) => this.edit(r, cx, { step: 2 }), scheduleOn ? t.ansi2 : t.muted)))
+        .when(manage, (el) => el.child(this.iconButton("d-sched", "mods/dg-tasks/clock.svg", r.schedule ? "Reschedule" : "Schedule", (cx) => this.edit(r, cx, { select: "trigger" }), scheduleOn ? t.ansi2 : t.muted)))
         .when(Boolean(r.schedule), (el) => el.child(this.iconButton("d-pause", "mods/dg-tasks/pause.svg", r.paused ? "Resume" : "Pause", (cx) => this.togglePause(r, cx), r.paused ? t.accent : t.muted)))
         .when(manage, (el) => el.child(this.iconButton("d-pin", WC + "pin.svg", r.pinned ? "Unpin" : "Pin", (cx) => this.togglePin(r, cx), r.pinned ? t.accent : t.muted)))
         .when(manage, (el) => el.child(this.iconButton("d-edit", WC + "square-pen.svg", "Edit", (cx) => this.edit(r, cx), t.muted)))
@@ -985,7 +1138,7 @@ export default class Tasks extends View {
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => this.remove(r, deleting, cx))
             .child(svg("mods/dg-tasks/trash.svg").size(11).flex_none().text_color(t.ansi1)).child("Confirm delete")
           : this.iconButton("d-del", "mods/dg-tasks/trash.svg", "Delete", (cx) => this.remove(r, deleting, cx), t.ansi1)))
-      .when(r.kind === "command" && moreOpen, (el) => el.child(
+      .when(sole?.kind === "command" && moreOpen, (el) => el.child(
         v_flex().mx(14).my(2).p(4).rounded(8).bg(t.popover).border_1().border_color(t.border).child(
           h_flex().id("d-run-tab").h(28).px(8).gap(8).items_center().rounded(5).text_size(12).cursor_pointer()
             .hover((x) => x.bg(t.hover)).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -999,7 +1152,8 @@ export default class Tasks extends View {
           .child(div().w(78).flex_none().text_color(t.dim).child(k))
           .child(div().flex_1().min_w(0).truncate().text_color(color ?? t.foreground).child(v || "—")))))
       .child(caption)
-      .child(code)
+      .child(this.renderCanvas(r, t, cx))
+      .when(Boolean(code), (el) => el.child(code))
       .child(this.section("HISTORY", history.length, t))
       .child(v_flex().mx(8).my(3).p(4).gap(1).rounded(9).border_1().border_color(t.border).bg(cardBg)
         .when(!history.length && !running, (el) => el.child(div().px(6).py(4).text_size(12).text_color(t.dim).child("No runs yet.")))
@@ -1007,8 +1161,8 @@ export default class Tasks extends View {
           .child(div().size(6).flex_none().rounded(3).bg(t.working))
           .child(div().text_color(t.working).child("Running…"))))
         .children(history.map((h) => {
-          const c = h.status === "done" ? t.ansi2 : h.status === "failed" ? t.ansi1 : t.dim;
-          const failedStep = r.kind === "set" && h.status === "failed" ? (h.run.steps ?? []).find((x) => x.status === "failed")?.id : null;
+          const c = h.status === "done" ? t.ansi2 : h.status === "failed" ? t.ansi1 : h.status === "waiting" ? t.accent : t.dim;
+          const failedStep = (r.steps ?? []).length > 1 && h.status === "failed" ? (h.run.steps ?? []).find((x) => x.status === "failed")?.id : null;
           return h_flex().id(`h-${h.key}`).h(26).px(6).gap(8).items_center().rounded(6).text_size(11.5).cursor_pointer()
             .when(h.status === "failed", (el) => el.bg(tint(t.ansi1, "14"))).hover((s) => s.bg(t.hover))
             .on_click((_e, cx) => this.open(h.run, cx))
@@ -1019,6 +1173,112 @@ export default class Tasks extends View {
             .child(div().w(52).flex_none().flex().justify_end().text_color(t.dim).child(ago(h.at)))
             .when(Boolean(failedStep), (el) => el.child(this.runPill(`retry-${h.key}`, false, (cx) => this.retryFrom(r, h.run, failedStep, cx), `Retry from ${failedStep}`)));
         })));
+  }
+
+  // ---- canvas ----
+
+  // The icon tile of a node: a lucide icon by kind, or the agent's logo.
+  nodeIcon(n, t) {
+    const tile = (child) => div().size(20).flex_none().flex().items_center().justify_center().rounded(6).bg(t.raised).child(child);
+    if (n.icon.startsWith("agent:")) return tile(image(`icons/${n.icon.slice(6) === "agy" ? "antigravity" : "claude"}.svg`).size(13).flex_none());
+    const [path, color] = n.icon === "trigger" ? ["mods/dg-tasks/zap.svg", t.muted] : n.icon === "approval" ? ["mods/dg-tasks/user-check.svg", t.muted]
+      : n.icon === "workflow" ? ["mods/dg-tasks/workflow.svg", t.muted] : n.icon === "missing" ? [WC + "file-text.svg", t.ansi1] : [WC + "terminal.svg", t.muted];
+    return tile(svg(path).size(13).flex_none().text_color(color));
+  }
+
+  // The dashed lines from one layer of `a` cards to the next layer of `b` cards: a band between the two rows.
+  canvasBand(a, b, t) {
+    const band = div().relative().w_full().h(26);
+    const w = painter();
+    if (w) {
+      try {
+        for (const [i, j] of edgesBetween(a, b)) band.child(w.paint_path(edgePath(i, a, j, b), t.dim).absolute().top(0).left(0).size_full());
+        return band;
+      } catch { paintBroken = true; }
+    }
+    const fallback = div().relative().w_full().h(26);
+    for (let j = 0; j < b; j++) fallback.child(div().absolute().top(0).h_full().left(`${centerPct(j, b)}%`).w(0).border_l(1).border_dashed().border_color(t.dim));
+    return fallback;
+  }
+
+  // A workflow drawn as cards: the trigger, then one row per layer of steps. Each card shows its last status and, for a skipped
+  // or failed step, why. The approval card holds the Approve pill. In Detail the cards do not react to clicks. In the editor
+  // (`opts.editor` = {f, problems}) a click selects a card, a card with problems is red, and "+" buttons add steps: one on
+  // each band between layers and after the last layer (a new layer), one at the end of a row (a step alongside).
+  renderCanvas(r, t, cx, opts = {}) {
+    const ed = opts.editor ?? null;
+    const lastRun = this.runs.find((x) => x.task === r.id && FINISHED.has(x.status)) ?? null;
+    const model = canvasModel({ task: r, lastRun, running: this.isRunning(r.id), taskById: (id) => this.taskById(id), scheduleText: opts.scheduleText ?? scheduleText });
+    const dot = (status) => {
+      const filled = { done: t.ansi2, failed: t.ansi1, waiting: t.accent, running: t.working, skipped: t.dim }[status];
+      return filled ? div().size(10).flex_none().rounded(5).bg(filled) : div().size(10).flex_none().rounded(5).border_1().border_color(t.dim);
+    };
+    const card = (n) => {
+      const bad = n.missing || Boolean(ed?.problems[n.key]?.length);
+      const el = v_flex().id(`node-${n.key}`).p(10).gap(6).rounded(12).border_1().border_color(bad ? t.ansi1 : ed?.f.selected === n.key ? t.accent : t.border).bg(t.surface ?? t.raised)
+        .child(h_flex().gap(6).items_center().child(this.nodeIcon(n, t))
+          .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_semibold().child(n.title))
+          .child(dot(n.status)))
+        .child(div().text_size(12).text_color(n.text ? t.muted : t.dim).max_h(34).overflow_hidden().child(n.text || (ed ? "Empty: fill it in on the right" : "")));
+      if (n.reason) el.child(div().truncate().text_size(11).text_color(t.dim).child(n.reason));
+      if (n.type === "approval") {
+        const waiting = n.status === "waiting" && lastRun;
+        const pill = h_flex().id(`approve-${n.stepId}`).h(24).px(8).items_center().justify_center().rounded(7).text_size(12).font_medium();
+        el.child(h_flex().child(waiting
+          ? pill.bg(t.foreground).text_color(t.background).cursor_pointer().hover((s) => s.opacity(0.85))
+            .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => this.approve(r, lastRun, n.stepId, cx)).child("Approve")
+          : pill.bg(t.raised).text_color(t.dim).tooltip("Waits here when the workflow reaches this step").child("Approve")));
+      }
+      if (ed) el.cursor_pointer().hover((s) => s.border_color(bad ? t.ansi1 : t.accent)).on_click((_e, cx) => { ed.f.selected = n.key; ed.f.openId = null; cx.notify(); });
+      return el;
+    };
+    // A 20 px "+" circle; it opens the add menu for its place (`index` in the steps, alongside the layer above or not).
+    const plus = (id, index, parallel) => div().id(id).size(20).flex_none().flex().items_center().justify_center().rounded(10)
+      .bg(ed.f.menu?.key === id ? t.accent : t.raised).text_color(ed.f.menu?.key === id ? t.background : t.muted).border_1().border_color(t.border)
+      .text_size(13).cursor_pointer().hover((s) => s.border_color(t.accent)).tooltip(parallel ? "Add a step alongside" : "Add a step here")
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { ed.f.menu = ed.f.menu?.key === id ? null : { key: id, index, parallel }; cx.notify(); })
+      .child("+");
+    const steps = r.steps ?? [];
+    const frame = v_flex().mx(8).my(3).px(10).py(14).rounded(12).border_1().border_color(t.border).bg(t.canvas ?? t.background).when(Boolean(opts.width), (el) => el.w(opts.width));
+    model.layers.forEach((layer, k) => {
+      if (k > 0) {
+        const band = this.canvasBand(model.layers[k - 1].length, layer.length, t);
+        // The "+" on the band adds a layer after layer k - 1 (canvas layer 0 is the trigger).
+        if (ed) band.child(div().absolute().top(3).left("50%").ml(-10).child(plus(`add-${k - 1}`, layerEnd(steps, k - 2), false)));
+        frame.child(band);
+        if (ed?.f.menu?.key === `add-${k - 1}`) frame.child(this.addMenu(ed.f, t));
+      }
+      const row = h_flex().w_full().gap(8).justify_center()
+        .children(layer.map((n) => (layer.length === 1 ? card(n).w("72%") : card(n).flex_1().min_w(0))));
+      const side = `add-side-${k}`;
+      if (ed && k > 0 && layer.length < 3 && !layer.some((n) => n.type === "approval")) row.child(div().flex_none().self_center().child(plus(side, layerEnd(steps, k - 1), true)));
+      frame.child(row);
+      if (ed?.f.menu?.key === side) frame.child(this.addMenu(ed.f, t));
+    });
+    if (ed) {
+      const k = model.layers.length;
+      frame.child(h_flex().w_full().h(30).items_end().justify_center().child(plus(`add-${k - 1}`, steps.length, false)));
+      if (ed.f.menu?.key === `add-${k - 1}`) frame.child(this.addMenu(ed.f, t));
+    }
+    return frame;
+  }
+
+  // The menu of a "+": what the new step is. A detected script adds a copy of its command; Approval is not offered alongside.
+  addMenu(f, t) {
+    const at = f.menu;
+    const entry = (id, icon, label, note, pick) => h_flex().id(id).h(28).px(8).gap(8).items_center().rounded(5).text_size(12).cursor_pointer()
+      .hover((x) => x.bg(t.hover)).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => pick(cx))
+      .child(icon).child(div().flex_1().min_w(0).truncate().child(label))
+      .when(Boolean(note), (el) => el.child(div().flex_none().text_size(10).text_color(t.dim).child(note)));
+    const ico = (path) => svg(path).size(13).flex_none().text_color(t.muted);
+    const menu = v_flex().id("add-menu").mx(30).my(4).p(4).rounded(8).bg(t.popover).border_1().border_color(t.border)
+      .child(entry("add-command", ico(WC + "terminal.svg"), "Command", null, (cx) => this.addStep(f, { kind: "command", command: "" }, cx)))
+      .child(entry("add-prompt", image("icons/claude.svg").size(13).flex_none(), "Prompt", "an agent", (cx) => this.addStep(f, { kind: "prompt", prompt: "" }, cx)))
+      .child(entry("add-task", ico("mods/dg-tasks/workflow.svg"), "Saved task", "pick it on the right", (cx) => this.addStep(f, { kind: "task" }, cx)));
+    if (!at?.parallel) menu.child(entry("add-approval", ico("mods/dg-tasks/user-check.svg"), "Approval", "waits for Approve", (cx) => this.addStep(f, { kind: "approval" }, cx)));
+    for (const sc of this.scripts) menu.child(entry(`add-script-${sc.source}-${sc.name}`, ico(WC + "file-text.svg"), sc.name, `script · ${sc.source}`, (cx) => this.pickScript(f, sc, cx)));
+    return menu;
   }
 
   togglePin(r, cx) {
@@ -1036,120 +1296,176 @@ export default class Tasks extends View {
     this.persist(cx, (st) => remove(st, r.folder, r.id));
   }
 
-  renderStep(f, e, i, t, cx, label, input, area) {
-    const ref = e.legacy ? null : this.taskById(e.ref);
-    const kind = this.stepKind(e);
-    const vars = availableVars(this.stepsOut(f).map((x, j) => ({ ...x, kind: this.stepKind(f.steps[j]) ?? "command" })), i);
-    const move = (d) => (cx) => { const j = i + d; if (j < 0 || j >= f.steps.length) return; [f.steps[i], f.steps[j]] = [f.steps[j], f.steps[i]]; cx.notify(); };
-    const title = e.legacy ? `${e.legacy.kind === "prompt" ? "Prompt" : "Command"} typed in the set (read-only)` : ref ? ref.name : "Task deleted";
-    const card = this.formCard(`step-${e.id}`).gap(6).border_color(ref || e.legacy ? t.border : t.ansi1)
+  // The small pieces of the side panel: a caption, a framed input, a framed textarea.
+  editorBits(t) {
+    const label = (s) => div().text_size(11).font_semibold().text_color(t.dim).child(s);
+    const input = (state) => this.fieldFrame().child(Input.new(state).w_full().h_full().text_size(12).text_color(t.foreground));
+    const area = (state) => div().p(8).rounded(7).border_1().border_color(t.input).bg(t.background).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Textarea.new(state).w_full().text_size(12));
+    return { label, input, area };
+  }
+
+  // The editor tab: a toolbar (name, problem count, Cancel, Save), the canvas on the left (cards to select, "+" to add) and
+  // the side panel of the selected card on the right. Problems are marked only after the first Save, so a new draft is not red.
+  renderEditor(t, cx) {
+    const root = v_flex().id("tasks-editor").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13).track_focus(this.handle);
+    const f = this.form;
+    if (!f) return root.child(div().p(14).text_color(t.dim).child(this.editorGone ? "This task is gone: it was deleted, or it is saved on another machine." : "Loading…"));
+    const problems = f.checked ? this.editorProblems(f) : {};
+    const count = Object.values(problems).reduce((n, list) => n + list.length, 0);
+    const where = `${this.on ?? "This computer"}${this.folder ? ` · ${this.folder.split("/").filter(Boolean).pop() ?? this.folder}` : ""}`;
+    const toolbar = h_flex().h(46).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
+      .child(div().size(26).flex_none().flex().items_center().justify_center().rounded(8).bg(tint(t.accent, "1f"))
+        .child(svg("mods/dg-tasks/workflow.svg").size(14).flex_none().text_color(t.accent)))
+      .child(div().w(260).flex_none().child(this.fieldFrame().border_color(problems.workflow ? t.ansi1 : t.input)
+        .child(Input.new(f.name).w_full().h_full().text_size(12).text_color(t.foreground))))
+      .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(where))
+      .when(count > 0, (el) => el.child(div().id("e-problems").flex_none().text_size(12).text_color(t.ansi1)
+        .tooltip((problems.workflow ?? []).join("\n") || "Each problem is marked on its card")
+        .child(count === 1 ? "1 problem" : `${count} problems`)))
+      .child(this.button("e-cancel", "Cancel", t, () => this.closeEditor()))
+      .child(this.button("e-save", f.saving ? "Saving…" : "Save", t, (cx) => this.save(cx), { solid: true }));
+    // The canvas draws the editor's state as a task; the trigger card shows the time as typed.
+    const draft = {
+      id: f.id ?? "", name: f.name.value(), paused: false, steps: this.stepsOut(f),
+      schedule: f.trigger === "cron" ? { cron: f.cron.value().trim() } : f.trigger === "at" ? { at: f.at.value() } : null,
+    };
+    const triggerText = () => (f.trigger === "at" ? `Once at ${f.at.value().trim() || "…"}` : human(f.cron.value().trim()));
+    const canvas = div().id("e-canvas").flex_1().min_w(0).h_full().overflow_y_scrollbar()
+      .child(h_flex().w_full().justify_center().py(10).child(this.renderCanvas(draft, t, cx, { width: 560, editor: { f, problems }, scheduleText: triggerText })));
+    const side = div().id("e-side").w(340).flex_none().h_full().border_l(1).border_color(t.border).overflow_y_scrollbar().child(this.renderSide(t, cx, problems));
+    return root.child(toolbar).child(h_flex().flex_1().min_h(0).w_full().child(canvas).child(side));
+  }
+
+  // The side panel: the selected card's problems at the top (after the first Save), then its fields.
+  renderSide(t, cx, problems = {}) {
+    const f = this.form;
+    const bits = this.editorBits(t);
+    const col = v_flex().p(12).gap(10);
+    const errorBox = (lines) => v_flex().p(8).gap(4).rounded(7).bg(tint(t.ansi1, "1a")).text_size(12).text_color(t.ansi1).children(lines.map((x) => div().child(x)));
+    if (f.error) col.child(errorBox([f.error]));
+    if (problems[f.selected]?.length) col.child(errorBox(problems[f.selected]));
+    if (f.selected === "trigger") return this.triggerSide(f, col, t, bits);
+    const i = f.steps.findIndex((e) => e.id === f.selected);
+    if (i < 0) return col.child(div().text_size(12).text_color(t.dim).child("Click a card to edit it, or + to add a step."));
+    return this.stepSide(f, f.steps[i], i, col, t, bits);
+  }
+
+  // Trigger selected: when it runs (by hand, a cron schedule, or once at a time), catch-up, where it shows and where prompts run.
+  triggerSide(f, col, t, { label, input }) {
+    const when = this.formCard("e-when").child(label("TRIGGER"))
+      .child(this.segmented("when", [["manual", "Run manually"], ["cron", "On a schedule"], ["at", "Once at a time"]], f.trigger, (v, cx) => { f.trigger = v; this.preview(cx); cx.notify(); }));
+    if (f.trigger === "cron") {
+      const res = f.result;
+      when.child(this.pills("sched", PRESETS.map(([n, c]) => [c, n]), f.cron.value().trim(), t, (c, cx) => { f.cron.set_value(c); this.preview(cx); cx.notify(); }))
+        .child(input(f.cron))
+        .child(div().text_size(12).text_color(res?.problem ? t.ansi1 : t.muted).child(res?.problem ? res.problem : res?.next?.length ? `Next: ${res.next.slice(0, 3).map(until).join(", ")}` : "Checking…"));
+    } else if (f.trigger === "at") {
+      const iso = parseAt(f.at.value());
+      const ahead = iso && Date.parse(iso) > Date.now();
+      when.child(input(f.at))
+        .child(div().text_size(12).text_color(ahead ? t.muted : t.dim).child(ahead ? `Runs once, ${until(iso)}` : "Local time, as YYYY-MM-DD HH:MM."));
+    }
+    if (f.trigger !== "manual") {
+      when.child(label("IF THE COMPUTER WAS OFF OR ASLEEP"))
+        .child(this.dropdown("catchup", CATCHUP, f.catchUp, f, t, (v, cx) => { f.catchUp = v; cx.notify(); }))
+        .child(div().text_size(11).text_color(t.dim).child("Run by the herdr-tasks service, without a terminal: output and exit code show in the Tasks panel."));
+    } else when.child(div().text_size(12).text_color(t.dim).child("Run it from the Tasks panel whenever you like."));
+    const prof = f.profile ?? activeProfile();
+    const opts = [["folder", "This project"], ...(prof ? [["profile", `All ${profileName(prof)} projects`]] : []), ["global", "Global"]];
+    const where = this.formCard("e-where").child(label("SHOW IN"))
+      .child(this.pills("show", opts, f.global ? "global" : f.profile ? "profile" : "folder", t, (v, cx) => { f.global = v === "global"; f.profile = v === "profile" ? prof : null; cx.notify(); }));
+    if (f.steps.some((e) => e.kind === "prompt")) {
+      where.child(label("RUNS IN")).child(this.pills("ws", WORKSPACES, f.workspace, t, (v, cx) => { f.workspace = v; cx.notify(); }))
+        .child(div().text_size(11).text_color(t.dim).child("Where the prompt steps run: a new git worktree, or the folder itself."));
+    }
+    return col.child(when).child(where);
+  }
+
+  // Step selected: its kind and fields, how it runs after the step above, and moving or removing it.
+  stepSide(f, e, i, col, t, { label, input, area }) {
+    const move = (d) => (cx) => {
+      const j = i + d;
+      if (j < 0 || j >= f.steps.length) return;
+      // The two steps change places; each place keeps its "alongside" choice, so the layers keep their shape.
+      const a = f.steps[i], b = f.steps[j];
+      [a.parallel, b.parallel] = [b.parallel, a.parallel];
+      f.steps[i] = b;
+      f.steps[j] = a;
+      normalizeParallel(f.steps);
+      cx.notify();
+    };
+    const what = this.formCard(`e-step-${e.id}`)
       .child(h_flex().gap(6).items_center()
-        .child(ref ? this.kindIcon(ref, t, t.muted, 13) : div().flex_none().text_color(t.muted).child(KIND_GLYPH[e.legacy?.kind] ?? "?"))
-        .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(ref || e.legacy ? t.foreground : t.ansi1).child(`${i + 1}. ${title}`))
+        .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().child(`Step ${i + 1}`))
         .child(this.meta(null, e.id))
         .child(this.iconButton(`up-${e.id}`, "↑", "Move up", move(-1)))
         .child(this.iconButton(`down-${e.id}`, "↓", "Move down", move(1)))
-        .child(this.iconButton(`rm-${e.id}`, "mods/dg-tasks/trash.svg", "Remove step", (cx) => { f.steps.splice(i, 1); cx.notify(); }, t.ansi1)));
-    if (!ref && !e.legacy) card.child(div().text_size(11).text_color(t.ansi1).child("This task no longer exists: the set fails until you remove this step or pick another."));
-    if (e.legacy) card.child(div().text_size(11).text_color(t.muted).child((e.legacy.kind === "prompt" ? e.legacy.prompt : e.legacy.command) ?? ""));
-    else if (ref) card.child(div().text_size(11).text_color(t.dim).truncate().child(ref.kind === "set" ? `${(ref.steps ?? []).length} steps` : (ref.kind === "prompt" ? ref.prompt : ref.command) ?? ""));
-    if (kind === "prompt" && !e.legacy) {
-      card.child(area(e.input));
-      const chips = vars.flatMap((v) => v.fields.filter((fl) => fl === "response" || (fl === "stdout" && v.kind === "command")).map((fl) => [v.id, fl]));
-      if (chips.length) card.child(h_flex().flex_wrap().gap(4).items_center().child(div().text_size(11).text_color(t.dim).child("Pass:"))
-        .children(chips.map(([vid, fl]) => h_flex().id(`chip-${e.id}-${vid}-${fl}`).h(22).px(7).items_center().rounded(5).text_size(11).cursor_pointer().bg(t.chrome).border_1().border_color(t.border)
-          .hover((st) => st.bg(t.hover)).on_click((_e, cx) => { const cur = e.input.value(); e.input.set_value(cur + (cur && !/\s$/.test(cur) ? " " : "") + insertionFor("prompt", vid, fl)); cx.notify(); })
-          .child(`${vid}.${fl}`))));
-    } else if (kind && i > 0) {
-      card.child(div().text_size(11).text_color(t.dim).child("Earlier results reach this step as environment variables, e.g. $HERDR_" + (vars.at(-1)?.id ?? "S1").toUpperCase() + "_" + (vars.at(-1)?.kind === "command" ? "STDOUT" : "RESPONSE") + "."));
+        .child(this.iconButton(`rm-${e.id}`, "mods/dg-tasks/trash.svg", "Remove step", (cx) => {
+          keepLayer(f.steps, i);
+          f.steps.splice(i, 1); normalizeParallel(f.steps);
+          f.selected = f.steps[Math.min(i, f.steps.length - 1)]?.id ?? "trigger";
+          cx.notify();
+        }, t.ansi1)))
+      .child(label("KIND"))
+      .child(this.segmented("kind", [["command", "Command"], ["prompt", "Prompt"], ["task", "Saved task"], ["approval", "Approval"]], e.kind, (v, cx) => { e.kind = v; normalizeParallel(f.steps); cx.notify(); }));
+    if (e.kind === "command") {
+      what.child(label("COMMAND")).child(area(e.command)).child(label("SUBFOLDER")).child(input(e.cwd));
+      if (e.command.value().trim()) what.child(label("PREVIEW")).child(div().p(8).rounded(7).bg(t.raised).text_size(12).child(colored(e.command.value(), t)));
+    } else if (e.kind === "prompt") this.promptFields(e, what, t, label, input, area);
+    else if (e.kind === "task") {
+      const ref = e.ref ? this.taskById(e.ref) : null;
+      what.child(label("SAVED TASK"))
+        .child(this.dropdown(`ref-${e.id}`, [["", "Pick a saved task…"], ...this.pickable(f).map((o) => [o.id, o.name])], e.ref ?? "", f, t, (v, cx) => { e.ref = v || null; cx.notify(); }));
+      if (ref) what.child(div().text_size(11).text_color(t.dim).truncate().child(soleStep(ref) ? (soleStep(ref).kind === "prompt" ? soleStep(ref).prompt : soleStep(ref).command) ?? "" : `${(ref.steps ?? []).length} steps`));
+      else if (e.ref) what.child(div().text_size(11).text_color(t.ansi1).child("This task no longer exists: the workflow fails until you remove this step or pick another."));
+      if (this.stepKind(e) === "prompt") what.child(label("INPUT")).child(area(e.input));
+    } else {
+      what.child(label("MESSAGE")).child(input(e.message))
+        .child(div().text_size(11).text_color(t.dim).child("The workflow stops here and waits, with no timeout, until someone presses Approve; then the same run goes on."));
     }
-    if (i > 0) card.child(label("RUN THIS STEP")).child(this.dropdown(`sw-${e.id}`, WHEN, e.when, f, t, (v, cx) => { e.when = v; cx.notify(); }));
-    return card.child(label("IF THIS STEP FAILS")).child(this.dropdown(`sf-${e.id}`, ON_FAIL, e.onFailure, f, t, (v, cx) => { e.onFailure = v; cx.notify(); }));
+    // Earlier results: a template for a prompt, an environment variable for a command (never text in a shell command).
+    const target = e.kind === "prompt" ? ["prompt", e.prompt] : e.kind === "command" ? ["command", e.command] : e.kind === "task" && this.stepKind(e) === "prompt" ? ["prompt", e.input] : null;
+    if (target) {
+      const vars = availableVars(this.stepsOut(f).map((x, j) => ({ ...x, kind: this.stepKind(f.steps[j]) ?? "command" })), i);
+      const chips = vars.flatMap((v) => v.fields.filter((fl) => fl === "response" || (fl === "stdout" && v.kind === "command")).map((fl) => [v.id, fl]));
+      if (chips.length) what.child(h_flex().flex_wrap().gap(4).items_center().child(div().text_size(11).text_color(t.dim).child("Pass:"))
+        .children(chips.map(([vid, fl]) => h_flex().id(`chip-${e.id}-${vid}-${fl}`).h(22).px(7).items_center().rounded(5).text_size(11).cursor_pointer().bg(t.chrome).border_1().border_color(t.border)
+          .hover((st) => st.bg(t.hover)).on_click((_e, cx) => { const cur = target[1].value(); target[1].set_value(cur + (cur && !/\s$/.test(cur) ? " " : "") + insertionFor(target[0], vid, fl)); cx.notify(); })
+          .child(`${vid}.${fl}`))));
+    }
+    if (e.parallel) what.child(div().text_size(11).text_color(t.dim).child("Shares the worktree with the other steps in its layer."));
+    const flow = this.formCard(`e-flow-${e.id}`);
+    if (i > 0 && e.kind !== "approval" && f.steps[i - 1].kind !== "approval") {
+      flow.child(label("RUN")).child(this.pills(`sp-${e.id}`, [["after", "After the step above"], ["alongside", "Alongside the step above"]], e.parallel ? "alongside" : "after", t,
+        (v, cx) => { e.parallel = v === "alongside"; normalizeParallel(f.steps); cx.notify(); }));
+    }
+    if (i >= layerEnd(f.steps, 0)) flow.child(label("RUN THIS STEP")).child(this.dropdown(`sw-${e.id}`, WHEN, e.when, f, t, (v, cx) => { e.when = v; cx.notify(); }));
+    if (e.kind !== "approval") flow.child(label("IF THIS STEP FAILS")).child(this.dropdown(`sf-${e.id}`, ON_FAIL, e.onFailure, f, t, (v, cx) => { e.onFailure = v; cx.notify(); }));
+    return col.child(what).child(flow);
   }
 
-  renderForm(t, cx) {
-    const f = this.form;
-    const label = (s) => div().text_size(11).font_semibold().text_color(t.dim).child(s);
-    const input = (state) => this.fieldFrame()
-      .child(Input.new(state).w_full().h_full().text_size(12).text_color(t.foreground));
-    const area = (state) => div().p(8).rounded(7).border_1().border_color(t.input).bg(t.background).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Textarea.new(state).w_full().text_size(12));
-    const title = f.id ? `Edit ${f.original?.name ?? "task"}` : "New task";
-    const col = v_flex().p(14).gap(10)
-      .child(h_flex().gap(10).items_center()
-        .child(this.kindIcon({ kind: f.kind, agent: f.agent }, t, t.accent))
-        .child(v_flex().flex_1().min_w(0)
-          .child(div().text_size(15).font_semibold().child(title))
-          .child(div().text_size(11).text_color(t.dim).child(f.id ? "Editing a saved task" : "Saved in this folder unless you pick otherwise below"))));
-    const what = this.formCard("f-what");
-    const where = this.formCard("f-where");
-    const when = this.formCard("f-when");
-    {
-      what.child(label("KIND")).child(this.segmented("kind", KINDS, f.kind, (v, cx) => { f.kind = v; cx.notify(); }))
-        .child(label("NAME")).child(input(f.name));
-      if (f.kind === "set") {
-        what.child(label("STEPS: SAVED TASKS, PROMPTS AND SETS, RUN IN ORDER"));
-        f.steps.forEach((e, i) => what.child(this.renderStep(f, e, i, t, cx, label, input, area)));
-        // A dropdown of what already exists here: saved tasks, prompts and sets, then detected scripts (picking one saves it
-        // as a command step, nothing is saved as a task). Choosing an entry adds it as the next step.
-        const have = new Set(tasksFor(this.store, this.folder).map((x) => x.command));
-        const scripts = this.scripts.filter((sc) => !have.has(sc.command));
-        const opts = [["", "+ Add a step…"],
-          ...this.pickable(f).map((o) => [`task:${o.id}`, `${KIND_GLYPH[o.kind] ?? "$"} ${o.name}`]),
-          ...scripts.map((sc) => [`script:${sc.source}:${sc.name}`, `${KIND_GLYPH.script} ${sc.name} (${sc.source})`])];
-        what.child(this.dropdown("pick", opts, "", f, t, (v, cx) => {
-          if (v.startsWith("task:")) f.steps.push(this.stepEditor({ kind: "task", ref: v.slice(5) }, f.steps.map((x) => x.id)));
-          else if (v.startsWith("script:")) { const sc = scripts.find((x) => `script:${x.source}:${x.name}` === v); if (sc) return this.pickScript(f, sc, cx); }
-          cx.notify();
-        }));
-        if (opts.length === 1) what.child(div().text_size(11).text_color(t.dim).child("Nothing to add yet: no saved tasks and no scripts found in this folder."));
-      } else if (f.kind === "command") {
-        what.child(label("COMMAND")).child(area(f.command));
-        if (f.command.value().trim()) what.child(label("PREVIEW")).child(div().p(8).rounded(7).bg(t.raised).text_size(12).child(colored(f.command.value(), t)));
-      } else {
-        const agents = (this.agentList ?? []).map((x) => [x.id, x.name]);
-        if (!agents.length) what.child(div().text_size(12).text_color(this.agentsLoading ? t.dim : t.ansi1).child(this.agentsLoading ? "Loading agents…" : "No agent executable found on the PATH."));
-        if (f.agent && !agents.some(([k]) => k === f.agent) && agents.length) f.agent = agents[0][0];
-        const models = this.models?.[f.agent] ?? [];
-        const modelNow = f.model.value().trim();
-        const variants = this.variants?.[f.agent];
-        // With per-level variants the dropdown holds the base model; the id it maps to also carries the level.
-        const baseNow = variants ? Object.keys(variants).find((b) => b === modelNow || Object.values(variants[b]).includes(modelNow)) ?? "" : modelNow;
-        const effortNow = variants ? EFFORT_ORDER.find((l) => variants[baseNow]?.[l] === modelNow) ?? "" : f.effort;
-        const levels = variants ? EFFORT_ORDER.filter((l) => baseNow && variants[baseNow]?.[l]) : this.efforts?.[f.agent] ?? [];
-        what.child(label("AGENT")).child(this.pills("agent", agents, f.agent, t, (v, cx) => { f.agent = v; f.model.set_value(""); f.effort = ""; cx.notify(); }))
-          .child(label("MODEL"))
-          .child(models.length
-            ? this.dropdown("model", [["", "Agent default"], ...models], baseNow, f, t, (v, cx) => this.pickModel(f, v, cx))
-            : input(f.model))
-          .when(levels.length > 1, (el) => el.child(label("THINKING (EFFORT)")).child(this.range("effort", levels, effortNow, t, (v, cx) => this.pickEffort(f, v, cx))))
-          .child(label("RUNS IN")).child(this.pills("ws", WORKSPACES, f.workspace, t, (v, cx) => { f.workspace = v; cx.notify(); }))
-          .child(label("PERMISSION")).child(this.pills("perm", PERMISSIONS, f.permission, t, (v, cx) => { f.permission = v; cx.notify(); }))
-          .child(div().text_size(11).text_color(f.permission === "full" ? t.ansi1 : t.dim).child(PERMISSION_NOTE[f.permission]))
-          .child(label("PROMPT")).child(area(f.prompt));
-      }
-    }
-    col.child(what);
-    {
-      const res = f.result;
-      const prof = f.profile ?? activeProfile();
-      const opts = [["folder", "This project"], ...(prof ? [["profile", `All ${profileName(prof)} projects`]] : []), ["global", "Global"]];
-      where.child(label("SHOW IN")).child(this.pills("show", opts, f.global ? "global" : f.profile ? "profile" : "folder", t, (v, cx) => { f.global = v === "global"; f.profile = v === "profile" ? prof : null; cx.notify(); }));
-      when.child(label("WHEN"))
-        .child(this.segmented("when", [["manual", "Run manually"], ["cron", "On a schedule"]], f.schedule ? "cron" : "manual", (v, cx) => { f.schedule = v === "cron"; this.preview(cx); cx.notify(); }));
-      if (f.schedule) {
-        when.child(this.pills("sched", PRESETS.map(([n, c]) => [c, n]), f.cron.value().trim(), t, (c, cx) => { f.cron.set_value(c); this.preview(cx); cx.notify(); }))
-          .child(input(f.cron))
-          .child(div().text_size(12).text_color(res?.problem ? t.ansi1 : t.muted).child(res?.problem ? res.problem : res?.next?.length ? `Next: ${res.next.slice(0, 3).map(until).join(", ")}` : "Checking…"));
-        when.child(label("IF THE COMPUTER WAS OFF OR ASLEEP"))
-          .child(this.dropdown("catchup", CATCHUP, f.catchUp, f, t, (v, cx) => { f.catchUp = v; cx.notify(); }));
-        when.child(div().text_size(11).text_color(t.dim).child("Run by the herdr-tasks service, without a terminal: output and exit code show in this panel. Runs missed while the machine slept are caught up."));
-      } else when.child(div().text_size(12).text_color(t.dim).child("Saved as a task you can run from the list whenever you like."));
-    }
-    col.child(where).child(when);
-    col.when(Boolean(f.error), (el) => el.child(div().p(8).rounded(7).bg(tint(t.ansi1, "1a")).text_size(12).text_color(t.ansi1).child(f.error)));
-    return col.child(h_flex().gap(6).justify_end().pt(10).border_t(1).border_color(t.border)
-      .child(this.button("f-cancel", "Cancel", t, (cx) => { this.view = f.id ? { kind: "detail", ref: { id: f.id } } : { kind: "list" }; this.form = null; cx.notify(); }))
-      .child(this.button("f-save", "Save", t, (cx) => this.save(cx), { solid: true })));
+  // The prompt fields of a step. Here `f` is the step editor: it carries agent, model and effort as the old prompt form did,
+  // so pickModel and pickEffort work on it unchanged. Which dropdown is open is kept on the editor (this.form).
+  promptFields(f, el, t, label, input, area) {
+    const agents = (this.agentList ?? []).map((x) => [x.id, x.name]);
+    if (!agents.length) el.child(div().text_size(12).text_color(this.agentsLoading ? t.dim : t.ansi1).child(this.agentsLoading ? "Loading agents…" : "No agent executable found on the PATH."));
+    if (f.agent && !agents.some(([k]) => k === f.agent) && agents.length) f.agent = agents[0][0];
+    const models = this.models?.[f.agent] ?? [];
+    const modelNow = f.model.value().trim();
+    const variants = this.variants?.[f.agent];
+    // With per-level variants the dropdown holds the base model; the id it maps to also carries the level.
+    const baseNow = variants ? Object.keys(variants).find((b) => b === modelNow || Object.values(variants[b]).includes(modelNow)) ?? "" : modelNow;
+    const effortNow = variants ? EFFORT_ORDER.find((l) => variants[baseNow]?.[l] === modelNow) ?? "" : f.effort;
+    const levels = variants ? EFFORT_ORDER.filter((l) => baseNow && variants[baseNow]?.[l]) : this.efforts?.[f.agent] ?? [];
+    el.child(label("AGENT")).child(this.pills("agent", agents, f.agent, t, (v, cx) => { f.agent = v; f.model.set_value(""); f.effort = ""; cx.notify(); }))
+      .child(label("MODEL"))
+      .child(models.length
+        ? this.dropdown("model", [["", "Agent default"], ...models], baseNow, this.form, t, (v, cx) => this.pickModel(f, v, cx))
+        : input(f.model))
+      .when(levels.length > 1, (x) => x.child(label("THINKING (EFFORT)")).child(this.range("effort", levels, effortNow, t, (v, cx) => this.pickEffort(f, v, cx))))
+      .child(label("PERMISSION")).child(this.pills("perm", PERMISSIONS, f.permission, t, (v, cx) => { f.permission = v; cx.notify(); }))
+      .child(div().text_size(11).text_color(f.permission === "full" ? t.ansi1 : t.dim).child(PERMISSION_NOTE[f.permission]))
+      .child(label("PROMPT")).child(area(f.prompt));
   }
 }
 
