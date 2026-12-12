@@ -7,7 +7,7 @@
 #   ./install.sh --setup         also link our layouts (dg-workbench-layout, the right panel; dg-workbench-layout-rail, the left rail) and their keys, the setup the mods are built for
 #   ./install.sh --uninstall     remove the links (and the herdr-tasks login service)
 #
-# Mods are symlinked, so `git pull` here updates them. HERDR_APP_HOME picks another Herdr home.
+# Mods are symlinked, so `git pull` here updates them. HERDR_APP_HOME picks another Herdr home for the mods (the scheduler store stays in ~/.config/herdr-app/data/tasks unless HERDR_TASKS_DATA is set).
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

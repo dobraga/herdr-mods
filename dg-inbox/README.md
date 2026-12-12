@@ -9,7 +9,7 @@ Inbox is a side panel that gathers blocked and finished agents, pull-request ale
 ## Quick start
 
 1. Install the mod (see below) and make sure your layout has the side bar's `sidebar-body` stack described under Install.
-2. Open Herdr and click the Inbox icon in the rail (`dg-nav`, Ctrl+Space 6). With nothing pending it shows `Nothing needs you.`
+2. Open Herdr and click the Inbox icon in the rail (`dg-nav`, Ctrl+Space 5). With nothing pending it shows `Nothing needs you.`
 3. When an agent blocks on a prompt, an `APPROVAL`, `QUESTION` or `DECISION` card appears. Click an option to answer it.
 
 ## Install

@@ -4,17 +4,17 @@
 //   herdr-tasks daemon [--standby]        run the scheduler (the login service does this)
 //   herdr-tasks ls --json                 our tasks with next run and last run, and the scheduler's pid (0 = stopped)
 //   herdr-tasks history --json [--task id] [--limit n]
-//   herdr-tasks run <task-id> [--wait]    run a task now (detached unless --wait)
+//   herdr-tasks run <task-id> [--wait|--foreground]    run a task now (detached unless --wait or --foreground)
 //   herdr-tasks run <id> --from <step> --retry-of <run> [--approve]   resume at a step; with --approve the step is an approval step and the waiting run continues under its own run id
 //   herdr-tasks run-inline '<json>' [--wait]   run a one-off workflow {id, name, folder, steps} now and record it in history (detached unless --wait)
 //   herdr-tasks pause|resume <task-id> | --all     pause one task, or every task (a global flag the daemon honours)
 //   herdr-tasks worktrees prune           remove clean worktrees that never got commits of their own
-//   herdr-tasks import-automations [file] one-time import of a herdr-automations automations.yaml
+//   herdr-tasks import-automations [file] [--dry-run] one-time import of a herdr-automations automations.yaml
 //   herdr-tasks own <owner> <file> | <owner> --remove   sync the tasks a mod owns ({"folder","tasks":[...]}, ids start "<owner>."); idempotent, user fields kept
 //   herdr-tasks seen <run-id> | --all     mark runs as read
 //   herdr-tasks next "<cron>" [--count n] --json     validate a cron and list the next runs
 //   herdr-tasks service install|uninstall|status
-//   herdr-tasks ask --agent a [--model m] [--effort e] [--prompt-file f]   one headless question (prompt on stdin or in a file), answer as JSON; used by the Inbox
+//   herdr-tasks ask --agent a [--model m] [--effort e] [--prompt-file f] [--timeout s]   one headless question (prompt on stdin or in a file), answer as JSON; used by the Inbox
 //   herdr-tasks version
 
 import { spawn } from "node:child_process";

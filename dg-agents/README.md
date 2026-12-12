@@ -56,7 +56,6 @@ The mod has `"place": "none"`, so a layout block must place it. Add a block like
 
 ## Requirements
 
-- Herdr's shipped `agents` mod must stay installed: the sort popup opens it, not this mod.
 - Herdr's shipped `workspace-chrome` mod, whose SVG icons it loads (missing files leave blank icons).
 - A layout node with `"id": "sidebar"` and a pixel size, so the rail and "»" can resize it.
 - It runs no programs and makes no network requests.

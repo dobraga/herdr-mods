@@ -116,7 +116,7 @@ Art: one SVG icon, no images, no network assets.
 - No folder (empty space) shows "No folder in active space".
 - `place: "none"`: it needs a layout to show up: the `skills` block of the `views` stack that `dg-nav` switches.
 
-- **Watch out.** After the rename or an update, a running Herdr keeps the old mod code until you switch the layout (main, then main-folders) or restart Herdr.
+- **Watch out.** After the rename or an update, a running Herdr keeps the old mod code until you switch the layout (dg-workbench-layout, then back, or dg-workbench-layout-rail) or restart Herdr.
 
 ## Done when
 
