@@ -216,6 +216,13 @@ describe("approval steps", () => {
     expect(ran).toEqual(["s1"]);
   });
 
+  test("a waiting approval step carries its message, and none without one", async () => {
+    const res = await runWorkflow(steps, exec);
+    expect(res.steps[1]).toMatchObject({ id: "s2", status: "waiting", message: "ship it?" });
+    const bare = await runWorkflow(assignIds([cmd("a"), approval(), cmd("b")]), exec);
+    expect(bare.steps[1].message).toBeUndefined();
+  });
+
   test("approve resumes at the approval step", async () => {
     ran.length = 0;
     const res = await runWorkflow(steps, exec, { from: 1, approve: "s2", seed: { s1: { stdout: "kept", exit_code: 0, failed: false } } });

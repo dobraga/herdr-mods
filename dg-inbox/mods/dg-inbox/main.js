@@ -1,7 +1,7 @@
 // Inbox: one ranked list of what needs you. Agents (live), PR alerts (`forge.notifs`, produced by workspace-status-usage), task runs (herdr-tasks) and
 // ask cards: what an agent is waiting on, answered here straight into its terminal (`hc keys` / `hc send`).
 //
-// It is a read layer over the other mods, except for answering an agent. It runs nothing on open; the only model call is the
+// It is a read layer over the other mods, except for answering an agent and approving a task run that waits at an approval step. It runs nothing on open; the only model call is the
 // optional plain-text question classifier (settings: Inbox), through `herdr-tasks ask` with the agent/model chosen per space profile.
 // The skills source reads ~/.local/state/skill-learning/nudges/*.json and <~/.claude/skills resolved>/.maintenance.log (never writes them).
 // Files: ~/.config/herdr-app/data/inbox/{settings.json,state.json,decisions/<space>.md}. Logic lives in items.js and asks.js (tested in Node).
@@ -13,7 +13,7 @@ import { agents, spaces, appHome, checking, exec, hc, home, notify, readTextFile
 import { onOf, sh, tasksOn } from "./machine-io.js";
 import { inboxCounts } from "./counts.js";
 import { WC, panel, tile, header, iconButton, segmented, tag, caption, emptyState, button, cardRow, field } from "./look.js";
-import { skillItems, parseMarker, parseMaintenanceLog, newSkillItems, buildItems, rank, autoSeenItems, profilesOfFolder, hiddenElsewhere, inProfile, normalizeSettings, parseState, serializeState, pruneState, profileOf, forMachine, classifierFor, SECTIONS } from "./items.js";
+import { skillItems, parseMarker, parseMaintenanceLog, newSkillItems, buildItems, rank, autoSeenItems, profilesOfFolder, sentApproval, pruneMarks, hiddenElsewhere, inProfile, normalizeSettings, parseState, serializeState, pruneState, profileOf, forMachine, classifierFor, SECTIONS } from "./items.js";
 import { parseDialog, lastMessage, parseStopped, classifyPrompt, parseClassifier, answerPlan, composeAnswers, decisionLine, dialogId, hash, SUPPORTED_APPS } from "./asks.js";
 
 const FILTERS = [["all", "All"], ["asks", "Asks"], ["agents", "Agents"], ["prs", "PRs"], ["tasks", "Tasks"], ["skills", "Skills"]];
@@ -35,6 +35,7 @@ export default class Inbox extends View {
     this.state = parseState("");
     this.runs = [];
     this.runsOn = null;
+    this.approving = new Map(); // approval key (`approve-<run id>-<step id>`) -> { state: "sending" | "sent" | "failed", error?, at? } for the Approve buttons
     this.lastSel = shared("space-folders.machine");
     this.skills = []; // rows from the skills source (items.js skillItems)
     this.skillKeys = null; // null until the first read, so a restart does not toast old rows
@@ -146,6 +147,8 @@ export default class Inbox extends View {
       const [r, ls] = await Promise.all([run(["history", "--limit", "100"]), run(["ls"]).catch(() => null)]);
       this.runsOn = on;
       if (r.code === 0) this.runs = JSON.parse(r.stdout);
+      // An approval mark is forgotten once its run no longer waits (items.js `pruneMarks`).
+      pruneMarks(this.runs, this.approving);
       try { this.taskFolder = new Map((JSON.parse(ls?.stdout || "{}").tasks ?? []).map((t) => [t.id, t.folder])); } catch { this.taskFolder = new Map(); }
     } catch { this.runs = []; }
   }
@@ -367,6 +370,32 @@ export default class Inbox extends View {
 
   async must(r) { if (r.code !== 0) throw new Error((r.stderr || r.stdout || "terminal command failed").trim()); }
 
+  // ---- approving a task run ----
+
+  // Approve continues a run that waits at an approval step, on the machine its history was read from (as `seenRun` does).
+  // The CLI detaches, so the history can still say "waiting" for a moment: a fresh "sent" mark hides the card (see items()).
+  approve(item, cx) {
+    const d = item.data;
+    if (!d.stepId || this.approving.get(item.key)?.state === "sending") return;
+    this.approving.set(item.key, { state: "sending" });
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const args = ["run", d.task, "--from", d.stepId, "--retry-of", d.runId, "--approve"];
+      try {
+        await this.must(this.runsOn ? await tasksOn(exec, this.runsOn, args) : await exec(this.bin, args));
+        this.approving.set(item.key, { state: "sent", at: Date.now() });
+        this.state.answered = [...this.state.answered, { at: Date.now(), agent: "herdr-tasks", space: d.name, question: d.message ?? "Approval", answer: "Approved" }].slice(-100);
+        this.saveState();
+        cx.notify();
+        await this.sleep(1500);
+      } catch (e) {
+        this.approving.set(item.key, { state: "failed", error: String(e?.message ?? e).slice(0, 200) });
+      }
+      await this.loadRuns(); // a run approved elsewhere no longer waits: its card goes
+      cx.notify();
+    });
+  }
+
   // Delivered when the agent reacts: a dialog is left, another dialog shows (the next question of a set), or a message
   // starts a turn. Returns false, or `{ next }` with the dialog now on screen (null if none). Checked every ~120 ms so
   // the next card follows the click closely. Codex-style drops are retried once: press Enter when the text sits in the
@@ -474,7 +503,7 @@ export default class Inbox extends View {
 
   items() {
     const sf = shared("space-folders");
-    const { agents: ag, asks, runs, notifs } = forMachine({ agents: agents(), asks: [...this.cards.values()], runs: this.runs, notifs: Array.isArray(shared("forge.notifs")) ? shared("forge.notifs") : [] }, shared("space-folders.machine"));
+    const { agents: ag, asks, runs, notifs } = forMachine({ agents: agents(), asks: [...this.cards.values()], runs: this.runs.filter((r) => !sentApproval(r, this.approving, Date.now())), notifs: Array.isArray(shared("forge.notifs")) ? shared("forge.notifs") : [] }, shared("space-folders.machine"));
     return buildItems({
       profileOfSpace: (id) => profileOf({ id }, sf),
       folderProfiles: (task) => profilesOfFolder(this.taskFolder?.get(task), spaces(), sf),
@@ -560,7 +589,28 @@ export default class Inbox extends View {
       return cardRow(t, i.key, { hover: false }).items_start().child(tile(t, WC + "terminal.svg", toneColor(i.tone))).child(col);
     };
 
+    // A task run waiting at an approval step (items.js): Approve continues it. No Reject: herdr-tasks has none; Dismiss only hides the card.
+    const approvalCard = (i) => {
+      const d = i.data;
+      const a = this.approving.get(i.key);
+      const busy = a?.state === "sending";
+      const col = v_flex().flex_1().min_w(0).gap(4);
+      col.child(h_flex().gap(8).items_center()
+        .child(div().flex_1().min_w(0).truncate().font_medium().child(i.title))
+        .child(div().flex_none().text_size(11).text_color(t.dim).child(since(i.time)))
+        .child(iconButton(t, `${i.key}-tasks`, WC + "clock.svg", "Open Tasks", () => run("dg-nav.view:tasks"), { disabled: busy }))
+        .child(iconButton(t, `${i.key}-dismiss`, WC + "x.svg", "Dismiss", (x) => this.dismiss(i, x), { disabled: busy })));
+      col.child(h_flex().gap(8).items_center().text_size(11).text_color(t.dim)
+        .child(tag(t, i.kind, toneColor(i.tone)))
+        .when(Boolean(d.stepId), (el) => el.child(div().child(`step ${d.stepId}`))));
+      col.child(div().text_size(12).text_color(t.foreground).child(i.body));
+      if (a?.error) col.child(div().text_size(11.5).text_color(t.ansi1).child(a.error));
+      if (d.stepId) col.child(h_flex().mt(2).gap(6).child(button(t, `${i.key}-approve`, busy ? "Approving…" : "Approve", (x) => this.approve(i, x), { kind: "primary", off: busy })));
+      return cardRow(t, i.key, { hover: false }).items_start().child(tile(t, WC + "clock.svg", toneColor(i.tone))).child(col);
+    };
+
     const row = (i) => {
+      if (i.kind === "APPROVE") return approvalCard(i);
       if (i.group === "asks") return askCard(i);
       return cardRow(t, i.key).items_start().cursor_pointer().on_click((_e, c) => { this.open(i); if (!i.seen) this.markSeen(i, c); }).opacity(i.seen ? 0.6 : 1)
         .child(tile(t, kindIcon(i), toneColor(i.tone)))
