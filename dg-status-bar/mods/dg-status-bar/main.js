@@ -222,12 +222,10 @@ export default class WorkspaceStatusUsage extends View {
 
     setShared("usage.pillHovered", false);
     setShared("usage.cardHovered", false);
-    setShared("usage.pinned", false);
     setShared("usage.open", false);
     setShared("media.state", null);
     setShared("media.hovered", false);
     setShared("media.cardHovered", false);
-    setShared("media.pinned", false);
     setShared("media.open", false);
     this.mediaSig = "";
     this.mediaBusy = false;
@@ -262,11 +260,11 @@ export default class WorkspaceStatusUsage extends View {
     this.sysOn = null;
     this.unames = {};
     this.sysHist = null;
-    for (const k of ["pillHovered", "cardHovered", "pinned", "open"]) setShared(`sys.${k}`, false);
+    for (const k of ["pillHovered", "cardHovered", "open"]) setShared(`sys.${k}`, false);
     cx.timer.every(1500, (cx) => this.pollSys(cx));
     this.diskSampling = false;
     cx.timer.every(30000, (cx) => this.pollDisk(cx));
-    // Safety net: hover-leave is unreliable for the popup layer, so close an unpinned card when the pointer is
+    // Safety net: hover-leave is unreliable for the popup layer, so close a card when the pointer is
     // geometrically outside both its trigger and the card, or when no hover flag is left.
     cx.timer.every(500, () => {
       for (const [k, pillRect, cardRect, close] of [
@@ -274,7 +272,7 @@ export default class WorkspaceStatusUsage extends View {
         ["sys", this.sysPillRect, this.sysCardRect, () => this.closeSysCard()],
         ["media", this.mediaPillRect, this.mediaCardRect, () => this.closeMediaCard()],
       ]) {
-        if (!shared(`${k}.open`) || shared(`${k}.pinned`)) continue;
+        if (!shared(`${k}.open`)) continue;
         const hoverKey = k === "usage" ? "usage.pillHovered" : k === "sys" ? "sys.pillHovered" : "media.hovered";
         if (pillRect || cardRect) {
           try {
@@ -455,11 +453,12 @@ export default class WorkspaceStatusUsage extends View {
     }
   }
 
-  // Only one status-bar card at a time: opening one closes the others, pinned or not.
+  // Only one status-bar card at a time: opening one closes the others.
   closeOtherCards(keep) {
     if (keep !== "usage" && shared("usage.open")) this.closeCard();
     if (keep !== "sys" && shared("sys.open")) this.closeSysCard();
     if (keep !== "media" && shared("media.open")) this.closeMediaCard();
+    if (shared("ports.open")) for (const k of ["open", "cardHovered"]) setShared(`ports.${k}`, false);
   }
 
   openSysCard() {
@@ -475,7 +474,6 @@ export default class WorkspaceStatusUsage extends View {
   closeMediaCard() {
     this.mediaCardRect = null;
     setShared("media.open", false);
-    setShared("media.pinned", false);
     setShared("media.cardHovered", false);
   }
 
@@ -511,20 +509,10 @@ export default class WorkspaceStatusUsage extends View {
         setShared("media.hovered", hovered);
         if (hovered) {
           this.openMediaCard(cx);
-        } else if (!shared("media.pinned")) {
-          cx.timer.after(260, () => {
-            if (!shared("media.hovered") && !shared("media.cardHovered") && !shared("media.pinned")) this.closeMediaCard();
-          });
-        }
-      })
-      .on_click((_e, cx) => {
-        if (!shared("media.open")) {
-          setShared("media.pinned", true);
-          this.openMediaCard(cx);
-        } else if (shared("media.pinned")) {
-          this.closeMediaCard();
         } else {
-          setShared("media.pinned", true);
+          cx.timer.after(260, () => {
+            if (!shared("media.hovered") && !shared("media.cardHovered")) this.closeMediaCard();
+          });
         }
       })
       .when(m.canPrev, (el) => el.child(btn("media-prev", "prev", () => this.mediaCmdRef("prev"))))
@@ -540,9 +528,9 @@ export default class WorkspaceStatusUsage extends View {
             m,
             onHover: (hovered, cx) => {
               setShared("media.cardHovered", hovered);
-              if (!hovered && !shared("media.pinned")) {
+              if (!hovered) {
                 cx.timer.after(260, () => {
-                  if (!shared("media.cardHovered") && !shared("media.hovered") && !shared("media.pinned")) this.closeMediaCard();
+                  if (!shared("media.cardHovered") && !shared("media.hovered")) this.closeMediaCard();
                 });
               }
             },
@@ -564,13 +552,12 @@ export default class WorkspaceStatusUsage extends View {
   closeCard() {
     this.cardRect = null;
     setShared("usage.open", false);
-    setShared("usage.pinned", false);
     setShared("usage.cardHovered", false);
   }
 
   closeSysCard() {
     this.sysCardRect = null;
-    for (const k of ["open", "pinned", "cardHovered"]) setShared(`sys.${k}`, false);
+    for (const k of ["open", "cardHovered"]) setShared(`sys.${k}`, false);
   }
 
   // Folder sizes need a slow `du`: run it only while the popup is open, at most once per cfg.diskInterval minutes, and keep the last result meanwhile.
@@ -686,18 +673,11 @@ export default class WorkspaceStatusUsage extends View {
       .on_hover((hovered, cx) => {
         setShared("sys.pillHovered", hovered);
         if (hovered) this.openSysCard();
-        else if (!shared("sys.pinned")) {
+        else {
           cx.timer.after(260, () => {
-            if (!shared("sys.pillHovered") && !shared("sys.cardHovered") && !shared("sys.pinned")) this.closeSysCard();
+            if (!shared("sys.pillHovered") && !shared("sys.cardHovered")) this.closeSysCard();
           });
         }
-      })
-      .on_click(() => {
-        if (!shared("sys.open")) {
-          this.openSysCard();
-          setShared("sys.pinned", true);
-        } else if (shared("sys.pinned")) this.closeSysCard();
-        else setShared("sys.pinned", true);
       })
       .children(systemItems([
         { order: 30, on: cfg.showHerdr && Boolean(s.herdr), el: () => h_flex().gap(5).items_center().child(icon("herdr"))
@@ -716,12 +696,11 @@ export default class WorkspaceStatusUsage extends View {
             detail: shared("sys.detail"),
             diskTop: shared("sys.diskTop"),
             diskScanning: Boolean(shared("sys.diskScanning")),
-            pinned: Boolean(shared("sys.pinned")),
             onHover: (hovered, cx) => {
               setShared("sys.cardHovered", hovered);
-              if (!hovered && !shared("sys.pinned")) {
+              if (!hovered) {
                 cx.timer.after(260, () => {
-                  if (!shared("sys.cardHovered") && !shared("sys.pillHovered") && !shared("sys.pinned")) this.closeSysCard();
+                  if (!shared("sys.cardHovered") && !shared("sys.pillHovered")) this.closeSysCard();
                 });
               }
             },
@@ -993,22 +972,12 @@ export default class WorkspaceStatusUsage extends View {
               if (!data?.updatedAt || Date.now() - data.updatedAt > 60000) {
                 cx.spawn(async (cx) => this.refresh(cx));
               }
-            } else if (!shared("usage.pinned")) {
+            } else {
               cx.timer.after(260, () => {
-                if (!shared("usage.pillHovered") && !shared("usage.cardHovered") && !shared("usage.pinned")) {
+                if (!shared("usage.pillHovered") && !shared("usage.cardHovered")) {
                   this.closeCard();
                 }
               });
-            }
-          })
-          .on_click((_e, cx) => {
-            if (!shared("usage.open")) {
-              setShared("usage.pinned", true);
-              this.openCard(cx);
-            } else if (shared("usage.pinned")) {
-              this.closeCard();
-            } else {
-              setShared("usage.pinned", true);
             }
           }))
           .anchor("top_center")
@@ -1017,13 +986,12 @@ export default class WorkspaceStatusUsage extends View {
               usageCard({
                 t,
                 data: data ?? {},
-                pinned: Boolean(shared("usage.pinned")),
                 loading: Boolean(shared("usage.loading")) || usageStale,
                 onHover: (hovered, cx) => {
                   setShared("usage.cardHovered", hovered);
-                  if (!hovered && !shared("usage.pinned")) {
+                  if (!hovered) {
                     cx.timer.after(260, () => {
-                      if (!shared("usage.cardHovered") && !shared("usage.pillHovered") && !shared("usage.pinned")) this.closeCard();
+                      if (!shared("usage.cardHovered") && !shared("usage.pillHovered")) this.closeCard();
                     });
                   }
                 },

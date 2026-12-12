@@ -4,7 +4,7 @@ Branch, agents, usage and system load in one bottom bar.
 
 ![Status bar: branch and PR chip, agent count, usage rings and system stats](preview.png)
 
-You should not have to open three tools to learn whether an agent is stuck or a limit is close. The status bar sits at the bottom of the window and shows your branch, how many agents run and how many need you, your subscription usage and the load on the machine. Hover any item for a detail card; click to pin it.
+You should not have to open three tools to learn whether an agent is stuck or a limit is close. The status bar sits at the bottom of the window and shows your branch, how many agents run and how many need you, your subscription usage and the load on the machine. Hover any item for a detail card.
 
 ## Highlights
 
@@ -50,7 +50,7 @@ The mod's `place` is `none`, so the layout has to mount it. Add a block at the b
 
 - **Bar:** computer (or remote machine), branch, "N agents" (with "K needs you" when an agent is blocked), usage pill, PRs button, system pill, media pill, palette hint.
 - **Machine:** pick a machine in the Spaces dropdown and the system stats, usage pill and agent count show that machine; media stays on this computer.
-- **Usage:** hover to open the card (5h session, 7d weekly, per-model limits, Claude Code, Antigravity and OpenCode); click to pin, click again to close; the card ends with a "Usage page →" link that opens the Usage view. Refresh is automatic every 3 minutes. The bar also publishes `status.signals` (usage windows with their pace level, and free disk sampled every 10 minutes) for the alert cards at the top of the Inbox.
+- **Usage:** hover to open the card (5h session, 7d weekly, per-model limits, Claude Code, Antigravity and OpenCode); the card ends with a "Usage page →" link that opens the Usage view. Refresh is automatic every 3 minutes. The bar also publishes `status.signals` (usage windows with their pace level, and free disk sampled every 10 minutes) for the alert cards at the top of the Inbox.
 - **System:** hover for sparklines and top processes (CPU, memory, Herdr memory, disk, GPU, network).
 - **Media:** prev / play-pause / next buttons, a seek bar and volume in the card.
 - **PRs:** click the PR chip or the PRs button (tooltip "Open Pull Requests") to open the PRs side panel through the icon rail (`dg-nav`); new PR events arrive as toasts. It also publishes `prs.count` (`{attention, review, failingCi, changesRequested}`: the PRs that need you in the active profile, a PR counted once), the red pin on the Git rail item and the PRs chip.

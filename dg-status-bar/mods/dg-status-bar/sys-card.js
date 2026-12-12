@@ -88,7 +88,7 @@ export function systemItems(inline, render) {
 }
 
 // Pure element builder for the system card; rendered as the content of an anchored Popup.
-export function sysCard({ t, s, hist, detail, diskTop, diskScanning, pinned, onHover, onMove, onDismiss }) {
+export function sysCard({ t, s, hist, detail, diskTop, diskScanning, onHover, onMove, onDismiss }) {
   const stop = (_e, cx) => cx.stop_propagation();
   const cards = systemItems([
     { order: 30, on: cfg.showHerdr && Boolean(s.herdr), el: () => herdrCard(s.herdr, t, detail) },
@@ -103,7 +103,6 @@ export function sysCard({ t, s, hist, detail, diskTop, diskScanning, pinned, onH
       .text_color(t.foreground).text_size(12)
       .child(h_flex().h(36).px(12).gap(8).items_center().border_b(1).border_color(t.border)
         .child(div().flex_1().font_semibold().text_size(12.5).child("System"))
-        .when(pinned, (el) => el.child(div().px(5).py(1).rounded(4).bg(t.selected).text_size(10).text_color(t.muted).child("pinned")))
         .child(div().id("sys-close").p(4).rounded(5).cursor_pointer().text_color(t.dim)
           .hover((x) => x.bg(t.hover).text_color(t.foreground))
           .on_mouse_down("left", stop).on_click(onDismiss).child(svg("mods/pane/close.svg").size(12))))
@@ -111,7 +110,6 @@ export function sysCard({ t, s, hist, detail, diskTop, diskScanning, pinned, onH
       .child(v_flex().p(12).gap(12).children(Array.from({ length: Math.ceil(cards.length / 2) }, (_, i) =>
         h_flex().gap(12).items_start().children(cards.slice(i * 2, i * 2 + 2).map((c) => div().w(282).flex_none().child(c))))))
       .child(h_flex().px(12).pb(10).items_center().text_size(10.5).text_color(t.dim)
-        .child(div().flex_1().child(`Updated ${formatAge(s.at)}`))
-        .child("Click to pin")),
+        .child(div().flex_1().child(`Updated ${formatAge(s.at)}`))),
   );
 }

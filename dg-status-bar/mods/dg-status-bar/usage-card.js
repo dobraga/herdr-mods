@@ -49,17 +49,17 @@ function meterRow(id, label, pct, resetIso, t, windowMs) {
 }
 
 // Pure element builder for the usage card; rendered as the content of an anchored Popup.
-export function usageCard({ t, data, pinned, loading, onHover, onMove, onRefresh, onDismiss }) {
+export function usageCard({ t, data, loading, onHover, onMove, onRefresh, onDismiss }) {
   const claude = data?.claude;
   const agy = data?.agy;
   const opencode = data?.opencode;
   const stop = (_e, cx) => cx.stop_propagation();
 
   // Transparent wrapper: its bottom padding lifts the card off the status bar and still counts as "hovered".
-  return v_flex().id("usage-card-hit").pb(12).on_hover(onHover).on_mouse_move(onMove).child(card({ t, data, claude, agy, opencode, pinned, loading, onRefresh, onDismiss, stop }));
+  return v_flex().id("usage-card-hit").pb(12).on_hover(onHover).on_mouse_move(onMove).child(card({ t, data, claude, agy, opencode, loading, onRefresh, onDismiss, stop }));
 }
 
-function card({ t, data, claude, agy, opencode, pinned, loading, onRefresh, onDismiss, stop }) {
+function card({ t, data, claude, agy, opencode, loading, onRefresh, onDismiss, stop }) {
   return v_flex()
     .id("usage-card")
     .w(356)
@@ -79,9 +79,6 @@ function card({ t, data, claude, agy, opencode, pinned, loading, onRefresh, onDi
         .border_b(1)
         .border_color(t.border)
         .child(div().flex_1().font_semibold().text_size(12.5).child("Subscription Usage"))
-        .when(pinned, (el) =>
-          el.child(div().px(5).py(1).rounded(4).bg(t.selected).text_size(10).text_color(t.muted).child("pinned")),
-        )
         .child(
           div()
             .id("usage-refresh")
