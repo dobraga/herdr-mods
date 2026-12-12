@@ -125,7 +125,7 @@ V11: herdr-app check dg-settings/mods/dg-settings
 V12: ! rg -q 'exec\("python3", \[this\.helperPath' dg-settings/mods/dg-settings/profiles-dialog.js && rg -q 'space-folders\.machine' dg-settings/mods/dg-settings/profiles-dialog.js && rg -q 'profilesOn\(' dg-settings/mods/dg-settings/main.js && rg -q 'machine-io' dg-settings/RECIPE.md
 V13: bun test dg-tasks/tests/machine.test.mjs dg-tasks/tests/scope.test.mjs
 V14: herdr-app check dg-tasks/mods/dg-tasks
-V15: ! rg -q 'on this computer only|this\.on \? \[\]' dg-tasks/mods/dg-tasks/main.js && ! rg -q '!this\.on\b' dg-tasks/mods/dg-tasks/main.js && rg -q 'tasksOn\(' dg-tasks/mods/dg-tasks/main.js && rg -q 'writeOn\(' dg-tasks/mods/dg-tasks/main.js && rg -q 'machine-io' dg-tasks/RECIPE.md
+V15: ! rg -q 'on this computer only|this\.on \? \[\]' dg-tasks/mods/dg-tasks/{main,list,detail,editor,polling,common}.js && ! rg -q '!this\.on\b' dg-tasks/mods/dg-tasks/{main,list,detail,editor,polling,common}.js && rg -q 'tasksOn\(' dg-tasks/mods/dg-tasks/{main,list,detail,editor,polling,common}.js && rg -q 'writeOn\(' dg-tasks/mods/dg-tasks/{main,list,detail,editor,polling,common}.js && rg -q 'machine-io' dg-tasks/RECIPE.md
 V16: bun test dg-inbox/tests/machine.test.mjs dg-inbox/tests/inbox.test.mjs dg-inbox/tests/skills.test.mjs
 V17: herdr-app check dg-inbox/mods/dg-inbox
 V18: rg -q 'tasksOn\(' dg-inbox/mods/dg-inbox/main.js && rg -q 'runs = \[\], notifs = \[\] \}' dg-inbox/mods/dg-inbox/items.js && rg -q 'machine-io' dg-inbox/RECIPE.md
@@ -135,7 +135,7 @@ V21: ! rg -q 'if \(location\(\)\.on\) return|this\.local\b' dg-skills/mods/dg-sk
 V22: bun test dg-agents/tests/machine.test.mjs
 V23: herdr-app check dg-agents/mods/dg-agents
 V24: rg -q 'nativeOn\(' dg-agents/mods/dg-agents/main.js && rg -q 'readOn\(' dg-agents/mods/dg-agents/main.js && rg -q 'machine-io' dg-agents/RECIPE.md
-V25: git diff --quiet cab3318 -- dg-prs/mods/dg-prs/forge-helper.py dg-prs/mods/dg-prs/detail-view.js
+V25: git diff --quiet b3f4df6 -- dg-prs/mods/dg-prs/forge-helper.py dg-prs/mods/dg-prs/detail-view.js
 ```
 
 ## Diagram

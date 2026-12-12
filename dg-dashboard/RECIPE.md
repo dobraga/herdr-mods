@@ -1,48 +1,67 @@
 # Dashboard
 
-The `dashboard` view, opened as a page tab in the tab bar: a grid of cards, one per agent the person follows. Each card shows a Markdown file the agent writes (as plain text) and a request; "Ask update" types the request into the agent's terminal with `hc send`, which refuses an agent that is waiting for the person.
+The `dashboard` view, opened as a page tab in the tab bar: one live card per running agent in urgency order, a summary strip and read-only side cards. A card shows the agent's state, branch, PR, diff size, last screen line and the Markdown the agent wrote; "Ask update" types the card's request into the agent's terminal with `hc send`, which refuses an agent that is waiting for the person.
 
 ## What you see
 
-A page-tab view on the theme `background`, 13px text.
+A page-tab view on `surface(t)` (look.js, a page: no card frame), 13px text.
 
-- **Header** (46px, bottom border): bold 14px "Dashboard" over a dim 11px line `N cards · ask an agent for an update`, and a `+ Card` button (26px, `raised`, border) on the right.
-- **Agent list** (only after `+ Card`, 14px side margin, `popover` background, 8px radius): one 28px row per running agent without a card: its terminal title, then dim `<space name> · <status>`; a click adds the card and closes the list. With none: "Every agent has a card." or "No agent is running."
+- **Header** (look.js `header(t, { icon: "mods/dg-dashboard/dashboard.svg", title: "Dashboard", subtitle })`): `N agents · most urgent first`.
+- **Strip** (under the header, bottom border, wraps): `tag` chips `Blocked`, `Waiting`, `Working`, `Idle`, `Failing tasks`, `Approvals`, `PRs`, `Inbox`, `Usage N%`. A missing source shows `—`, never 0. A chip with a zero or missing value is muted.
 - **Error line** (12px, `ansi1`): only after a failed save.
-- **Grid** (scrolls, 14px padding): `gridColumns(width)` = `clamp(floor(width / 320), 1, 4)` columns of equal width, 10px gaps, rows of 330px. Cards are placed by `packGrid` in array order, each at the first free spot (top to bottom, left to right); a 2-wide card is 1 wide in a 1-column grid. Empty: "No cards yet" over "Use + Card to add one for a running agent."
-- **Card** (9px radius, `surface` fill, border; `accent` border while its request is being edited), 10px padding, 6px gaps:
-  - top row: the title (13px semibold, truncated), then 20px mini buttons `◀` `▶` `S` `M` `L` `×` with tooltips (Move left, Move right, Small (1×1), Wide (2×1), Large (2×2), Remove the card); the current size has a `selected` fill and `accent` border.
-  - meta line (11px): `agent gone` (red) when no agent has its address; `Sending…` while a send runs; the last send's error (red), such as "Agent is waiting for you"; otherwise the agent's status and `asked 5m ago`.
-  - body: the first 12 lines of `cards/<id>.md`, one 12px line each, "…" as a 13th line when longer, dim "No answer yet" when the file is missing or empty. No Markdown rendering. Lines that do not fit the card are clipped.
-  - request line (28px, framed in `input`, muted text, truncated, tooltip "Edit the request"): a click puts it in the composer strip.
-  - `Ask update` (26px, `accent` text and border): off (45% opacity) when the agent is gone or a send is running; reads `Sending…` meanwhile.
-- **Composer strip** (46px, top border, only while editing): muted `Request · <title>`, an `accent`-framed input, `Cancel` and `Save`. Enter saves, Esc cancels.
+- **Grid** (scrolls, 14px padding, 10px gaps): `layoutRows(ids, gridColumns(width), expanded)`; `gridColumns` = `clamp(floor(width / 320), 1, 4)`. The ids are the agent cards in `orderCards` order, then the side cards. An expanded card takes a row of its own. Empty: "No agents running".
+- **Agent card** (look radius 9, `surface` fill, border; `accent` border while its request is edited), 10px padding, 6px gaps:
+  - top row: an 8px status dot (`blocked` red, `done` yellow, `working` accent, `idle` dim), `spaceName · label` (13px semibold, truncated), an expand icon button (`chevron-right.svg` collapsed, `chevron-down.svg` expanded, from workspace-chrome `WC`; that folder has no `chevron-up`).
+  - meta line (11px dim): the state label (`Blocked`, `Waiting`, `Working`, `Idle`) and its age (`span(since)`: `now`, `5m`, `2h`, `3d`), `asked 5m ago` when expanded; `Sending…` while a send runs; the last send's error in red.
+  - tag row: the branch (`meta` chip), `#number` of the PR (`tag`, green, red or yellow by `ciState`), `+add −del · N files` of the folder's diff (only when files > 0).
+  - last line of the screen: 11px, dim, one line, in the settings' monospace font.
+  - extra: the Markdown the agent wrote, `TextView.markdown("md-<id>", text)`; collapsed `max_h(96).overflow_hidden()`, expanded in full. Nothing when the file is missing and the card is collapsed; "No answer yet" when expanded.
+  - expanded only: the request line (`field` height, framed in `input`, tooltip "Edit the request"; a click puts it in the composer strip) and `Ask update` (`button`, kind `accent`, off while sending).
+- **Side cards** (same frame, one grid cell each, hidden with no data): Inbox (needs-you count, first 5 `agents.alerts` cards: text and sub), Tasks (up to 5 failing, waiting or running tasks of the latest run per task), Pull requests (up to 5 that need the person, with the reason), Usage (Claude 5h and 7d %).
+- **Composer strip** (only while editing, top border): muted `Request · <title>`, an `accent`-framed input, `Cancel` and `Save`. Enter saves, Esc cancels.
 
 ## How it behaves
 
-- Store: `~/.config/herdr-app/data/dashboard/cards.json` = `{version: 1, cards: [{id, space, terminal, title, request, cols: 1|2, rows: 1|2, askedAt?, updatedAt}]}`. `terminal` is the agent's address from `agents()` (what `hc` takes), `space` its space id, `title` its terminal title when the card is added (else `space · tab`). Card `id` = `c-` + `Date.now().toString(36)`, a millisecond later when taken. Default request: "Summarize what you are working on and what is left".
-- Bodies: `~/.config/herdr-app/data/dashboard/cards/<id>.md`, written by the agent. Removing a card deletes its file.
-- Shown or not: a 1 s ticker reads `shared("nav.view")` (from dg-nav). When it becomes `dashboard` (or is unset, without dg-nav) the mod makes the cards folder, reads the store and the bodies, and starts a `watchFolder` loop on the cards folder; every batch re-reads the bodies. When another view is shown it cancels the watch, and the ticker does nothing else. A rejected watch re-reads after 10 s and tries again. While shown, the ticker redraws when the agents' addresses or statuses change, and every 30 s (for "asked 5m ago").
-- Seeding: when the store has no cards on the first load of a session, one card per running agent (`seedCards`); with no agents yet, the ticker retries while shown. It happens once per session, so removing the last card does not bring them back until Herdr restarts.
-- Ask update: `askUpdate(card, path, agents(), send)` with `send = (terminal, prompt) => hc(["send", terminal, prompt])`, run in a task of its own. The prompt is `Dashboard card "<title>" (<id>): <request>. Write the answer as short Markdown, at most 12 lines, to <path>, replacing the file. Reply "done" in chat.` with `<path>` the card's body file. Exit 0 sets `askedAt`; any other exit (hc refuses a blocked agent) shows "Agent is waiting for you"; a failed start shows its message. The send is never forced. A card with no live agent is not sent.
-- Moves, sizes, removals and request edits save at once. Writes run one after another; the expected content is the text last read or written, and when another window changed the file the write retries once against the file's current text. A failed save shows the error line and a "Dashboard not saved" warning toast.
+- **D1 identity**: a saved card is `{id, space, spaceName, label, request, expanded, askedAt?, updatedAt}`; `label` = `pane_name || tab_name || ""` of its agent. `bindCards(saved, agents, now)` runs every tick: an agent takes the first unused card with the same space and label; else the oldest unused card of its space whose key no live agent has (adoption: the card takes the agent's label); else a new card (`c-` + `Date.now().toString(36)`, a millisecond later when taken). Unbound cards are hidden, never deleted; the store keeps at most 200, dropping the oldest unbound (and its `.md`). `spaceName` follows the agent. Default request: "Summarize what you are working on and what is left".
+- **D2 order**: `orderCards`: `blocked`, `done` (Waiting), `working`, `idle`, then unknown; within a state the oldest `since` first, then name. There is no manual layout.
+- **D4 live data** (only while the view is shown; the ticker is 1 s):
+  - status, `since`, space and label from `agents()`; branch and folder from the agent's own pane (`panes()`, `AgentInfo.pane`); machine from `spaces()` (`SpaceInfo.machine`, null or empty is local).
+  - screen: `hc read <address>` through `screen = limited((_c, args) => hc(args), { max: 2 })`, called as `screen("hc", ["read", address], { on })`, when the agent's status changed, or its `seq` changed and the last read is 10 s old. `lastLine(stdout)` keeps the last line above the input box.
+  - diff: `git --no-optional-locks diff --shortstat HEAD` per distinct (machine, folder), through `exec = limited(hostExec, { max: 2 })`, when a bound agent's status changed or the last diff is 30 s old. `parseShortstat` gives `{files, add, del}`. Both calls get `on` from the agent's space machine. A busy error (`isBusy`) keeps the old value and the next tick tries again. `init` lends the view's timer to both limiters (`this.offSleep = exec.useSleep(...)` and the screen one) and `close()` releases both.
+  - PR: `forgeOf(shared("forge.state"), machine)` (null for another machine's state), then `prFor(prs, branch, cwd)`: same `sourceBranch` and a `localPath` that is the folder or a parent; none for no branch or a default branch.
+  - Ask update: `askUpdate(card, path, address, send)` with the bound agent's `address` (null gives "No agent") and `send = (terminal, prompt) => hc(["send", terminal, prompt])`, run in a task of its own. The prompt is `Dashboard card "<spaceName · label>" (<id>): <request>. Write the answer as short Markdown, at most 12 lines, to <path>, replacing the file. Reply "done" in chat.` with `<path>` = `cards/<id>.md`. Exit 0 sets `askedAt`; any other exit shows "Agent is waiting for you"; a failed start shows its message. Never forced.
+- **D5 strip and side cards**: `summary({agents, tasks, prs, inbox, usage, now})`, all from keys other mods set:
+  - `tasks.runs` (`{at, on, runs, tasks}`, set by dg-tasks): the latest run per task gives failing and approvals (`waiting`); `taskCounts` ignores it when `at` is over 90 s old (this view has no poll of its own to fall back on).
+  - `prs.count` (`{attention, review, failingCi, changesRequested}`, dg-status-bar), used only when `forgeOf` accepts `forge.state`; `forge.state.prs` feeds the PR side card (`prRows`, the predicate of `pr-attention.js`).
+  - `inbox.count` (`{needsYou, alerts}`, dg-inbox) and `agents.alerts` (`{cards, more}`, dg-agents).
+  - `usage.data` (dg-status-bar): `usageOf(data, now, machine)` is null when `updatedAt` is over 10 min old or its machine differs from `shared("space-folders.machine") ?? ""`.
+  - `nav.view` (dg-nav): shown or not.
+  Missing, stale or another machine's data is `—` in the strip and a hidden side card.
+- **D6 store**: `~/.config/herdr-app/data/dashboard/dashboard.json` = `{version: 2, cards}`. When it is missing, the old `cards.json` (version 1) is read once and migrated (id, space, request and askedAt kept, label empty so the first agent of the space adopts it), then saved as `dashboard.json`; `cards.json` is never written again, so going back a version still works. `cards/<id>.md` stays, written by the agent, read up to 1 MiB, 20000 characters drawn.
+- **D7 expand**: `toggleExpanded` flips a card's `expanded`; it saves at once. The request line and Ask update show only when expanded.
+- Shown or not: a 1 s ticker reads `shared("nav.view")`. When it becomes `dashboard` (or is unset, without dg-nav) the mod makes the cards folder, reads the store and the extras and starts a `watchFolder` loop on the cards folder; every batch re-reads the extras. When another view is shown it cancels the watch and the ticker does nothing else. A rejected watch re-reads after 10 s. While shown, the ticker redraws when a card's status, name or the strip data changes, and every 30 s (for the ages).
+- Writes run one after another; the expected content is the text last read or written, and when another window changed the file the write retries once against the file's current text. A failed save shows the error line and a "Dashboard not saved" warning toast.
 
 ## Built from
 
 Files in `mods/dg-dashboard/`:
-- `mod.json`: `{ "place": "none", "title": "Dashboard" }` (a copy of dg-tasks' with the title changed).
-- `main.js`: the `Dashboard` view (default export): ticker, watch loop, store, render.
-- `cards.js`: pure model: `parseCards`, `serializeCards`, `newId`, `addCard(cards, agent, now)`, `seedCards(agents, now, cards = [])`, `agentsWithoutCard`, `moveCard(cards, id, -1|1)`, `resizeCard(cards, id, "S"|"M"|"L")`, `removeCard`, `setRequest`, `markAsked(cards, id, now)`, `sizeOf`, `gridColumns(width)`, `packGrid(cards, columns)`, `askPrompt(card, path)`, `bodyPreview(text)`, `askUpdate(card, path, agents, send)`, and the constants `MIN_CARD_PX`, `MAX_COLUMNS`, `BODY_LINES`, `SIZES`, `DEFAULT_REQUEST`, `NO_ANSWER`, `WAITING`.
+- `mod.json`: `{ "place": "none", "title": "Dashboard" }`.
+- `main.js`: the `Dashboard` view (default export): ticker, reads, watch loop, store, render.
+- `cards.js`: pure model: `parseStore`, `serializeStore`, `STORE_VERSION`, `labelOf`, `bindCards`, `orderCards`, `layoutRows`, `toggleExpanded`, `newId`, `setRequest`, `markAsked`, `gridColumns`, `askPrompt`, `askUpdate(card, path, address, send)`, and the constants `MIN_CARD_PX`, `MAX_COLUMNS`, `MAX_SAVED`, `BODY_LINES`, `URGENCY`, `STATE_LABEL`, `DEFAULT_REQUEST`, `NO_ANSWER`, `NO_AGENT`, `WAITING`.
+- `live.js`: pure parsers: `lastLine`, `parseShortstat`, `prFor`, `forgeOf`, `taskCounts`, `usageOf`, `prRows`, `summary`.
+- `look.js`: byte copy of `dg-changes/mods/dg-changes/look.js` (`dg-changes/tests/look-copies.test.js` checks it).
+- `exec-limit.js`: byte copy of `dg-changes/mods/dg-changes/exec-limit.js` (`exec-limit-copies.test.js` globs it).
+- `dashboard.svg`: a copy of `dg-nav/mods/dg-nav/icons/dashboard.svg`, the header tile.
 
-Tests (`bun test dg-dashboard/tests`): `cards.test.mjs`: add, seed (skips agents with a card, distinct ids), move at both edges, resize, remove, request, round trip, `gridColumns` at 300, 700 and 1400 px, `packGrid`, the prompt text, the body preview, and `askUpdate` with an injected `send` (exact arguments, refusal, gone agent, failed start). No test runs `hc`.
+Tests (`bun test dg-dashboard/tests`): `cards.test.mjs` (binding by restart and adoption, the 200 cap, order, v1 migration, rows, expand toggle, request, `askUpdate` with an injected `send`: exact arguments, refusal, null address, failed start); `live.test.mjs` (the parsers, one fixture for `prRows` against `pr-attention`). No test runs `hc` or `git`.
 
-Imports: `gpui-kit` (`View`, `div`), `gpui-base` (`h_flex`, `v_flex`, `InputState`, `Input`), `fs/promises` (`mkdir`, `unlink`), `herdr` (`agents`, `appHome`, `checking`, `hc`, `notify`, `readTextFile`, `shared`, `theme`, `watchFolder`, `writeTextFile`). The one `InputState` is made in `init` before the `checking()` return; `init` starts nothing else under `herdr-app check`.
+Imports: `gpui-kit` (`View`, `div`), `gpui-base` (`h_flex`, `v_flex`, `InputState`, `Input`, `TextView`), `fs/promises` (`mkdir`, `unlink`), `herdr` (`agents`, `appHome`, `checking`, `exec`, `hc`, `notify`, `panes`, `readTextFile`, `settings`, `shared`, `spaces`, `theme`, `watchFolder`, `writeTextFile`). The one `InputState` is made in `init` before the `checking()` return; `init` starts nothing else under `herdr-app check`.
 
-`shared()` keys: reads `nav.view` (`{id, side, collapsed, at}`, from dg-nav). Writes none.
+`shared()` keys: reads `nav.view`, `tasks.runs`, `prs.count`, `inbox.count`, `usage.data`, `forge.state`, `agents.alerts`, `space-folders.machine`. Writes none.
 
 ## Watch out
 
-- **Runs programs**: `hc send <terminal> <prompt>` on a click only, never forced. **Network**: none. **Files**: only `~/.config/herdr-app/data/dashboard/`.
-- The agent decides whether to follow the request; the file is whatever it writes there (read up to 1 MiB, 12 lines shown).
+- **Runs programs**: `hc read <address>` and `git diff --shortstat` while the view is shown (each at most 2 at once, per machine); `hc send <terminal> <prompt>` on a click only, never forced. **Network**: none. **Files**: only `~/.config/herdr-app/data/dashboard/`.
+- The agent decides whether to follow the request; the file is whatever it writes there.
 - `hc send` waits for a draft the person is typing in that terminal (up to 60 s), so a card can show `Sending…` for a while.
-- A card follows its terminal address: an agent restarted in a new terminal is "agent gone"; add a new card for it.
+- The side cards and strip chips do not open their panels on click; they are read-only.

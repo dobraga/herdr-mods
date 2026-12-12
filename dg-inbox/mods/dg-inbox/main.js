@@ -12,6 +12,7 @@ import * as fs from "fs/promises";
 import { agents, spaces, appHome, checking, exec, hc, home, notify, readTextFile, run, setShared, shared, theme, writeTextFile } from "herdr";
 import { onOf, sh, tasksOn } from "./machine-io.js";
 import { inboxCounts } from "./counts.js";
+import { runsFromShared } from "./shared-runs.js";
 import { WC, panel, tile, header, iconButton, segmented, tag, caption, emptyState, button, cardRow, field } from "./look.js";
 import { skillItems, parseMarker, parseMaintenanceLog, newSkillItems, buildItems, rank, autoSeenItems, profilesOfFolder, sentApproval, pruneMarks, withinRetention, withoutOrphanWaiting, hiddenElsewhere, inProfile, normalizeSettings, parseState, serializeState, pruneState, profileOf, forMachine, classifierFor, SECTIONS } from "./items.js";
 import { parseDialog, lastMessage, parseStopped, classifyPrompt, parseClassifier, answerPlan, composeAnswers, decisionLine, dialogId, hash, SUPPORTED_APPS } from "./asks.js";
@@ -139,10 +140,20 @@ export default class Inbox extends View {
     } catch (e) { this.error = `Could not write the decisions log: ${String(e?.message ?? e)}`; }
   }
 
-  async loadRuns() {
+  // Tasks publishes its runs as `tasks.runs` after each read; use that when it is fresh and from this machine. Writes pass `own` and always poll.
+  async loadRuns({ own = false } = {}) {
     if (!this.settings.sources.tasks) { this.runs = []; return; }
     try {
       const on = onOf(shared("space-folders.machine"));
+      const fromShared = own ? null : runsFromShared(shared("tasks.runs"), on, Date.now());
+      if (fromShared) {
+        this.runsOn = on;
+        this.runs = fromShared.runs;
+        this.taskFolder = fromShared.taskFolder;
+        this.taskIds = fromShared.taskIds;
+        pruneMarks(this.runs, this.approving);
+        return;
+      }
       const run = (args) => (on ? tasksOn(exec, on, args) : exec(this.bin, args));
       const [r, ls] = await Promise.all([run(["history", "--limit", "100"]), run(["ls"]).catch(() => null)]);
       this.runsOn = on;
@@ -418,7 +429,7 @@ export default class Inbox extends View {
       } catch (e) {
         this.approving.set(item.key, { state: "failed", error: String(e?.message ?? e).slice(0, 200) });
       }
-      await this.loadRuns(); // a run approved or rejected elsewhere no longer waits: its card goes
+      await this.loadRuns({ own: true }); // a run approved or rejected elsewhere no longer waits: its card goes
       cx.notify();
     });
   }
@@ -485,7 +496,7 @@ export default class Inbox extends View {
       const list = shared("forge.notifs");
       if (Array.isArray(list)) setShared("forge.notifs", list.map((n) => (n.id === item.data.id ? { ...n, read: true } : n)));
     } else if (item.group === "tasks") {
-      cx.spawn(async (c) => { try { await this.seenRun(item.data.runId); await this.loadRuns(); } catch { /* the row stays as it was */ } c.notify(); });
+      cx.spawn(async (c) => { try { await this.seenRun(item.data.runId); await this.loadRuns({ own: true }); } catch { /* the row stays as it was */ } c.notify(); });
     }
     cx.notify();
   }
@@ -506,7 +517,7 @@ export default class Inbox extends View {
     if (prIds.size && Array.isArray(list)) setShared("forge.notifs", list.map((n) => (prIds.has(n.id) ? { ...n, read: true } : n)));
     // One call per run, never `--all`: it would also mark failures that were not in this batch as read in the Tasks panel.
     const runIds = todo.filter((i) => i.group === "tasks").map((i) => i.data.runId);
-    if (runIds.length) cx.spawn(async (c) => { try { await Promise.all(runIds.map((id) => this.seenRun(id))); await this.loadRuns(); } catch { /* the rows stay as they were */ } c.notify(); });
+    if (runIds.length) cx.spawn(async (c) => { try { await Promise.all(runIds.map((id) => this.seenRun(id))); await this.loadRuns({ own: true }); } catch { /* the rows stay as they were */ } c.notify(); });
     cx.notify();
   }
 
