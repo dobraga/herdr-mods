@@ -81,7 +81,7 @@ export function resolveSteps(task: Task, steps: Step[], ctx: ExecCtx): Step[] | 
     const base = { id: st.id, when: st.when, onFailure: st.onFailure, parallel: st.parallel };
     const one = soleStep(t) as Step | null;
     // A referenced one-step workflow runs in place as its step; any other nests as a workflow.
-    if (is(one, "command")) out.push({ ...base, kind: "command", command: one.command, cwd: t.folder === task.folder ? one.cwd : join(t.folder, one.cwd ?? "") } as Step);
+    if (is(one, "command")) out.push({ ...base, kind: "command", command: one.command, cwd: t.folder === task.folder ? one.cwd : (one.cwd && isAbsolute(one.cwd) ? one.cwd : join(t.folder, one.cwd ?? "")) } as Step);
     else if (is(one, "prompt")) out.push({ ...base, kind: "prompt", prompt: [one.prompt, st.input].filter((x) => x && String(x).trim()).join("\n\n"), agent: one.agent, model: one.model, effort: one.effort, permission: one.permission ?? t.permission ?? "read-only" } as Step);
     else {
       if (chain.length >= MAX_NESTING) return `step ${st.id}: workflows are nested too deeply (limit ${MAX_NESTING})`;
@@ -139,6 +139,7 @@ export async function executeTask(rawTask: Task, ctx: ExecCtx = {}): Promise<Exe
     const refusal = readOnlyRefusal(task, steps);
     if (refusal) return { status: "failed", exit_code: 1, seconds: seconds(), error: refusal };
   }
+  if (ctx.from && !steps.some((s) => s.id === ctx.from)) return { status: "failed", exit_code: 1, seconds: seconds(), error: `unknown step "${ctx.from}"` };
   // Filled by step index, because steps in one layer finish in any order.
   const docSteps: ({ step: Step; input: string; output: string; status: string } | undefined)[] = [];
   const res = await runWorkflow(steps, async (step: Step, text: string, stepEnv: Record<string, string>) => {

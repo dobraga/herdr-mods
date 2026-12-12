@@ -312,3 +312,12 @@ describe("side-by-side steps", () => {
     expect(res.steps[2].reason).toBe("workflow stopped");
   });
 });
+
+describe("retry keeps a failed step's failure", () => {
+  test("a kept failed step still fails the run", async () => {
+    const { runWorkflow } = await import("../src/workflows.js");
+    const steps = [{ id: "a", kind: "command", command: "x", onFailure: "continue" }, { id: "b", kind: "command", command: "y" }];
+    const r = await runWorkflow(steps, async () => ({ exit_code: 0 }), { from: 1, seed: { a: { failed: true, exit_code: 1 } } });
+    expect(r.status).toBe("failed");
+  });
+});

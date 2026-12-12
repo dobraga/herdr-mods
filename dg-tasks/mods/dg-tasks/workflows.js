@@ -202,6 +202,7 @@ export async function runWorkflow(steps, execStep, hooks = {}) {
         const kept = hooks.seed?.[step.id];
         if (kept) results[step.id] = kept;
         records[i] = { id: step.id, status: kept && !kept.failed ? "done" : "skipped", reason: "kept from the previous run", result: kept, kept: true };
+        if (kept?.failed) anyFailed = true;
       }
       continue;
     }

@@ -78,3 +78,10 @@ describe("approve", () => {
     expect(cli("run", "w", "--from", "s2", "--retry-of", run_id, "--approve", "--wait").status).toBe(0);
   });
 });
+
+test("retry from an unknown step fails instead of rerunning everything", async () => {
+  const { executeTask } = await import("../src/exec.ts");
+  const r = await executeTask({ id: "x", name: "x", folder: "/tmp", schedule: null, steps: [{ id: "a", kind: "command", command: "echo hi" }] } as any, { from: "zzz", seed: {} });
+  expect(r.status).toBe("failed");
+  expect(r.error).toContain("unknown step");
+});
