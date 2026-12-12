@@ -94,10 +94,16 @@ const indent = (folder) => 8 + (folder ? STEP : 0);
 // The 3px accent bar on the left edge of the shown space's rows. Absolute, so no row moves for it.
 const activeBar = (t) => div().absolute().left(0).top(3).bottom(3).w(3).rounded(2).bg(t.accent);
 
+// Machines whose folders file could not be read or is not valid JSON: it is never written over (that would lose every folder, profile and pin).
+const UNSAFE = new Set();
+
 async function readFolders(machine) {
-  const r = await exec("sh", ["-c", `cat ${FILE} 2>/dev/null`], { on: machine });
+  const r = await exec("sh", ["-c", `[ -f ${FILE} ] || exit 3; cat ${FILE}`], { on: machine });
+  if (r.code === 3) { UNSAFE.delete(key(machine)); return null; } // no file yet: nothing to lose
+  if (r.code !== 0) { UNSAFE.add(key(machine)); return null; }
   try {
     const d = JSON.parse(r.stdout);
+    UNSAFE.delete(key(machine));
     return {
       list: d.list ?? [],
       of: d.of ?? {},
@@ -107,7 +113,7 @@ async function readFolders(machine) {
       ...(d.sections ? { sections: d.sections } : {}),
       at: d.at ?? 0,
     };
-  } catch { return null; }
+  } catch { if (String(r.stdout).trim()) UNSAFE.add(key(machine)); return null; }
 }
 
 // A machine's home, asked once, for a start folder written with "~".
@@ -164,6 +170,7 @@ const extraKey = (k, data, prev) => {
 };
 
 function saveFolders(machine, data) {
+  if (UNSAFE.has(key(machine))) return; // the file there could not be read: writing would replace it with what is in memory
   const prev = folders(machine);
   const next = {
     list: data.list ?? prev.list,
@@ -613,7 +620,7 @@ export default class Spaces extends View {
     const names = [null, ...this.machines.filter((m) => m.state === "connected").map((m) => m.name)];
     cx.spawn(async (cx) => {
       for (const m of names) {
-        const read = await readFolders(m).catch(() => null), now = all()[key(m)];
+        const read = await readFolders(m).catch(() => { UNSAFE.add(key(m)); return null; }), now = all()[key(m)];
         if (read && (!now || read.at > now.at)) setShared("space-folders", { ...all(), [key(m)]: read });
       }
       cx.notify();
