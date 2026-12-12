@@ -52,7 +52,7 @@ function parseField(src: string, min: number, max: number, names: string[] | nul
       hi = stepTxt === undefined ? lo : max;
     }
     // Sunday is 0 or 7: a bare 7 is Sunday only (it used to become 0-7, every day); in a range like 5-7 the 7 maps to 0 below.
-    if (label === "day-of-week" && lo === 7) { lo = 0; if (hi === 7 && !range.includes("-")) hi = 0; }
+    if (label === "day-of-week" && lo === 7) { lo = 0; if (hi === 7) hi = 0; }
     if (lo < min || hi > max + (label === "day-of-week" ? 1 : 0) || lo > hi) throw new Error(`${label} "${part}" is out of range ${min}-${max}`);
     for (let v = lo; v <= hi; v += step) set.add(label === "day-of-week" && v === 7 ? 0 : v);
   }

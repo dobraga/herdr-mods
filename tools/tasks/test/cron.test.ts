@@ -61,3 +61,8 @@ describe("day-of-week 7", () => {
     expect(new Set(nextRuns("0 0 * * 5-7", new Date("2026-12-01T00:00:00Z"), 6).map((d) => d.getDay()))).toEqual(new Set([5, 6, 0]));
   });
 });
+
+test("day-of-week 7-7 is Sunday only", () => {
+  const runs = nextRuns("0 0 * * 7-7", new Date("2026-01-01T00:00:00"), 3);
+  for (const d of runs) expect(d.getDay()).toBe(0);
+});

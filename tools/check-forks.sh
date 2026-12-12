@@ -17,8 +17,9 @@ if args[:1] == ["--sync"]:
     json.dump(forks, open(forks_f, "w"), indent=2); open(forks_f, "a").write("\n")
     print("synced:", ", ".join(names)); sys.exit(0)
 stale = [(n, f["upstream"]) for n, f in forks.items() if inst.get(f["upstream"], {}).get("main.js") != f["upstream_main_js"]]
+base = inst_f.rsplit("/", 1)[0]
 for n, u in stale:
-    print(f"herdr fork '{n}' is out of date: shipped mod '{u}' changed. Diff {inst_f.rsplit("/", 1)[0]}/mods/{u}/main.js against {n}/mods/{n}/main.js, merge, then: tools/check-forks.sh --sync {n}")
+    print(f"herdr fork '{n}' is out of date: shipped mod '{u}' changed. Diff {base}/mods/{u}/main.js against {n}/mods/{n}/main.js, merge, then: tools/check-forks.sh --sync {n}")
 print("all forks up to date" if not stale else "") if not stale else None
 sys.exit(1 if stale else 0)
 PY

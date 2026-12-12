@@ -277,7 +277,7 @@ export default class Tasks extends View {
       this.store = store;
       this.storeRaw = unreadable ? "" : storeText ?? "";
       // An unreadable or corrupt store is never saved over: storeOn stays unset, so saveStore refuses.
-      this.storeOn = unreadable ? null : on;
+      this.storeOn = unreadable ? undefined : on; // (the local machine is `on === null`, so "unset" must be undefined)
       this.storeProblem = unreadable ? (storeText === READ_FAILED ? "Could not read the tasks file on this machine; nothing will be saved until it can." : "tasks.json is not valid JSON; it was left as it is and nothing will be saved over it. Fix or remove it.") : null;
       this.gitRoot = gitRoot;
       this.scripts = scripts;
