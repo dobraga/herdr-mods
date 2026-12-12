@@ -65,3 +65,30 @@ describe("worktrees", () => {
     expect(rootIn(wt.path, r, wt.repo)).toBe(wt.path);
   });
 });
+
+test("rootIn resolves a symlinked task folder", async () => {
+  const { mkdtempSync, mkdirSync, symlinkSync, realpathSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { rootIn } = await import("../src/worktree.ts");
+  const d = realpathSync(mkdtempSync(join(tmpdir(), "rt-")));
+  mkdirSync(join(d, "repo", "sub"), { recursive: true });
+  mkdirSync(join(d, "wt", "sub"), { recursive: true });
+  symlinkSync(join(d, "repo"), join(d, "link"));
+  expect(rootIn(join(d, "wt"), join(d, "link", "sub"), join(d, "repo"))).toBe(join(d, "wt", "sub"));
+});
+
+test("two worktrees for the same task in the same second do not collide", async () => {
+  const { mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { execFileSync } = await import("node:child_process");
+  const { createWorktree } = await import("../src/worktree.ts");
+  const r = mkdtempSync(join(tmpdir(), "wc-")), b = mkdtempSync(join(tmpdir(), "wcb-"));
+  const g = (...a: string[]) => execFileSync("git", ["-c", "user.email=a@a", "-c", "user.name=a", ...a], { cwd: r });
+  g("init", "-q", "."); g("commit", "-q", "--allow-empty", "-m", "i");
+  const now = new Date("2026-08-10T09:00:00Z");
+  const a = await createWorktree(r, "same", b, now), c = await createWorktree(r, "same", b, now);
+  expect(a.path).not.toBe(c.path);
+  expect(c.branch).toBe("auto/same-20260810090000-2");
+});

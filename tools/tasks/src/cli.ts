@@ -114,10 +114,11 @@ async function main() {
       const prompt = (file ? readFileSync(file, "utf8") : await Bun.stdin.text()).trim() || die("ask needs the prompt on stdin or --prompt-file");
       const cwd = mkdtempSync(join(tmpdir(), "herdr-ask-"));
       try {
-        const o = await runArgv(h.argv(prompt, { model: opt("--model") || undefined, effort: opt("--effort") || undefined, permission: "read-only" }), { cwd, timeoutMs: Number(opt("--timeout") ?? 60) * 1000 });
+        const o = await runArgv(h.argv(prompt, { model: opt("--model") || undefined, effort: opt("--effort") || undefined, permission: "read-only" }), { cwd, timeoutMs: intOpt("--timeout", 60) * 1000 });
         const r = h.read(o.stdout);
         json({ answer: r.answer, ...(o.error || r.error || o.failed ? { error: o.error ?? r.error ?? (o.stderr.trim().slice(-300) || `exit ${o.exit_code}`) } : {}) });
-        process.exit(o.failed || r.error ? 1 : 0);
+        process.exitCode = o.failed || r.error ? 1 : 0; // not process.exit(): the finally must remove the temp dir
+        return;
       } finally { rmSync(cwd, { recursive: true, force: true }); }
     }
 

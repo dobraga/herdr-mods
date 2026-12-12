@@ -29,6 +29,10 @@ main() {
   [ "${#names[@]}" -gt 0 ] || mapfile -t names < <(list_mods)
   if [ "$uninstall" -eq 1 ]; then uninstall_all "$named" "${names[@]}"; return 0; fi
 
+  # Check every name first: an unknown one must not leave the others half installed.
+  for name in "${names[@]}"; do
+    [ -f "$root/$name/mods/$name/mod.json" ] || { echo "no such mod: $name" >&2; exit 1; }
+  done
   for name in "${names[@]}"; do link_mod "$name"; done
   if [ "$want_tasks" -eq 1 ] && printf '%s\n' "${names[@]}" | grep -qx dg-tasks; then install_tasks; fi
   if [ "$want_tasks" -eq 1 ]; then for name in "${names[@]}"; do own_tasks "$name" add; done; fi
@@ -80,7 +84,7 @@ install_setup() {
       "$root/dg-workbench-layout/"*) rm "$old" && echo "  removed old link dg-workbench-layout-panel.json; the right panel is now dg-workbench-layout" ;;
     esac
   fi
-  if [ ! -e "$home/keys.json" ]; then
+  if [ ! -e "$home/keys.json" ] && [ ! -L "$home/keys.json" ]; then
     ln -s "$root/dg-workbench-layout/keys.json" "$home/keys.json"
     echo "  linked keys.json"
   else
@@ -128,6 +132,12 @@ uninstall_all() {
       rm "$home/layouts/$lname.json" && echo "  unlinked layout $lname"
     fi
   done
+  # keys.json is ours only while it still points into this repo; a full uninstall drops that link.
+  if [ "$named" -eq 0 ] && [ -L "$home/keys.json" ]; then
+    case "$(readlink "$home/keys.json")" in
+      "$root/dg-workbench-layout/"*) rm "$home/keys.json" && echo "  unlinked keys.json" ;;
+    esac
+  fi
   # The scheduler goes only when the tasks mod does
   if printf '%s\n' "$@" | grep -qx dg-tasks && [ -x "$tasks_dir/bin/herdr-tasks" ] && command -v bun > /dev/null 2>&1; then
     "$tasks_dir/bin/herdr-tasks" service uninstall || true

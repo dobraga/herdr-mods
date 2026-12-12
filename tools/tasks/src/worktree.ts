@@ -3,7 +3,7 @@
 // the state dir, and are never deleted automatically: a run that changed something is a branch to review. `prune`
 // removes only the ones that are clean and have no commits of their own.
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, isAbsolute } from "node:path";
 import { runArgv } from "./runner.ts";
 
@@ -23,7 +23,9 @@ export async function createWorktree(folder: string, name: string, baseDir: stri
   try { repo = await git(folder, "rev-parse", "--show-toplevel"); } catch { throw new Error(`${folder} is not inside a git repository, so a new worktree cannot be made (use "folder" instead)`); }
   const base = await git(repo, "rev-parse", "HEAD").catch(() => { throw new Error("the repository has no commits yet, so a new worktree cannot be made"); });
   const stamp = now.toISOString().replace(/[-:T]/g, "").slice(0, 14);
-  const id = `${slug(name)}-${stamp}`;
+  let id = `${slug(name)}-${stamp}`;
+  // Two runs in the same second (or tasks whose names slug alike) must not collide on the branch or the path.
+  for (let n = 2; existsSync(join(baseDir, id)) || (await git(repo, "rev-parse", "--verify", "-q", `refs/heads/auto/${id}`).then(() => true, () => false)); n++) id = `${slug(name)}-${stamp}-${n}`;
   const path = join(baseDir, id);
   const branch = `auto/${id}`;
   mkdirSync(baseDir, { recursive: true });
@@ -37,7 +39,8 @@ export async function createWorktree(folder: string, name: string, baseDir: stri
 export function rootIn(wtPath: string, folder: string, repo?: string): string {
   let r = repo;
   if (!r) { try { r = JSON.parse(readFileSync(`${wtPath}.json`, "utf8")).repo; } catch { return wtPath; } }
-  const rel = relative(r!, folder);
+  const real = (p: string) => { try { return realpathSync(p); } catch { return p; } };
+  const rel = relative(real(r!), real(folder)); // git reports the real path; the task folder may be reached through a symlink
   if (!rel || rel.startsWith("..") || isAbsolute(rel)) return wtPath;
   const sub = join(wtPath, rel);
   return existsSync(sub) ? sub : wtPath;

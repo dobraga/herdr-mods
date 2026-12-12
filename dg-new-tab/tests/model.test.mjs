@@ -23,3 +23,10 @@ test("norm maps aliases", () => {
   assert.equal(norm("antigravity"), "agy");
   assert.equal(norm("pi"), "pi");
 });
+
+test("choicesOf: known agents keep their letter in any order; digits are never letters", () => {
+  const r = choicesOf([{ key: "cursor", name: "Cursor", installed: true }, { key: "claude", name: "Claude", installed: true }, { key: "x1", name: "1pass", installed: true }]);
+  assert.equal(r.find((c) => c.id === "claude").letter, "c");
+  assert.equal(r.find((c) => c.id === "cursor").letter, "");
+  assert.equal(r.find((c) => c.id === "x1").letter, "");
+});
