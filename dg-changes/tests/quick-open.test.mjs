@@ -107,7 +107,8 @@ const fail = () => ({ code: 1, stdout: "", stderr: "x" });
 test("listFiles in a git repo: root, ignored dropped, nested repo prefixed", async () => {
   const exec = fakeExec((cmd, args, opts) => {
     if (cmd === "git" && args[0] === "rev-parse") return ok("/repo\n");
-    if (cmd === "git") return opts.cwd === "/repo" ? ok("a.js\0node_modules/x.js\0b.pyc\0") : ok("m.js\0");
+    if (cmd === "git" && args.includes("--deleted")) return ok(opts.cwd === "/repo" ? "gone.js\0" : "");
+    if (cmd === "git") return opts.cwd === "/repo" ? ok("a.js\0gone.js\0node_modules/x.js\0b.pyc\0") : ok("m.js\0");
     if (cmd === "sh") return ok("svc\n");
     return fail();
   });

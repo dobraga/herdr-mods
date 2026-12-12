@@ -159,7 +159,9 @@ export async function listFiles(exec, cwd, on, { ignore, windows = false } = {})
     const root = top.stdout.trim();
     const res = await exec("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", "ls-files", "--cached", "--others", "--exclude-standard", "-z"], { cwd: root, on });
     if (res.code === 0) {
-      const files = res.stdout.split("\0").filter(Boolean).filter((f) => !f.endsWith("/"));
+      // `--cached` still lists a file removed from the working tree: leave those out, opening one would fail.
+      const gone = await exec("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", "ls-files", "--deleted", "-z"], { cwd: root, on }).then((r) => (r.code === 0 ? new Set(r.stdout.split("\0").filter(Boolean)) : new Set()), () => new Set());
+      const files = res.stdout.split("\0").filter(Boolean).filter((f) => !f.endsWith("/") && !gone.has(f));
       // Sub-repos (ignored or untracked in this repo, e.g. a scaffold folder holding several services) are invisible to the parent's git: list each on its own.
       const found = await exec("sh", ["-c", 'cd "$1" && find . -maxdepth 3 -name .git -not -path "./.git" -not -path "*/node_modules/*" -not -path "*/.venv/*" 2>/dev/null | sed "s|^\\./||; s|/\\.git$||"', "file-picker", root], { on }).catch(() => null);
       const nested = (found?.stdout ?? "").split("\n").filter(Boolean).slice(0, 20);
