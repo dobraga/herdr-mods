@@ -73,6 +73,11 @@ export default class SettingsCustom extends View {
       if (this.ignoreInput.value().includes(",")) this.addIgnored(cx);
     });
     this.ignoreInput.on("submit", (_e, cx) => this.addIgnored(cx));
+    this.portsIgnoreInput = InputState.new({ placeholder: "Process name to hide, then Enter: ArmouryCrate, Riot" });
+    this.portsIgnoreInput.on("change", (_e, cx) => {
+      if (this.portsIgnoreInput.value().includes(",")) this.addPortsIgnored(cx);
+    });
+    this.portsIgnoreInput.on("submit", (_e, cx) => this.addPortsIgnored(cx));
 
     this.accentInput = InputState.new({ placeholder: "#rrggbb, then Enter" });
     this.accentInput.on("submit", (_e, cx) => this.submitAccent(cx));
@@ -529,13 +534,39 @@ export default class SettingsCustom extends View {
     });
   }
 
+  // Process names the Ports popup hides (a substring, any case).
+  addPortsIgnored(cx) {
+    const add = this.portsIgnoreInput.value().split(",").map((v) => v.trim()).filter(Boolean);
+    this.portsIgnoreInput.set_value("");
+    if (!add.length) return;
+    this.updatePorts((o) => { o.ignore = [...new Set([...(Array.isArray(o.ignore) ? o.ignore : []), ...add])]; }, cx);
+  }
+
+  portsIgnoredNames(t, list) {
+    const chip = (name) => h_flex().id(`st-ports-ignore-${name}`)
+      .gap(6).pl(8).pr(4).py(3).items_center().rounded(6).border_1().text_size(12.5)
+      .border_color(t.accent).bg(t.selected).text_color(t.foreground)
+      .child(name)
+      .child(div().id(`st-ports-ignore-rm-${name}`).px(4).rounded(4).cursor_pointer().text_color(t.dim)
+        .hover((x) => x.bg(t.hover).text_color(t.foreground))
+        .on_click((_e, cx) => this.updatePorts((o) => { o.ignore = list.filter((x) => x !== name); }, cx))
+        .child("×"));
+    return v_flex().w_full().py(11).gap(8)
+      .child(div().text_size(13.5).font_medium().text_color(t.foreground).child("Hidden processes"))
+      .child(div().text_size(12).line_height("17px").text_color(t.dim).child("A port is hidden when its process name contains one of these words, in any letter case. On this computer only loopback listeners are shown, and an ssh port that a machine also holds is shown once, under that machine."))
+      .when(list.length > 0, (el) => el.child(h_flex().w_full().gap(6).flex_wrap().children(list.map(chip))))
+      .child(div().w_full().h(28).px(8).rounded(6).border_1().border_color(t.border).bg(t.background).child(Input.new(this.portsIgnoreInput).w_full().h_full().text_size(12.5).text_color(t.foreground)));
+  }
+
   portsTab(t) {
     const on = this.portsRaw?.enabled !== false;
     const every = [2, 4, 10].includes(this.portsRaw?.interval) ? this.portsRaw.interval : 4;
+    const ignore = Array.isArray(this.portsRaw?.ignore) ? this.portsRaw.ignore.map(String) : [];
     return this.page(t, "ports", [
       this.group(t, "st-ports", "Live ports", [
         this.row(t, "Show live ports", "A plug button at the right end of the status bar counts the TCP ports listening in your spaces; click it for the list, Open in browser and Stop. Off: no scanning and no button.", this.toggle(t, "st-ports-on", on, (_e, cx) => this.updatePorts((o) => { o.enabled = !on; }, cx))),
         div().w_full().opacity(on ? 1 : 0.55).child(this.row(t, "Scan every", "How often the ports are listed while the window is active.", segmented(t, "st-ports-interval", [2, 4, 10].map((n) => ({ value: n, label: `${n} s` })), every, (v, cx) => this.updatePorts((o) => { o.interval = v; }, cx)))),
+        div().w_full().opacity(on ? 1 : 0.55).child(this.portsIgnoredNames(t, ignore)),
       ]),
     ], { error: this.portsError, footer: `Settings file: ${this.portsSettingsFile()}` });
   }

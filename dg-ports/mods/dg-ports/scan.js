@@ -40,6 +40,28 @@ export function parseSs(text) {
   return parseLsof(records.join("\n"));
 }
 
+// Windows: `netstat -ano -p tcp` LISTENING rows (`TCP 127.0.0.1:8000 0.0.0.0:0 LISTENING 12096`), one entry per pid:port.
+export function parseNetstat(text) {
+  const seen = new Map();
+  for (const line of String(text ?? "").split(/\r?\n/)) {
+    const m = line.trim().match(/^TCP\s+(\S+):(\d+)\s+\S+\s+LISTENING\s+(\d+)$/i);
+    if (!m || !Number(m[3])) continue;
+    const k = `${m[3]}:${m[2]}`;
+    if (!seen.has(k)) seen.set(k, { pid: Number(m[3]), port: Number(m[2]), name: null, bind: m[1], win: true });
+  }
+  return [...seen.values()].sort((a, b) => a.port - b.port);
+}
+
+// `tasklist /FO CSV /NH` rows ("node.exe","123",...): Map pid -> image name without .exe.
+export function parseTasklist(text) {
+  const out = new Map();
+  for (const line of String(text ?? "").split(/\r?\n/)) {
+    const m = line.match(/^"([^"]+)","(\d+)"/);
+    if (m) out.set(Number(m[2]), m[1].replace(/\.exe$/i, ""));
+  }
+  return out;
+}
+
 // `lsof -d cwd -F n` (or the /proc fallback, same records): Map pid -> folder.
 export function parseCwds(text) {
   const out = new Map();
@@ -66,7 +88,7 @@ export function groupPorts(listeners, cwds, owners) {
   const bySpace = {};
   const external = [];
   for (const l of listeners) {
-    const port = { port: l.port, pid: l.pid, name: l.name ?? `PID ${l.pid}`, bind: l.bind };
+    const port = { port: l.port, pid: l.pid, name: l.name ?? `PID ${l.pid}`, bind: l.bind, ...(l.win ? { win: true } : {}) };
     const id = ownerOf(cwds.get(l.pid), owners);
     if (id) (bySpace[id] ??= []).push(port);
     else external.push(port);
@@ -74,19 +96,27 @@ export function groupPorts(listeners, cwds, owners) {
   return { bySpace, external };
 }
 
+const LOOPBACK = new Set(["127.0.0.1", "[::1]", "localhost"]);
+
 async function listeners(exec, on) {
   const r = await exec("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-F", "pcn"], { on }).catch(() => null);
   if (r) return parseLsof(r.stdout);
-  const ss = await exec("ss", ["-ltnpH"], { on });
-  return parseSs(ss.stdout);
+  const ss = await exec("ss", ["-ltnpH"], { on }).catch((e) => (on === null ? null : Promise.reject(e)));
+  if (ss) return parseSs(ss.stdout);
+  // This computer has neither: Windows.
+  const found = parseNetstat((await exec("netstat", ["-ano", "-p", "tcp"], { on })).stdout);
+  const names = await exec("tasklist", ["/FO", "CSV", "/NH"], { on }).then((r) => parseTasklist(r.stdout), () => new Map());
+  // Windows services listen on every interface (0.0.0.0, ::); a dev server you started listens on loopback.
+  return found.filter((l) => LOOPBACK.has(l.bind)).map((l) => ({ ...l, name: names.get(l.pid) ?? null }));
 }
 
 async function loadCwds(exec, on, pids, cache) {
   const missing = pids.filter((p) => !cache.has(key(on, p)));
   if (!missing.length) return;
   const r = await exec("lsof", ["-a", "-d", "cwd", "-F", "n", "-p", missing.join(",")], { on })
-    // No lsof: the same records from /proc.
-    .catch(() => exec("sh", ["-c", 'for p; do printf "p%s\\nn%s\\n" "$p" "$(readlink "/proc/$p/cwd")"; done', "sh", ...missing.map(String)], { on }));
+    // No lsof: the same records from /proc; none on Windows, where the ports then count as "other".
+    .catch(() => exec("sh", ["-c", 'for p; do printf "p%s\\nn%s\\n" "$p" "$(readlink "/proc/$p/cwd")"; done', "sh", ...missing.map(String)], { on }))
+    .catch(() => ({ stdout: "" }));
   const found = parseCwds(r.stdout);
   for (const p of missing) cache.set(key(on, p), found.get(p) ?? null);
 }
@@ -129,5 +159,28 @@ export async function scanMachine(exec, on, ctx) {
   return {
     bySpace: Object.fromEntries(Object.entries(g.bySpace).map(([id, l]) => [id, l.map(tag)])),
     external: g.external.map(tag),
+  };
+}
+
+// Ports whose process name contains one of the `ignore` entries (case-insensitive) are dropped.
+export function dropIgnored({ bySpace, external }, ignore) {
+  const words = (ignore ?? []).map((w) => w.toLowerCase());
+  if (!words.length) return { bySpace, external };
+  const keep = (p) => !words.some((w) => String(p.name).toLowerCase().includes(w));
+  return {
+    bySpace: Object.fromEntries(Object.entries(bySpace).map(([k, l]) => [k, l.filter(keep)]).filter(([, l]) => l.length)),
+    external: external.filter(keep),
+  };
+}
+
+// A port forwarded to this computer is an ssh process here and the real server on the machine it comes from:
+// keep the machine's entry and drop the ssh mirror with the same number.
+export function dropMirrors({ bySpace, external }) {
+  const remote = new Set();
+  for (const p of [...Object.values(bySpace).flat(), ...external]) if (p.machine != null) remote.add(p.port);
+  const keep = (p) => !(p.machine == null && /^ssh$/i.test(p.name) && remote.has(p.port));
+  return {
+    bySpace: Object.fromEntries(Object.entries(bySpace).map(([k, l]) => [k, l.filter(keep)]).filter(([, l]) => l.length)),
+    external: external.filter(keep),
   };
 }
