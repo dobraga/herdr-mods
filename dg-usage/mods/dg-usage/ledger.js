@@ -168,9 +168,11 @@ export function naProviders(ledger) {
 export function fmtTokens(n) {
   const v = Number(n) || 0;
   const unit = (x, s) => `${x >= 100 ? Math.round(x) : Math.round(x * 10) / 10}${s}`;
-  if (v >= 1e9) return unit(v / 1e9, "B");
-  if (v >= 1e6) return unit(v / 1e6, "M");
-  if (v >= 1e3) return unit(v / 1e3, "K");
+  // Round first: 999999 is "1M", not "1000K".
+  const r = (x) => (x >= 100 ? Math.round(x) : Math.round(x * 10) / 10);
+  if (v >= 1e9 || r(v / 1e6) >= 1000) return unit(v / 1e9, "B");
+  if (v >= 1e6 || r(v / 1e3) >= 1000) return unit(v / 1e6, "M");
+  if (v >= 1e3 || Math.round(v) >= 1000) return unit(v / 1e3, "K");
   return String(Math.round(v));
 }
 

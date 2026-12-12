@@ -129,3 +129,10 @@ test("naProviders, fmtTokens, fmtCost", () => {
   expect([950, 12_345, 310_000, 1_234_567, 48e6, 2.5e9].map(fmtTokens)).toEqual(["950", "12.3K", "310K", "1.2M", "48M", "2.5B"]);
   expect([31.4, 0.004, 0, null].map(fmtCost)).toEqual(["~$31.40", "<$0.01", "~$0.00", "n/a"]);
 });
+
+test("fmtTokens rounds into the next unit", () => {
+  expect(fmtTokens(999999)).toBe("1M");
+  expect(fmtTokens(999999999)).toBe("1B");
+  expect(fmtTokens(999.6)).toBe("1K");
+  expect(fmtTokens(12345)).toBe("12.3K");
+});

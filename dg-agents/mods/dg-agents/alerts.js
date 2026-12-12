@@ -76,5 +76,8 @@ export function liveAlerts(signals, agents, now, dismissed) {
   const all = allAlerts(signals, agents, now);
   const present = new Set(all.map(alertKey));
   const cards = all.filter((c) => !hidden.has(alertKey(c))).map((c) => ({ id: alertKey(c), kind: c.kind, text: c.text, sub: c.sub, action: { go: c.go ?? null, terminal: c.terminal ?? null } }));
-  return { cards, kept: [...hidden].filter((k) => present.has(k)) };
+  // A source that is missing right now (no signals yet, another machine picked, no agents listed) must not erase its dismissals.
+  const noUsage = !signals, noAgents = !(agents ?? []).length;
+  const unknown = (k) => (noUsage && (k.startsWith("usage:") || k.startsWith("disk:"))) || (noAgents && !k.startsWith("usage:") && !k.startsWith("disk:"));
+  return { cards, kept: [...hidden].filter((k) => present.has(k) || unknown(k)) };
 }

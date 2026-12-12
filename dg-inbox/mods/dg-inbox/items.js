@@ -91,6 +91,12 @@ export function sentApproval(run, marks, now) { const a = marks.get(approvalKey(
 /** Drops the approval marks whose run no longer waits. */
 export function pruneMarks(runs, marks) { const live = new Set(runs.filter((r) => r.status === "waiting").map(approvalKey)); for (const k of [...marks.keys()]) if (!live.has(k)) marks.delete(k); }
 
+/** Drops rows (task runs, PR alerts) older than the retention window, except a run still waiting for approval: their seen/dismissed marks are pruned at the same age, so an old row would come back unread. */
+export function withinRetention(rows, now, days) {
+  const cutoff = now - days * 86_400_000;
+  return rows.filter((r) => r.status === "waiting" || !(toMs(r.at) > 0 && toMs(r.at) < cutoff));
+}
+
 const toMs = (v) => (typeof v === "number" ? v : Date.parse(v) || 0);
 
 // Sections as in cc-inbox: 0 needs you now, 1 review, 2 new for you.

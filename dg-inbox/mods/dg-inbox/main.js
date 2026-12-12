@@ -13,7 +13,7 @@ import { agents, spaces, appHome, checking, exec, hc, home, notify, readTextFile
 import { onOf, sh, tasksOn } from "./machine-io.js";
 import { inboxCounts } from "./counts.js";
 import { WC, panel, tile, header, iconButton, segmented, tag, caption, emptyState, button, cardRow, field } from "./look.js";
-import { skillItems, parseMarker, parseMaintenanceLog, newSkillItems, buildItems, rank, autoSeenItems, profilesOfFolder, sentApproval, pruneMarks, hiddenElsewhere, inProfile, normalizeSettings, parseState, serializeState, pruneState, profileOf, forMachine, classifierFor, SECTIONS } from "./items.js";
+import { skillItems, parseMarker, parseMaintenanceLog, newSkillItems, buildItems, rank, autoSeenItems, profilesOfFolder, sentApproval, pruneMarks, withinRetention, hiddenElsewhere, inProfile, normalizeSettings, parseState, serializeState, pruneState, profileOf, forMachine, classifierFor, SECTIONS } from "./items.js";
 import { parseDialog, lastMessage, parseStopped, classifyPrompt, parseClassifier, answerPlan, composeAnswers, decisionLine, dialogId, hash, SUPPORTED_APPS } from "./asks.js";
 
 const FILTERS = [["all", "All"], ["asks", "Asks"], ["agents", "Agents"], ["prs", "PRs"], ["tasks", "Tasks"], ["skills", "Skills"]];
@@ -503,7 +503,7 @@ export default class Inbox extends View {
 
   items() {
     const sf = shared("space-folders");
-    const { agents: ag, asks, runs, notifs } = forMachine({ agents: agents(), asks: [...this.cards.values()], runs: this.runs.filter((r) => !sentApproval(r, this.approving, Date.now())), notifs: Array.isArray(shared("forge.notifs")) ? shared("forge.notifs") : [] }, shared("space-folders.machine"));
+    const { agents: ag, asks, runs, notifs } = forMachine({ agents: agents(), asks: [...this.cards.values()], runs: withinRetention(this.runs.filter((r) => !sentApproval(r, this.approving, Date.now())), Date.now(), this.settings.retentionDays), notifs: withinRetention(Array.isArray(shared("forge.notifs")) ? shared("forge.notifs") : [], Date.now(), this.settings.retentionDays) }, shared("space-folders.machine"));
     return buildItems({
       profileOfSpace: (id) => profileOf({ id }, sf),
       folderProfiles: (task) => profilesOfFolder(this.taskFolder?.get(task), spaces(), sf),

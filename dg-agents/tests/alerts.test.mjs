@@ -105,3 +105,15 @@ test("attentionOf counts blocked, error and done; idle and working do not", () =
   assert.deepEqual(attentionOf(null), { blocked: 0, done: 0, count: 0 });
   assert.deepEqual(attentionOf([r("blocked"), r("error"), r("done"), r("done"), r("idle"), r("working")]), { blocked: 2, done: 2, count: 4 });
 });
+
+import { liveAlerts as _live } from "../mods/dg-agents/alerts.js";
+test("a missing source does not erase dismissals", () => {
+  const now = 1e12;
+  const sig = { usage: [{ label: "5h", level: "critical", pct: 99, reset: "r" }] };
+  const ag = [{ address: "t1", name: "a", status: "blocked", since: now - 3600_000 }];
+  const first = _live(sig, ag, now, []);
+  const dismissed = first.cards.map((c) => c.id);
+  assert.equal(dismissed.length, 2);
+  assert.deepEqual(_live(null, [], now, dismissed).kept.sort(), dismissed.sort());
+  assert.equal(_live(sig, ag, now, dismissed).cards.length, 0);
+});

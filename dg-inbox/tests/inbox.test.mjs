@@ -391,3 +391,10 @@ test("sentApproval and pruneMarks", () => {
   pruneMarks([{ ...waiting, status: "done" }], marks);
   assert.equal(marks.size, 0);
 });
+
+test("withinRetention drops old runs and alerts, keeps a waiting run", async () => {
+  const { withinRetention } = await import("../mods/dg-inbox/items.js");
+  const now = Date.parse("2026-12-20T00:00:00Z"), old = "2026-11-25T00:00:00Z", fresh = "2026-12-19T00:00:00Z";
+  const rows = [{ id: 1, at: old, status: "failed" }, { id: 2, at: fresh, status: "failed" }, { id: 3, at: old, status: "waiting" }, { id: 4 }];
+  assert.deepEqual(withinRetention(rows, now, 14).map((r) => r.id), [2, 3, 4]);
+});
