@@ -185,6 +185,7 @@ export default class Inbox extends View {
   async scan(cx) {
     if (this.scanning || !this.settings) return;
     this.scanning = true;
+    this.scanCx = cx; // the timer's context, valid after an await: a detached classification repaints through it
     // redraw only when something changed: every redraw repaints the whole window
     let changed = false;
     try {
@@ -277,10 +278,16 @@ export default class Inbox extends View {
     this.classTimes.push(now);
     this.state.classified[h] = Date.now();
     this.saveState();
-    const res = await this.classify(a, msg);
-    this.classified ??= new Map();
-    this.classified.set(h, res);
-    this.addTextCard(base, h, res);
+    // Not awaited: a classification takes up to 70 s and must not hold the scan of every other agent.
+    this.classifying ??= new Set();
+    if (this.classifying.has(h)) return;
+    this.classifying.add(h);
+    this.classify(a, msg).then((res) => {
+      this.classified ??= new Map();
+      this.classified.set(h, res);
+      this.addTextCard(base, h, res);
+      this.scanCx?.notify();
+    }).catch(() => {}).finally(() => this.classifying.delete(h));
   }
 
   addTextCard(base, h, res) {
