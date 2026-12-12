@@ -688,6 +688,33 @@ class ForgeHelperTests(unittest.TestCase):
                 self.assertEqual(cancelled, {"ok": True, "status": "cancelled"})
                 self.assertEqual(forge.get_gh_login_status()["status"], "cancelled")
 
+    def test_github_search_follows_the_cursor(self):
+        def node(n):
+            return {"number": n, "title": f"pr{n}", "url": f"https://github.com/o/r/pull/{n}", "repository": {"nameWithOwner": "o/r"}}
+
+        calls = []
+
+        def fake_http(url, headers=None, method="GET", body=None, **kw):
+            calls.append(body["variables"])
+            if "after" in body["variables"]:
+                return 200, {}, {"data": {"search": {"nodes": [node(31), node(32)], "pageInfo": {"hasNextPage": False, "endCursor": None}}}}
+            first = {"nodes": [node(i) for i in range(1, 31)], "pageInfo": {"hasNextPage": True, "endCursor": "c1"}}
+            return 200, {}, {"data": {"mine": first, "reviewing": {"nodes": [], "pageInfo": {"hasNextPage": False, "endCursor": None}}}}
+
+        with mock.patch.object(forge, "http_json", fake_http), mock.patch.object(forge, "resolve_gh_cli_token", lambda cfg: ("t", None)):
+            prs, err = forge.fetch_github_prs("p", {}, {}, {})
+        self.assertIsNone(err)
+        self.assertEqual(len(prs), 32)
+        self.assertEqual(calls[1]["after"], "c1")
+
+    def test_bitbucket_pages_follow_next_on_the_same_host_only(self):
+        pages = {
+            "https://api.bitbucket.org/2.0/x?page=2": {"values": [{"id": 3}], "next": "https://evil.example/steal"},
+        }
+        with mock.patch.object(forge, "http_json", lambda url, headers=None, **kw: (200, {}, pages[url])):
+            out = forge._bb_more_pages({"values": [{"id": 1}, None, {"id": 2}], "next": "https://api.bitbucket.org/2.0/x?page=2"}, {})
+        self.assertEqual([x["id"] for x in out], [1, 2, 3])
+
 
 if __name__ == "__main__":
     unittest.main()

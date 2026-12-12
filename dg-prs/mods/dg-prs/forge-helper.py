@@ -1252,9 +1252,11 @@ def fetch_github_prs(
     query($mineQ: String!, $revQ: String!) {{
       mine: search(query: $mineQ, type: ISSUE, first: 30) {{
         nodes {{ ... on PullRequest {{ {GITHUB_PR_FIELDS} }} }}
+        pageInfo {{ hasNextPage endCursor }}
       }}
       reviewing: search(query: $revQ, type: ISSUE, first: 30) {{
         nodes {{ ... on PullRequest {{ {GITHUB_PR_FIELDS} }} }}
+        pageInfo {{ hasNextPage endCursor }}
       }}
     }}
     """
@@ -1273,6 +1275,33 @@ def fetch_github_prs(
         return [], f"GitHub GraphQL error: {errs}"
 
     data = payload.get("data") or {}
+    # More than 30 PRs in a search: follow the cursor (a few pages at most) instead of silently dropping the rest.
+    page_query = f"""
+    query($q: String!, $after: String) {{
+      search(query: $q, type: ISSUE, first: 30, after: $after) {{
+        nodes {{ ... on PullRequest {{ {GITHUB_PR_FIELDS} }} }}
+        pageInfo {{ hasNextPage endCursor }}
+      }}
+    }}
+    """
+    for key, q in (("mine", mine_q), ("reviewing", rev_q)):
+        block = data.get(key) or {}
+        info = block.get("pageInfo") or {}
+        for _ in range(4):
+            if not (info.get("hasNextPage") and info.get("endCursor")):
+                break
+            st2, _, p2 = http_json(
+                graphql_url,
+                headers=github_headers(token),
+                method="POST",
+                body={"query": page_query, "variables": {"q": q, "after": info["endCursor"]}},
+            )
+            more = ((p2.get("data") or {}).get("search")) if st2 == 200 and isinstance(p2, dict) else None
+            if not isinstance(more, dict):
+                break
+            block["nodes"] = list(block.get("nodes") or []) + list(more.get("nodes") or [])
+            info = more.get("pageInfo") or {}
+        data[key] = block
     by_key: dict[str, dict] = {}
     for node in ((data.get("mine") or {}).get("nodes")) or []:
         if isinstance(node, dict) and node.get("number"):
@@ -1655,6 +1684,21 @@ def _summarize_diffstat(payload: dict | list | str) -> dict:
     return {"additions": additions, "deletions": deletions, "changedFiles": len(values)}
 
 
+def _bb_more_pages(first: dict, headers: dict, max_pages: int = 4) -> list[dict]:
+    """The dict items of a Bitbucket page and of the pages its `next` links lead to (a few at most, same host only)."""
+    out = [x for x in first.get("values", []) if isinstance(x, dict)]
+    nxt = first.get("next")
+    for _ in range(max_pages - 1):
+        if not (isinstance(nxt, str) and nxt.startswith("https://api.bitbucket.org/")):
+            break
+        st, _, p = http_json(nxt, headers=headers)
+        if st != 200 or not isinstance(p, dict):
+            break
+        out.extend(x for x in p.get("values", []) if isinstance(x, dict))
+        nxt = p.get("next")
+    return out
+
+
 def fetch_bitbucket_prs(
     profile_id: str,
     bb_cfg: dict,
@@ -1683,7 +1727,7 @@ def fetch_bitbucket_prs(
             url = f"https://api.bitbucket.org/2.0/repositories/{urllib.parse.quote(ws, safe='')}/{urllib.parse.quote(slug, safe='')}/pullrequests?state=OPEN&pagelen=50"
             st, _, p = http_json(url, headers=headers)
             if st == 200 and isinstance(p, dict):
-                return [x for x in p.get("values", []) if isinstance(x, dict)], None
+                return _bb_more_pages(p, headers), None
             return [], f"Bitbucket HTTP {st} for {repo_name}"
 
         repo_errors: list[str] = []
@@ -1704,7 +1748,7 @@ def fetch_bitbucket_prs(
         if st != 200 or not isinstance(p, dict):
             msg = ((p.get("error") or {}).get("message")) if isinstance(p, dict) else str(p)
             return [], f"Bitbucket HTTP {st}: {msg}"
-        raw_items = [x for x in p.get("values", []) if isinstance(x, dict) and (x.get("state") or "OPEN").upper() == "OPEN"]
+        raw_items = [x for x in _bb_more_pages(p, headers) if (x.get("state") or "OPEN").upper() == "OPEN"]
 
     # Deduplicate raw PRs by repo#id
     dedup: dict[str, dict] = {}
