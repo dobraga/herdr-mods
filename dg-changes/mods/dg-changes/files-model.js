@@ -20,7 +20,7 @@ export function marksFrom(stdout, top, limit) {
   const marks = {};
   for (const entry of String(stdout ?? "").split("\0").filter(Boolean).slice(0, limit)) {
     const xy = entry.slice(0, 2);
-    marks[`${top}/${entry.slice(3)}`] = xy === "??" || xy.includes("A") ? "A" : xy.includes("U") ? "U" : xy.includes("D") ? "D" : "M";
+    marks[`${top}/${entry.slice(3)}`] = xy === "??" ? "A" : xy === "AA" || xy.includes("U") ? "U" : xy.includes("A") ? "A" : xy.includes("D") ? "D" : "M";
   }
   return marks;
 }

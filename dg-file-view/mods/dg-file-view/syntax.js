@@ -105,10 +105,11 @@ export function tokenize(text, lang, state) {
       continue;
     }
     const rest = text.slice(i);
-    const line = lang.line.find((s) => rest.startsWith(s));
-    if (line) { push("comment", rest); break; }
+    // Block openers first: Lua's `--[[` also starts with the line comment `--`.
     const block = lang.block.find(([s]) => rest.startsWith(s));
     if (block) { open = { close: block[1] }; push("comment", block[0]); i += block[0].length; continue; }
+    const line = lang.line.find((s) => rest.startsWith(s));
+    if (line) { push("comment", rest); break; }
     const ch = text[i];
     if (lang.quotes.includes(ch)) {
       let j = i + 1;
