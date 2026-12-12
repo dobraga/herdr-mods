@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Take every mod's preview from the demo window (run.sh + populate.sh): put the window in the mod's state, shoot, crop.
+# Take the previews of the mods listed in `all` below (not every mod has one) from the demo window (run.sh + populate.sh): put the window in the mod's state, shoot, crop.
 # Usage: tools/demo/shoot.sh [mod...]   (default: all). Full-window shots go to $OUT for review before you trust them.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
