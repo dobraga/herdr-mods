@@ -4,7 +4,7 @@
 
 The header and footer of the Herdr sidebar: the Spaces header (layers tile, title and space count) with a search button and a sidebar toggle at the top, and Settings and Add machine rows at the bottom. The toggle shrinks the sidebar to a narrow icon rail and back. An accent dot on Settings shows when an app update is ready.
 
-It is a one-line fork of Herdr's shipped `workspace-chrome` mod: the Settings row opens the `dg-settings` mod instead of the stock settings.
+It is a small fork of Herdr's shipped `workspace-chrome` mod: the Settings row opens the `dg-settings` mod instead of the stock settings, it follows the Style page's header height, and it handles `dg-nav.toggle-side`. The shipped layouts host it as `brand` only; the footer is a `dg-nav` block.
 
 Derived from Herdr's workspace-chrome mod (Apache-2.0), see [NOTICE](../NOTICE).
 

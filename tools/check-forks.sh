@@ -3,7 +3,7 @@
 # After merging upstream changes into the fork, run: check-forks.sh --sync <fork>   (or --sync all)
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
-exec python3 -I - "$here/forks.json" "${HERDR_HOME:-$HOME/.config/herdr-app}/installed.json" "$@" <<'PY'
+exec python3 -I - "$here/forks.json" "${HERDR_APP_HOME:-${HERDR_HOME:-$HOME/.config/herdr-app}}/installed.json" "$@" <<'PY'
 import json, sys
 forks_f, inst_f, *args = sys.argv[1:]
 forks, inst = json.load(open(forks_f)), json.load(open(inst_f))

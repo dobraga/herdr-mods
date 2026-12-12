@@ -25,8 +25,9 @@ main() {
       *) names+=("$arg") ;;
     esac
   done
+  local named=${#names[@]}
   [ "${#names[@]}" -gt 0 ] || mapfile -t names < <(list_mods)
-  if [ "$uninstall" -eq 1 ]; then uninstall_all "${names[@]}"; return 0; fi
+  if [ "$uninstall" -eq 1 ]; then uninstall_all "$named" "${names[@]}"; return 0; fi
 
   for name in "${names[@]}"; do link_mod "$name"; done
   if [ "$want_tasks" -eq 1 ] && printf '%s\n' "${names[@]}" | grep -qx dg-tasks; then install_tasks; fi
@@ -94,6 +95,7 @@ install_tasks() {
     return 0
   fi
   mkdir -p "$HOME/.local/bin" "$HOME/.local/state/herdr/tasks"
+  if [ -e "$HOME/.local/bin/herdr-tasks" ] && [ ! -L "$HOME/.local/bin/herdr-tasks" ]; then mv "$HOME/.local/bin/herdr-tasks" "$HOME/.local/bin/herdr-tasks.bak.$(date +%Y%m%d%H%M%S)" && echo "  kept your existing herdr-tasks as herdr-tasks.bak.*"; fi
   ln -sf "$tasks_dir/bin/herdr-tasks" "$HOME/.local/bin/herdr-tasks"
   HERDR_TASKS_BIN="$tasks_dir/bin/herdr-tasks" "$tasks_dir/bin/herdr-tasks" service install \
     || echo "  herdr-tasks: service install failed; start it by hand with: herdr-tasks daemon" >&2
@@ -112,13 +114,16 @@ own_tasks() {
 }
 
 uninstall_all() {
+  local named="$1"; shift
   for name in "$@"; do
     if [ -L "$home/mods/$name" ]; then
       rm "$home/mods/$name" && echo "  unlinked $name"
       own_tasks "$name" remove
     fi
   done
+  # The layouts go only on a full uninstall: naming some mods must not pull the layout from under the others.
   for lname in dg-workbench-layout dg-workbench-layout-rail dg-workbench-layout-panel; do
+    [ "$named" -eq 0 ] || break
     if [ -L "$home/layouts/$lname.json" ]; then
       rm "$home/layouts/$lname.json" && echo "  unlinked layout $lname"
     fi

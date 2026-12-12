@@ -251,7 +251,7 @@ async function main() {
     }
 
     default:
-      console.log("usage: herdr-tasks daemon|ls|history|run|run-inline|seen|next|service|version (see the header of src/cli.ts)");
+      console.log("usage: herdr-tasks daemon|ls|history|run|run-inline|pause|resume|worktrees|import-automations|own|seen|next|service|ask|version (see the header of src/cli.ts)");
       process.exit(cmd ? 2 : 0);
   }
 }
