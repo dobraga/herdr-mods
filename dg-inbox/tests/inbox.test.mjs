@@ -405,3 +405,8 @@ test("withoutOrphanWaiting drops waiting runs of deleted tasks only", async () =
   assert.equal(withoutOrphanWaiting(runs, new Set(["a"])).length, 2);
   assert.equal(withoutOrphanWaiting(runs, null).length, 3);
 });
+
+test("parseDialog: a numbered list right above the dialog does not hide it", () => {
+  const d = parseDialog("1. foo\n2. bar\n❯ 1. Yes\n  2. No\n Esc to cancel");
+  assert.deepEqual(d.options.map((o) => o.label), ["Yes", "No"]);
+});

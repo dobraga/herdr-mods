@@ -43,7 +43,7 @@ export function parseDialog(screen) {
   for (let i = start; i <= end; i++) {
     const m = OPTION.exec(lines[i]);
     if (!m) { if (opts.length && !isGap(lines[i])) opts[opts.length - 1].desc = `${opts[opts.length - 1].desc ?? ""} ${lines[i].trim()}`.trim(); continue; }
-    if (Number(m[1]) !== opts.length + 1) { opts.length = 0; continue; }
+    if (Number(m[1]) !== opts.length + 1) { opts.length = 0; if (Number(m[1]) !== 1) continue; } // a stray list above the dialog restarts at "1."
     opts.push({ n: Number(m[1]), label: m[2], current: /^\s*[❯›▶>]\s/.test(lines[i]) });
   }
   if (opts.length < 2) return null;

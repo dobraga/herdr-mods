@@ -38,7 +38,9 @@ import { tmpdir } from "node:os";
 const VERSION = "0.1.0";
 const args = process.argv.slice(2);
 const flag = (n: string) => args.includes(n);
-const opt = (n: string) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
+const opt = (n: string) => { const i = args.indexOf(n); const v = i >= 0 ? args[i + 1] : undefined; return v !== undefined && v.startsWith("--") ? undefined : v; };
+/** A non-negative integer option, `dflt` when absent; anything else is an error instead of an empty result. */
+const intOpt = (n: string, dflt: number, max = Infinity) => { const v = opt(n); if (v === undefined) return dflt; const k = Number(v); if (!Number.isInteger(k) || k < 0) die(`${n} needs a non-negative integer, got "${v}"`); return Math.min(k, max); };
 const json = (v: unknown) => console.log(JSON.stringify(v, null, 2));
 const die = (m: string, code = 1): never => { console.error(`error: ${m}`); process.exit(code); };
 
@@ -139,7 +141,7 @@ async function main() {
 
     case "history": {
       const task = opt("--task");
-      const limit = Number(opt("--limit") ?? 200);
+      const limit = intOpt("--limit", 200);
       json(latest(p.history).filter((r) => !task || r.task === task).slice(0, limit));
       return;
     }
@@ -234,7 +236,7 @@ async function main() {
       const expr = sub ?? die("next needs a cron expression");
       const problem = cronProblem(expr);
       if (problem) { json({ problem }); process.exit(1); }
-      json({ next: nextRuns(expr, new Date(), Number(opt("--count") ?? 3)).map((d) => d.toISOString()) });
+      json({ next: nextRuns(expr, new Date(), intOpt("--count", 3, 100)).map((d) => d.toISOString()) });
       return;
     }
 

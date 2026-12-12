@@ -44,7 +44,7 @@ export function applySaved(p, segs, base) {
   const obj = p && typeof p === "object" && !Array.isArray(p) ? p : {};
   const next = { ...base };
   for (const s of segs ?? []) {
-    if (obj[s.key] === false) next[s.key] = false;
+    if (typeof obj[s.key] === "boolean") next[s.key] = obj[s.key];
     for (const d of s.settings ?? []) {
       const v = readSetting(d, obj[d.key]);
       if (v !== undefined) next[d.key] = v;

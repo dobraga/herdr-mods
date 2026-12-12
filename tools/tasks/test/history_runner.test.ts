@@ -167,3 +167,20 @@ describe("trim", () => {
     expect(latest(f)).toHaveLength(5);
   });
 });
+
+import { appendFileSync as _af, mkdtempSync as _mk, writeFileSync as _wf } from "node:fs";
+import { tmpdir as _td } from "node:os";
+import { join as _jn } from "node:path";
+import { append as _append, latest as _latest } from "../src/history.ts";
+import { migrateTask as _migrateTask } from "../src/workflows.js";
+
+test("a torn last line does not swallow the next record", () => {
+  const f = _jn(_mk(_jn(_td(), "h-")), "history.jsonl");
+  _wf(f, '{"run_id":"r1","task":"t","status":"running","at":"2026-01-01T00:00:00Z"}\n{"run_id":"r2","tas');
+  _append(f, { run_id: "r3", task: "t", status: "done" });
+  expect(_latest(f).map((r) => r.run_id).sort()).toEqual(["r1", "r3"]);
+});
+
+test("a task whose steps is not an array migrates to no steps", () => {
+  expect(_migrateTask({ id: "a", kind: "workflow", steps: "oops" }).steps).toEqual([]);
+});

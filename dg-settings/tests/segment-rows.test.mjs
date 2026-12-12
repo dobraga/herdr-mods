@@ -53,3 +53,10 @@ test("stepper honors min/max and the 5 point gaps", () => {
   assert.equal(formatValue(warn, 60), "60%");
   assert.equal(formatValue({}, 3), "3");
 });
+
+test("applySaved: a segment that is off by default can be saved as on", () => {
+  const segs = normalizeSegments([{ id: "k", key: "k", defaultOn: false }]);
+  const base = segmentDefaults(segs);
+  assert.equal(applySaved({ k: true }, segs, base).next.k, true);
+  assert.equal(applySaved({}, segs, base).next.k, false);
+});

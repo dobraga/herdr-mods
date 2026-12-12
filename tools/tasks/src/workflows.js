@@ -61,7 +61,7 @@ export function migrateTask(task) {
     return { ...rest, kind: "workflow", steps: [{ id: "s1", kind: "prompt", prompt, agent, ...(model ? { model } : {}), ...(effort ? { effort } : {}), permission: permission ?? "read-only" }] };
   }
   if (task.kind === "set" || task.kind === "workflow") {
-    return { ...task, kind: "workflow", steps: (task.steps ?? []).map((s) => (s?.kind === "set" ? { ...s, kind: "workflow" } : s)) };
+    return { ...task, kind: "workflow", steps: (Array.isArray(task.steps) ? task.steps : []).map((s) => (s?.kind === "set" ? { ...s, kind: "workflow" } : s)) };
   }
   return task;
 }

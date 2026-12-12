@@ -2,7 +2,7 @@
 // run; readers fold the lines of a run id into its latest state. Nothing is ever rewritten in place, so a crash can
 // at worst lose the last line.
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, fstatSync, openSync, readSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 export type Status = "running" | "done" | "failed" | "skipped" | "missed" | "cancelled" | "waiting";
@@ -41,7 +41,16 @@ export const newRunId = (task: string, now = Date.now()) => `${task}-${now.toStr
 
 export function append(file: string, rec: Partial<Run> & { run_id: string }): void {
   mkdirSync(dirname(file), { recursive: true });
-  appendFileSync(file, JSON.stringify({ at: new Date().toISOString(), ...rec }) + "\n");
+  // A crash mid-write leaves a last line without "\n": start on a fresh line so the new record is not glued to it.
+  let lead = "";
+  try {
+    const fd = openSync(file, "r");
+    try {
+      const size = fstatSync(fd).size;
+      if (size > 0) { const b = Buffer.alloc(1); readSync(fd, b, 0, 1, size - 1); if (b[0] !== 10) lead = "\n"; }
+    } finally { closeSync(fd); }
+  } catch {}
+  appendFileSync(file, lead + JSON.stringify({ at: new Date().toISOString(), ...rec }) + "\n");
 }
 
 /** Latest state per run id, newest first. Lines that are not valid records are ignored. */
