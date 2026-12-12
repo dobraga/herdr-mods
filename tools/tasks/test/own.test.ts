@@ -82,3 +82,10 @@ describe("herdr-tasks own (CLI)", () => {
     expect(run(d, "own", "m", join(d, "nope.json")).status).toBe(1);
   });
 });
+
+test("moving an owned task to another folder keeps the user's schedule and pause", () => {
+  const store = { version: 1, folders: { "/old": [{ id: "m.t", name: "T", kind: "prompt", prompt: "x", schedule: "0 9 * * *", paused: true }] } };
+  const { store: next } = syncOwned(store, "m", { folder: "/new", tasks: [{ id: "m.t", name: "T2", kind: "prompt", prompt: "y" }] });
+  expect(next.folders["/old"]).toEqual([]);
+  expect(next.folders["/new"][0]).toMatchObject({ id: "m.t", name: "T2", schedule: "0 9 * * *", paused: true });
+});
