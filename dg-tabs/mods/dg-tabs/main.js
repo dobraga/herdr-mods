@@ -181,6 +181,7 @@ export default class TabsFolders extends View {
     // A preview file tab (italic, unpinned) is temporary: close it as soon as another tab becomes active
     // in its space. Editing pins a tab, so a preview never holds unsaved changes.
     this.lastActiveBySpace ??= new Map();
+    for (const k of this.lastActiveBySpace.keys()) if (!allSpaces.some((sp) => sp.id === k)) this.lastActiveBySpace.delete(k); // closed spaces
     for (const sp of allSpaces) {
       const cur = sp.tabs?.find((tb) => tb.active)?.id;
       const was = this.lastActiveBySpace.get(sp.id);
