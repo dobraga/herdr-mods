@@ -232,7 +232,7 @@ export default class Tasks extends View {
   // Segmented control: one framed row, the selected option raised.
   segmented(id, options, value, pick) {
     const t = theme();
-    return h_flex().p(3).gap(2).rounded(8).bg(t.background).border_1().border_color(t.border)
+    return h_flex().min_w(0).flex_wrap().p(3).gap(2).rounded(8).bg(t.background).border_1().border_color(t.border)
       .children(options.map(([v, label]) => h_flex().id(`${id}-${v}`).h(24).px(9).items_center().rounded(6).text_size(11.5).font_medium().cursor_pointer()
         .border_1().border_color(v === value ? t.input : t.background)
         .text_color(v === value ? t.foreground : t.muted).when(v === value, (el) => el.bg(t.raised))
