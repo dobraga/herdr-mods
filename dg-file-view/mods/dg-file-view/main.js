@@ -1213,7 +1213,13 @@ export default class FileView extends View {
             if (gitRoot) this.tops.set(topKey, gitRoot);
           }
           const git = (args) => exec("git", [...READ, ...args], { cwd: gitRoot, on });
-          const relFromGit = fullPath.startsWith(gitRoot + "/") ? fullPath.slice(gitRoot.length + 1) : slot.path;
+          let relFromGit = fullPath.startsWith(gitRoot + "/") ? fullPath.slice(gitRoot.length + 1) : slot.path;
+          if (!fullPath.startsWith(gitRoot + "/")) {
+            // slot.root is not under the resolved top-level (a symlinked folder): its own prefix inside the repo goes in front of slot.path.
+            const pre = await exec("git", ["rev-parse", "--show-prefix"], { cwd: slot.root, on }).catch(() => null);
+            if (seq !== this.loadSeq) return;
+            if (pre && pre.code === 0) relFromGit = pre.stdout.trim() + slot.path;
+          }
           const isCommit = slot.stage === "commit" && !!slot.commit;
           // A commit is immutable: no status/HEAD probe, never a fresh (untracked) file.
           // Stage hunks are offered only in the Changes/Staged views (not whole-file, not a commit): then the
