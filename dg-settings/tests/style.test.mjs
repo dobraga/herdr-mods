@@ -1,6 +1,7 @@
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { cleanStyle, isHex, parseSettingsText, withAccent, NAV_ITEMS, cleanNavHidden, toggleNavHidden } from "../mods/dg-settings/style.js";
+import { cleanStyle, THEMES, themeOf, isHex, parseSettingsText, withAccent, NAV_ITEMS, cleanNavHidden, toggleNavHidden } from "../mods/dg-settings/style.js";
 import { ITEMS } from "../../dg-nav/mods/dg-nav/nav.js";
 
 test("cleanStyle keeps the three valid keys and drops the rest", () => {
@@ -67,4 +68,27 @@ test("STYLE_KEYS lists exactly the keys cleanStyle can produce", async () => {
   const full = cleanStyle({ corners: "round", density: "compact", header: "none", frame: "none", surface: "flat", navHidden: ["inbox"], extra: 1 });
   for (const k of Object.keys(full)) assert.ok(STYLE_KEYS.includes(k), k);
   assert.ok(!STYLE_KEYS.includes("extra"));
+});
+
+test("themeOf recognises each preset and ignores extra keys", () => {
+  assert.equal(themeOf(THEMES.workbench), "workbench");
+  assert.equal(themeOf(THEMES.herdr), "herdr");
+  assert.equal(themeOf({ ...THEMES.herdr, navHidden: ["git"] }), "herdr");
+});
+
+test("themeOf gives null for a changed row or no style; presets are valid", () => {
+  assert.equal(themeOf({ ...THEMES.workbench, corners: "round" }), null);
+  assert.equal(themeOf(null), null);
+  assert.equal(themeOf(undefined), null);
+  assert.deepEqual(cleanStyle(THEMES.workbench), THEMES.workbench);
+  assert.deepEqual(cleanStyle(THEMES.herdr), THEMES.herdr);
+});
+
+test("THEMES.workbench equals the look.js defaults", () => {
+  const src = readFileSync(new URL("../../dg-changes/mods/dg-changes/look.js", import.meta.url), "utf8");
+  for (const key of Object.keys(THEMES.workbench)) {
+    const m = new RegExp('\\? o\\.' + key + ' : "([a-z]+)"').exec(src);
+    assert.ok(m, "look.js default for " + key);
+    assert.equal(m[1], THEMES.workbench[key]);
+  }
 });

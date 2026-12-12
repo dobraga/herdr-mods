@@ -33,6 +33,19 @@ export function toggleNavHidden(list, id) {
 
 export const STYLE_KEYS = ["corners", "density", "header", "frame", "surface", "navHidden"];
 
+// The Look presets of the Style page: each sets the five panel keys at once. workbench = look.js styleOf defaults.
+export const THEMES = {
+  workbench: { corners: "soft", density: "default", header: "tile", frame: "card", surface: "background" },
+  herdr: { corners: "soft", density: "compact", header: "plain", frame: "flat", surface: "chrome" },
+};
+
+// The preset whose five keys all equal `s` (a resolved style, as styleOf returns), or null; other keys are ignored.
+export function themeOf(s) {
+  if (!s || typeof s !== "object") return null;
+  for (const [name, p] of Object.entries(THEMES)) if (Object.keys(p).every((k) => s[k] === p[k])) return name;
+  return null;
+}
+
 // Keeps only the valid corners, density, header, frame and surface of a raw style object (and the hidden nav items).
 export function cleanStyle(raw) {
   const out = {};

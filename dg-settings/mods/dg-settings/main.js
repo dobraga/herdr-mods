@@ -25,7 +25,7 @@ import { onOf, readOn, writeOn } from "./machine-io.js";
 import { profilesOn, machineLabel } from "./machine.js";
 import { WC, tint, tile, header, segmented, pill, caption, cardRow, button, styleOf } from "./look.js";
 import { layoutShape, layoutTarget } from "./layout-pick.js";
-import { cleanStyle, STYLE_KEYS, isHex, parseSettingsText, withAccent, NAV_ITEMS, cleanNavHidden, toggleNavHidden } from "./style.js";
+import { cleanStyle, STYLE_KEYS, isHex, parseSettingsText, withAccent, NAV_ITEMS, cleanNavHidden, toggleNavHidden, THEMES, themeOf } from "./style.js";
 import { STATIC_MODELS, listsModels, shape, baseOf, pickModel as pickModelFor, pickEffort as pickEffortFor, effortOf, levelsOf } from "./agent-models.js";
 
 const SECTIONS = [
@@ -1068,6 +1068,7 @@ export default class SettingsCustom extends View {
         this.row(t, i.label, navAbout(i), this.toggle(t, `st-nav-${i.id}`, !hidden.includes(i.id), (_e, cx) => this.updateStyleSettings({ navHidden: toggleNavHidden(hidden, i.id) }, cx))),
       )),
       this.group(t, "st-style-panels", "Panels", [
+        this.row(t, "Look", "Workbench: tile headers, cards with a line, roomy rows. Herdr: title-only headers, flat panels on the chrome colour, compact rows, like Herdr's own. Sets the five rows below; neither is lit once you change one of them.", segmented(t, "st-style-theme", [{ value: "workbench", label: "Workbench" }, { value: "herdr", label: "Herdr" }], themeOf(cur), (v, cx) => this.updateStyleSettings(THEMES[v], cx))),
         this.row(t, "Corners", "How round the buttons, fields and cards of every panel are.", segmented(t, "st-style-corners", [{ value: "square", label: "Square" }, { value: "soft", label: "Soft" }, { value: "round", label: "Round" }], cur.corners, pick("corners"))),
         this.row(t, "Density", "The height of panel headers, fields and buttons.", segmented(t, "st-style-density", [{ value: "compact", label: "Compact" }, { value: "default", label: "Default" }, { value: "comfortable", label: "Comfortable" }], cur.density, pick("density"))),
         this.row(t, "Header", "Tile and subtitle, or the title alone.", segmented(t, "st-style-header", [{ value: "tile", label: "Tile and subtitle" }, { value: "plain", label: "Title only" }], cur.header, pick("header"))),
