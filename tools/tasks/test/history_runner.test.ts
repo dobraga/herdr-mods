@@ -144,3 +144,14 @@ describe("seen marks", () => {
     expect(runs[1].seen).toBe(true);
   });
 });
+
+describe("runCommand with a background child", () => {
+  test("returns when the command exits, not when its background child lets go of the pipes", async () => {
+    const { runCommand } = await import("../src/runner.ts");
+    const t = Date.now();
+    const o = await runCommand("sleep 4 & echo hi", { cwd: "/tmp", timeoutMs: 20000 });
+    expect(o.exit_code).toBe(0);
+    expect(o.stdout.trim()).toBe("hi");
+    expect(Date.now() - t).toBeLessThan(2500);
+  });
+});
