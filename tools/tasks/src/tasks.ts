@@ -80,7 +80,7 @@ export function setPaused(file: string, id: string, paused: boolean): boolean {
 export interface OwnSpec { folder: string; tasks: any[] }
 
 /** Fields a mod owns and overwrites on every sync; everything else (schedule, paused, catchUpMinutes, ...) is the user's once the task exists. */
-export const MANAGED_FIELDS = ["name", "kind", "command", "prompt", "agent", "permission", "workspace", "steps"] as const;
+export const MANAGED_FIELDS = ["name", "kind", "command", "prompt", "agent", "permission", "workspace", "model", "effort", "cwd", "steps"] as const;
 
 /**
  * Pure: the store after a mod syncs the tasks it owns (ids starting `<owner>.`). Upserts spec.tasks under folders[spec.folder],
@@ -102,9 +102,10 @@ export function syncOwned(store: any, owner: string, spec: OwnSpec): { store: an
   next.folders ??= {};
   const owned = (t: any) => typeof t?.id === "string" && t.id.startsWith(prefix);
   const existing = new Map<string, any>();
+  const moved = new Map<string, any>(); // owned tasks found in another folder: their user fields (schedule, paused...) follow them
   for (const [folder, list] of Object.entries<any>(next.folders)) {
     if (!Array.isArray(list)) continue;
-    for (const t of list) if (owned(t) && folder === spec.folder) existing.set(t.id, t);
+    for (const t of list) if (owned(t)) (folder === spec.folder ? existing : moved).set(t.id, t);
     // owned ids not in the spec, or sitting in another folder, go
     next.folders[folder] = list.filter((t) => !owned(t) || (folder === spec.folder && ids.has(t.id)));
   }
@@ -115,6 +116,8 @@ export function syncOwned(store: any, owner: string, spec: OwnSpec): { store: an
       for (const k of MANAGED_FIELDS) { if (k in t) cur[k] = t[k]; else delete cur[k]; }
     } else {
       const add: any = { id: t.id };
+      const old = moved.get(t.id);
+      if (old) for (const k of Object.keys(old)) if (!(MANAGED_FIELDS as readonly string[]).includes(k) && k !== "id") add[k] = old[k];
       for (const k of MANAGED_FIELDS) if (k in t) add[k] = t[k];
       for (const k of Object.keys(t)) if (!(k in add)) add[k] = t[k]; // initial user fields (schedule, paused, catchUpMinutes)
       list.push(add);

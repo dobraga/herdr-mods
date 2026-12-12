@@ -44,7 +44,7 @@ export function parsePackage(content, dir, lockfile) {
   try { pkg = JSON.parse(content); } catch { return []; }
   const scripts = pkg?.scripts && typeof pkg.scripts === "object" ? Object.entries(pkg.scripts).filter(([, v]) => typeof v === "string") : [];
   const pm = packageManager(pkg, lockfile);
-  return scripts.map(([name, body]) => ({ source: pm, name, command: `${pm} run ${name}`, preview: body, dir }));
+  return scripts.map(([name, body]) => ({ source: pm, name, command: `${pm} run ${/^[\w.:@/-]+$/.test(name) ? name : `'${name.replace(/'/g, "'\\''")}'`}`, preview: body, dir }));
 }
 
 // Targets are `name:` lines at column 0; pattern rules (%), special targets (.PHONY) and variable assignments are skipped.

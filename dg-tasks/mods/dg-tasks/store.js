@@ -17,6 +17,12 @@ export function parseStore(text) {
   return emptyStore();
 }
 
+/** True when the file has text that is not a store (cut off, hand-edited wrong): saving over it would destroy it. Empty or missing is fine. */
+export function isCorrupt(text) {
+  if (!String(text ?? "").trim()) return false;
+  try { const j = JSON.parse(text); return !(j && typeof j === "object" && j.folders && typeof j.folders === "object"); } catch { return true; }
+}
+
 // True when the raw file still holds a task of a legacy kind: the panel then keeps a copy (tasks.json.pre-workflows)
 // before its first write. A file already converted, empty or unreadable needs none.
 export function needsBackup(text) {

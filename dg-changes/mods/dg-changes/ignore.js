@@ -9,7 +9,7 @@ export function hiddenBy(settings) {
   const pats = (Array.isArray(list) ? list : DEFAULT_IGNORE).map((x) => String(x).trim().replace(/\/+$/, "")).filter(Boolean);
   const names = new Set(), globs = [];
   for (const x of pats) {
-    if (x.includes("*")) globs.push(new RegExp("^" + x.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*") + "$"));
+    if (x.includes("*")) globs.push(new RegExp("^" + x.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*") + "$"));
     else names.add(x);
   }
   return (name) => names.has(name) || globs.some((g) => g.test(name));

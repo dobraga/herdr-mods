@@ -10,6 +10,7 @@
 // working in folders matching its rules. Each machine has its own folders and
 // profiles.
 
+import { rule, reach, deepest } from "./rules.js";
 import { groupTabs, tabKey, worktreesFirst } from "./groups.js";
 import { iconFor, iconPath } from "./icon-for.js"; // copy of files-tabs' (as tabs-folders keeps one)
 import { foldedView, machineChoices, showMachinePicker, pickMachine, profilesFor, machineSwitch, chipLabel } from "./machines.js";
@@ -93,10 +94,16 @@ const indent = (folder) => 8 + (folder ? STEP : 0);
 // The 3px accent bar on the left edge of the shown space's rows. Absolute, so no row moves for it.
 const activeBar = (t) => div().absolute().left(0).top(3).bottom(3).w(3).rounded(2).bg(t.accent);
 
+// Machines whose folders file could not be read or is not valid JSON: it is never written over (that would lose every folder, profile and pin).
+const UNSAFE = new Set();
+
 async function readFolders(machine) {
-  const r = await exec("sh", ["-c", `cat ${FILE} 2>/dev/null`], { on: machine });
+  const r = await exec("sh", ["-c", `[ -f ${FILE} ] || exit 3; cat ${FILE}`], { on: machine });
+  if (r.code === 3) { UNSAFE.delete(key(machine)); return null; } // no file yet: nothing to lose
+  if (r.code !== 0) { UNSAFE.add(key(machine)); return null; }
   try {
     const d = JSON.parse(r.stdout);
+    UNSAFE.delete(key(machine));
     return {
       list: d.list ?? [],
       of: d.of ?? {},
@@ -106,7 +113,7 @@ async function readFolders(machine) {
       ...(d.sections ? { sections: d.sections } : {}),
       at: d.at ?? 0,
     };
-  } catch { return null; }
+  } catch { if (String(r.stdout).trim()) UNSAFE.add(key(machine)); return null; }
 }
 
 // A machine's home, asked once, for a start folder written with "~".
@@ -147,31 +154,7 @@ async function newSpaceIn(machine, id) {
   run("space.new", { ...(machine === undefined ? {} : { machine: machine ?? "" }), ...(folder ? { folder } : {}) });
 }
 
-// A rule of "Collect spaces from" takes a folder and everything in it. "~" is
-// any home, "*" any one folder name, and a rule starting with neither "/" nor
-// "~" is a folder name at any depth ("wbso-ai").
-export function rule(pattern) {
-  const p = pattern.trim().replace(/\/+$/, "");
-  if (!p) return null;
-  const body = p.replace(/^~/, "\u0000").split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[^/]*")
-    .replace("\u0000", "(?:/home/[^/]+|/Users/[^/]+|/root)");
-  return new RegExp(`${/^[/~]/.test(p) ? "^" : "(?:^|/)"}${body}(?:/|$)`);
-}
-
-// How deep into the path a folder's rules reach: 0 when none match. A rule
-// that takes ~/code/client wins over one that takes ~/code; a bare "*" reaches
-// least (it matches the first slash) but still counts.
-const reach = (f, path) => !path ? 0 : Math.max(0, ...(f.match ?? "").split(",").map((p) => {
-  const m = rule(p)?.exec(path);
-  return m ? 1 + m.index + m[0].replace(/\/$/, "").length : 0;
-}));
-
-// The folder whose rules reach deepest; the first one on a tie.
-function deepest(list, score) {
-  let best = null, most = 0;
-  for (const f of list) { const n = score(f); if (n > most) { best = f; most = n; } }
-  return best?.id ?? null;
-}
+export { rule };
 
 // Where a space goes: where it was dragged (or "" for out of every folder), else
 // the folder whose rules reach deepest into the folder it works in.
@@ -187,6 +170,7 @@ const extraKey = (k, data, prev) => {
 };
 
 function saveFolders(machine, data) {
+  if (UNSAFE.has(key(machine))) return; // the file there could not be read: writing would replace it with what is in memory
   const prev = folders(machine);
   const next = {
     list: data.list ?? prev.list,
@@ -636,7 +620,7 @@ export default class Spaces extends View {
     const names = [null, ...this.machines.filter((m) => m.state === "connected").map((m) => m.name)];
     cx.spawn(async (cx) => {
       for (const m of names) {
-        const read = await readFolders(m).catch(() => null), now = all()[key(m)];
+        const read = await readFolders(m).catch(() => { UNSAFE.add(key(m)); return null; }), now = all()[key(m)];
         if (read && (!now || read.at > now.at)) setShared("space-folders", { ...all(), [key(m)]: read });
       }
       cx.notify();

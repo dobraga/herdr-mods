@@ -43,7 +43,7 @@ const AUDIO_EXTS = new Set(["mp3", "wav", "flac", "ogg", "oga", "opus", "m4a", "
 const VIDEO_EXTS = new Set(["mp4", "mkv", "webm", "mov", "avi", "m4v", "wmv", "flv", "mpeg", "mpg", "ogv"]);
 const PDF_EXTS = new Set(["pdf"]);
 const UNSUPPORTED_ERR_RE = /utf-?8|invalid data|binary|too large|exceeds/i;
-const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
+const READ = ["--literal-pathspecs", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
 const MAX_CHARS = 400000;
 // Fold/expand of the unchanged lines between hunks: read from the old blob (args: blob, first, last).
 const GAP_LINES = 80, EXPANDED_LINES = 640;
@@ -169,14 +169,15 @@ function mdPrep(text) {
     const f = /^\s*(```|~~~)/.exec(line);
     if (f) fence = fence ? (fence === f[1] ? null : fence) : f[1];
     if (fence || f) { out.push(line); continue; }
-    line = line
+    // Inline code spans (`<details>`, `[^x]`) are text, not markup: only the parts between them are rewritten.
+    line = line.split(/(`[^`\n]*`)/).map((seg, i) => i % 2 ? seg : seg
       .replace(/<\/?details[^>]*>/gi, "")
       .replace(/<summary[^>]*>([\s\S]*?)<\/summary>/gi, "**▾ $1**")
       .replace(/\[\^([^\]]+)\]/g, (m, id) => {
         if (!defs.has(id)) return m;
         if (!order.includes(id)) order.push(id);
         return sup(order.indexOf(id) + 1);
-      });
+      })).join("");
     const def = /^:\s+(.*)$/.exec(line), prev = out[out.length - 1];
     if (def && prev?.trim()) {
       out[out.length - 1] = prev.startsWith("↳") ? `${prev}  ` : `**${prev.trim()}**  `;
@@ -189,7 +190,7 @@ function mdPrep(text) {
 
 // Splits markdown into blank-line separated blocks, keeping fenced code intact.
 function splitMdBlocks(text) {
-  text = mdPrep(text);
+  text = mdPrep(String(text).replace(/\r\n?/g, "\n")); // "." in the fence regex does not match \r
   const blocks = [];
   let cur = [];
   let fence = null;
@@ -198,7 +199,8 @@ function splitMdBlocks(text) {
     cur = [];
   };
   for (const line of text.split("\n")) {
-    const f = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+    let f = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+    if (f && !fence && f[1][0] === "`" && f[2].includes("`")) f = null; // "```js foo```" is an inline span, not a fence (no backtick in a backtick fence's info string)
     // A fence closes on the same character, at least as long as the opener, with nothing after it
     // (so a ```` block can hold ``` lines).
     const closes = f && fence && f[1][0] === fence[0] && f[1].length >= fence.length && f[2].trim() === "";
@@ -238,7 +240,7 @@ const mdImageSrcs = (b) => {
   for (const l of lines) {
     const m = /^!\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)$/.exec(l);
     if (!m || /^[a-z][a-z0-9+.-]*:/i.test(m[1])) return null;
-    out.push(decodeURI(m[1]));
+    out.push((() => { try { return decodeURI(m[1]); } catch { return m[1]; } })());
   }
   return out.length ? out : null;
 };
@@ -1213,7 +1215,13 @@ export default class FileView extends View {
             if (gitRoot) this.tops.set(topKey, gitRoot);
           }
           const git = (args) => exec("git", [...READ, ...args], { cwd: gitRoot, on });
-          const relFromGit = fullPath.startsWith(gitRoot + "/") ? fullPath.slice(gitRoot.length + 1) : slot.path;
+          let relFromGit = fullPath.startsWith(gitRoot + "/") ? fullPath.slice(gitRoot.length + 1) : slot.path;
+          if (!fullPath.startsWith(gitRoot + "/")) {
+            // slot.root is not under the resolved top-level (a symlinked folder): its own prefix inside the repo goes in front of slot.path.
+            const pre = await exec("git", ["rev-parse", "--show-prefix"], { cwd: slot.root, on }).catch(() => null);
+            if (seq !== this.loadSeq) return;
+            if (pre && pre.code === 0) relFromGit = pre.stdout.trim() + slot.path;
+          }
           const isCommit = slot.stage === "commit" && !!slot.commit;
           // A commit is immutable: no status/HEAD probe, never a fresh (untracked) file.
           // Stage hunks are offered only in the Changes/Staged views (not whole-file, not a commit): then the
@@ -1561,6 +1569,8 @@ export default class FileView extends View {
   switchMode(nextMode, cx) {
     const slot = this.slot();
     if (!slot || (this.modeWanted ?? this.effectiveMode(slot)) === nextMode) return;
+    // Switching reloads from disk and drops the editor: unsaved edits would be lost without a word.
+    if (this.dirty) { this.saveError = "Save your changes (or close the file) before switching between Diff and File."; cx.notify(); return; }
     // The chips show nextMode at once; the body keeps the current mode until load() has the new content
     // (commitMode). Code/Preview are reset there too, so a Markdown preview does not flip to code meanwhile.
     this.modeWanted = nextMode;

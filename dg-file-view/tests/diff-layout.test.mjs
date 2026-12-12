@@ -91,3 +91,9 @@ test("pickLayout: Auto thresholds", () => {
   // beyond 80 the widest no longer matters
   assert.equal(need(500), wide);
 });
+
+test("wrapDiffRow never splits an emoji between two lines", () => {
+  const lines = wrapDiffRow({ text: "ab😀cd" }, 3);
+  for (const l of lines) for (const t of l) assert.ok(!/[\ud800-\udbff]$/.test(t.text) && !/^[\udc00-\udfff]/.test(t.text), JSON.stringify(t.text));
+  assert.equal(lines.flat().map((t) => t.text).join(""), "ab😀cd");
+});

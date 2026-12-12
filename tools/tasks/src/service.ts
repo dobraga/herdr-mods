@@ -81,6 +81,8 @@ export function install(spec: Spec): string {
   writeFileSync(file, unit(spec));
   run("systemctl", ["--user", "daemon-reload"]);
   run("systemctl", ["--user", "enable", "--now", UNIT]);
+  // enable --now does nothing to a unit that is already running: restart so new unit text, PATH or env reach the daemon (it shuts down gracefully, waiting for active runs).
+  try { run("systemctl", ["--user", "restart", UNIT]); } catch {}
   return file;
 }
 

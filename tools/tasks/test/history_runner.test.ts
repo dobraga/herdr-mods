@@ -128,3 +128,59 @@ describe("runPrompt with a fake agent on the PATH (no tokens spent)", () => {
     expect(o.error).toContain("no headless mode");
   });
 });
+
+describe("seen marks", () => {
+  test("marking a run seen keeps its finish time and order; a ghost seen line is not a run", async () => {
+    const { append, latest, markSeen } = await import("../src/history.ts");
+    const { mkdtempSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const f = `${mkdtempSync(`${tmpdir()}/hist-`)}/h.jsonl`;
+    append(f, { run_id: "a", task: "t", status: "done", at: "2026-01-01T00:00:00.000Z" });
+    append(f, { run_id: "b", task: "t", status: "done", at: "2026-01-02T00:00:00.000Z" });
+    markSeen(f, ["a", "ghost"]);
+    const runs = latest(f);
+    expect(runs.map((r) => r.run_id)).toEqual(["b", "a"]);
+    expect(runs[1].at).toBe("2026-01-01T00:00:00.000Z");
+    expect(runs[1].seen).toBe(true);
+  });
+});
+
+describe("runCommand with a background child", () => {
+  test("returns when the command exits, not when its background child lets go of the pipes", async () => {
+    const { runCommand } = await import("../src/runner.ts");
+    const t = Date.now();
+    const o = await runCommand("sleep 4 & echo hi", { cwd: "/tmp", timeoutMs: 20000 });
+    expect(o.exit_code).toBe(0);
+    expect(o.stdout.trim()).toBe("hi");
+    expect(Date.now() - t).toBeLessThan(2500);
+  });
+});
+
+describe("trim", () => {
+  test("keeps the newest lines and the file stays valid", async () => {
+    const { append, latest, trim } = await import("../src/history.ts");
+    const { mkdtempSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const f = `${mkdtempSync(`${tmpdir()}/trim-`)}/h.jsonl`;
+    for (let i = 0; i < 50; i++) append(f, { run_id: `r${i}`, task: "t", status: "done" });
+    expect(trim(f, 10, 5)).toBe(true);
+    expect(latest(f)).toHaveLength(5);
+  });
+});
+
+import { appendFileSync as _af, mkdtempSync as _mk, writeFileSync as _wf } from "node:fs";
+import { tmpdir as _td } from "node:os";
+import { join as _jn } from "node:path";
+import { append as _append, latest as _latest } from "../src/history.ts";
+import { migrateTask as _migrateTask } from "../src/workflows.js";
+
+test("a torn last line does not swallow the next record", () => {
+  const f = _jn(_mk(_jn(_td(), "h-")), "history.jsonl");
+  _wf(f, '{"run_id":"r1","task":"t","status":"running","at":"2026-01-01T00:00:00Z"}\n{"run_id":"r2","tas');
+  _append(f, { run_id: "r3", task: "t", status: "done" });
+  expect(_latest(f).map((r) => r.run_id).sort()).toEqual(["r1", "r3"]);
+});
+
+test("a task whose steps is not an array migrates to no steps", () => {
+  expect(_migrateTask({ id: "a", kind: "workflow", steps: "oops" }).steps).toEqual([]);
+});

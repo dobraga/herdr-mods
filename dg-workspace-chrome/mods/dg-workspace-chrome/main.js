@@ -58,7 +58,7 @@ export default class WorkspaceChromeCustom extends View {
     }
     return panel(t, { part: "top" })
       .child(header(t, {
-        icon: WC + "layers.svg", title: "Spaces", subtitle: `${spaces().length} spaces`, border: false,
+        icon: WC + "layers.svg", title: "Spaces", subtitle: `${spaces().length} ${spaces().length === 1 ? "space" : "spaces"}`, border: false,
         right: [
           iconButton(t, "search", WC + "search.svg", "Search", () => run("mod.open", { name: "picker" })),
           iconButton(t, "sidebar-toggle", WC + "sidebar.svg", "Collapse the side bar", toggleSidebar),

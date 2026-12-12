@@ -58,6 +58,7 @@ GITHUB_PR_FIELDS = """
   createdAt
   updatedAt
   headRefName
+  isCrossRepository
   baseRefName
   headRefOid
   additions
@@ -1205,6 +1206,7 @@ def normalize_github_pr(
         "createdAt": node.get("createdAt") or "",
         "updatedAt": node.get("updatedAt") or "",
         "sourceBranch": node.get("headRefName") or "",
+        "isFork": bool(node.get("isCrossRepository")),
         "targetBranch": node.get("baseRefName") or "",
         "headSha": (node.get("headRefOid") or "")[:12],
         "ciState": ci_state,
@@ -1252,9 +1254,11 @@ def fetch_github_prs(
     query($mineQ: String!, $revQ: String!) {{
       mine: search(query: $mineQ, type: ISSUE, first: 30) {{
         nodes {{ ... on PullRequest {{ {GITHUB_PR_FIELDS} }} }}
+        pageInfo {{ hasNextPage endCursor }}
       }}
       reviewing: search(query: $revQ, type: ISSUE, first: 30) {{
         nodes {{ ... on PullRequest {{ {GITHUB_PR_FIELDS} }} }}
+        pageInfo {{ hasNextPage endCursor }}
       }}
     }}
     """
@@ -1273,6 +1277,33 @@ def fetch_github_prs(
         return [], f"GitHub GraphQL error: {errs}"
 
     data = payload.get("data") or {}
+    # More than 30 PRs in a search: follow the cursor (a few pages at most) instead of silently dropping the rest.
+    page_query = f"""
+    query($q: String!, $after: String) {{
+      search(query: $q, type: ISSUE, first: 30, after: $after) {{
+        nodes {{ ... on PullRequest {{ {GITHUB_PR_FIELDS} }} }}
+        pageInfo {{ hasNextPage endCursor }}
+      }}
+    }}
+    """
+    for key, q in (("mine", mine_q), ("reviewing", rev_q)):
+        block = data.get(key) or {}
+        info = block.get("pageInfo") or {}
+        for _ in range(4):
+            if not (info.get("hasNextPage") and info.get("endCursor")):
+                break
+            st2, _, p2 = http_json(
+                graphql_url,
+                headers=github_headers(token),
+                method="POST",
+                body={"query": page_query, "variables": {"q": q, "after": info["endCursor"]}},
+            )
+            more = ((p2.get("data") or {}).get("search")) if st2 == 200 and isinstance(p2, dict) else None
+            if not isinstance(more, dict):
+                break
+            block["nodes"] = list(block.get("nodes") or []) + list(more.get("nodes") or [])
+            info = more.get("pageInfo") or {}
+        data[key] = block
     by_key: dict[str, dict] = {}
     for node in ((data.get("mine") or {}).get("nodes")) or []:
         if isinstance(node, dict) and node.get("number"):
@@ -1500,11 +1531,15 @@ def _bb_identity(headers: dict[str, str], bb_cfg: dict, cache: dict) -> tuple[di
 def _bb_user_matches(actor: dict | None, ident: dict, cfg_username: str) -> bool:
     if not isinstance(actor, dict):
         return False
+    both_ids = False
     for field in ("uuid", "account_id"):
         a = (actor.get(field) or "").strip()
         b = (ident.get(field) or "").strip()
         if a and b and a == b:
             return True
+        both_ids = both_ids or bool(a and b)
+    if both_ids:
+        return False  # two different ids: the same display name is another person
     candidates = {
         str(ident.get("username") or "").strip().lower(),
         str(ident.get("nickname") or "").strip().lower(),
@@ -1546,6 +1581,13 @@ def _bb_ci_status(statuses_payload: dict | list | None) -> tuple[str, list[dict]
     return ci_state, checks
 
 
+def _bb_is_fork(raw: dict) -> bool:
+    """True when the PR's source branch lives in another repository than its destination."""
+    src = ((raw.get("source") or {}).get("repository") or {}).get("full_name")
+    dst = ((raw.get("destination") or {}).get("repository") or {}).get("full_name")
+    return bool(src and dst and src != dst)
+
+
 def normalize_bitbucket_pr(
     raw: dict,
     statuses_payload: dict | None,
@@ -1567,14 +1609,21 @@ def normalize_bitbucket_pr(
     author_obj = raw.get("author") or {}
     is_mine = _bb_user_matches(author_obj, ident, cfg_user)
 
-    participants = raw.get("participants") or []
-    raw_reviewers = raw.get("reviewers") or []
+    participants = [x for x in (raw.get("participants") or []) if isinstance(x, dict)]
+    raw_reviewers = [x for x in (raw.get("reviewers") or []) if isinstance(x, dict)]
     is_review = False
     if not is_mine:
         if any(_bb_user_matches(r, ident, cfg_user) for r in raw_reviewers):
             is_review = True
         elif any((p.get("role") == "REVIEWER") and _bb_user_matches(p.get("user"), ident, cfg_user) for p in participants):
             is_review = True
+        if is_review:
+            # Bitbucket keeps approvers in `reviewers`: once I approved or asked for changes, it is no longer waiting on me.
+            for x in participants:
+                if _bb_user_matches(x.get("user"), ident, cfg_user) and (
+                    x.get("approved") or str(x.get("state") or "").lower() in ("approved", "changes_requested")
+                ):
+                    is_review = False
 
     reviewers_map: dict[str, str] = {}
     for r in raw_reviewers:
@@ -1627,6 +1676,7 @@ def normalize_bitbucket_pr(
         "createdAt": raw.get("created_on") or "",
         "updatedAt": raw.get("updated_on") or "",
         "sourceBranch": ((raw.get("source") or {}).get("branch") or {}).get("name") or "",
+        "isFork": _bb_is_fork(raw),
         "targetBranch": ((raw.get("destination") or {}).get("branch") or {}).get("name") or "",
         "headSha": head_sha,
         "ciState": ci_state,
@@ -1655,6 +1705,21 @@ def _summarize_diffstat(payload: dict | list | str) -> dict:
     return {"additions": additions, "deletions": deletions, "changedFiles": len(values)}
 
 
+def _bb_more_pages(first: dict, headers: dict, max_pages: int = 4) -> list[dict]:
+    """The dict items of a Bitbucket page and of the pages its `next` links lead to (a few at most, same host only)."""
+    out = [x for x in first.get("values", []) if isinstance(x, dict)]
+    nxt = first.get("next")
+    for _ in range(max_pages - 1):
+        if not (isinstance(nxt, str) and nxt.startswith("https://api.bitbucket.org/")):
+            break
+        st, _, p = http_json(nxt, headers=headers)
+        if st != 200 or not isinstance(p, dict):
+            break
+        out.extend(x for x in p.get("values", []) if isinstance(x, dict))
+        nxt = p.get("next")
+    return out
+
+
 def fetch_bitbucket_prs(
     profile_id: str,
     bb_cfg: dict,
@@ -1677,18 +1742,24 @@ def fetch_bitbucket_prs(
     raw_items: list[dict] = []
 
     if repos:
-        def _fetch_repo_prs(repo_name: str) -> list[dict]:
+        def _fetch_repo_prs(repo_name: str) -> tuple[list[dict], str | None]:
             slug = repo_name.split("/")[-1] if "/" in repo_name else repo_name
             ws = repo_name.split("/", 1)[0] if "/" in repo_name else workspace
             url = f"https://api.bitbucket.org/2.0/repositories/{urllib.parse.quote(ws, safe='')}/{urllib.parse.quote(slug, safe='')}/pullrequests?state=OPEN&pagelen=50"
             st, _, p = http_json(url, headers=headers)
             if st == 200 and isinstance(p, dict):
-                return [x for x in p.get("values", []) if isinstance(x, dict)]
-            return []
+                return _bb_more_pages(p, headers), None
+            return [], f"Bitbucket HTTP {st} for {repo_name}"
 
+        repo_errors: list[str] = []
         with ThreadPoolExecutor(max_workers=6) as pool:
-            for batch in pool.map(_fetch_repo_prs, repos):
+            for batch, err in pool.map(_fetch_repo_prs, repos):
                 raw_items.extend(batch)
+                if err:
+                    repo_errors.append(err)
+        # A failed repo list (rate limit, 5xx) is an error, not "no PRs": the snapshot keeps the PRs it has instead of dropping them and re-announcing them later.
+        if repo_errors:
+            return [], repo_errors[0]
     else:
         selected_user = ident.get("account_id") or ident.get("uuid") or ident.get("username") or bb_cfg.get("username") or ""
         if not selected_user:
@@ -1698,7 +1769,7 @@ def fetch_bitbucket_prs(
         if st != 200 or not isinstance(p, dict):
             msg = ((p.get("error") or {}).get("message")) if isinstance(p, dict) else str(p)
             return [], f"Bitbucket HTTP {st}: {msg}"
-        raw_items = [x for x in p.get("values", []) if isinstance(x, dict) and (x.get("state") or "OPEN").upper() == "OPEN"]
+        raw_items = [x for x in _bb_more_pages(p, headers) if (x.get("state") or "OPEN").upper() == "OPEN"]
 
     # Deduplicate raw PRs by repo#id
     dedup: dict[str, dict] = {}
@@ -1917,11 +1988,13 @@ def _snapshot_entry(pr: dict) -> dict:
 def build_by_branch_index(prs: list[dict]) -> dict[str, dict]:
     by_branch: dict[str, dict] = {}
     for pr in prs:
-        if not pr.get("repo") or not pr.get("sourceBranch"):
+        # A fork PR's branch name belongs to another repository: it must not mark the local branch of the same name.
+        if not pr.get("repo") or not pr.get("sourceBranch") or pr.get("isFork"):
             continue
         bkey = f"{pr['provider']}:{pr['repo'].lower()}::{pr['sourceBranch']}"
         existing = by_branch.get(bkey)
-        if existing and existing.get("isMine") and not pr.get("isMine"):
+        # The list is newest first: the first PR of a branch wins, and one of mine beats one that is not.
+        if existing and (existing.get("isMine") or not pr.get("isMine")):
             continue
         by_branch[bkey] = {
             "key": pr["key"],
@@ -2104,7 +2177,7 @@ def prepare_worktree(repo_path: str, branch: str) -> dict:
         fetched = False
         if not has_local:
             fetch_res = subprocess.run(
-                ["git", "-C", str(repo), "fetch", "origin", branch],
+                ["git", "-C", str(repo), "fetch", "origin", "--", branch],
                 capture_output=True,
                 text=True,
                 timeout=30,
@@ -2112,13 +2185,15 @@ def prepare_worktree(repo_path: str, branch: str) -> dict:
             )
             fetched = fetch_res.returncode == 0
             if fetched:
-                subprocess.run(
-                    ["git", "-C", str(repo), "branch", "--track", branch, "FETCH_HEAD"],
+                made = subprocess.run(
+                    ["git", "-C", str(repo), "branch", "--", branch, "FETCH_HEAD"],
                     capture_output=True,
                     text=True,
                     timeout=5,
                     check=False,
                 )
+                if made.returncode != 0:
+                    return {"ok": False, "error": (made.stderr or made.stdout or "git branch failed").strip()}
 
         return {
             "ok": True,

@@ -392,6 +392,31 @@ test("sentApproval and pruneMarks", () => {
   assert.equal(marks.size, 0);
 });
 
+test("withinRetention drops old runs and alerts, keeps a waiting run", async () => {
+  const { withinRetention } = await import("../mods/dg-inbox/items.js");
+  const now = Date.parse("2026-12-20T00:00:00Z"), old = "2026-11-25T00:00:00Z", fresh = "2026-12-19T00:00:00Z";
+  const rows = [{ id: 1, at: old, status: "failed" }, { id: 2, at: fresh, status: "failed" }, { id: 3, at: old, status: "waiting" }, { id: 4 }];
+  assert.deepEqual(withinRetention(rows, now, 14).map((r) => r.id), [2, 3, 4]);
+});
+
+test("withoutOrphanWaiting drops waiting runs of deleted tasks only", async () => {
+  const { withoutOrphanWaiting } = await import("../mods/dg-inbox/items.js");
+  const runs = [{ task: "a", status: "waiting" }, { task: "gone", status: "waiting" }, { task: "gone", status: "failed" }];
+  assert.equal(withoutOrphanWaiting(runs, new Set(["a"])).length, 2);
+  assert.equal(withoutOrphanWaiting(runs, null).length, 3);
+});
+
+test("parseDialog: a numbered list right above the dialog does not hide it", () => {
+  const d = parseDialog("1. foo\n2. bar\n❯ 1. Yes\n  2. No\n Esc to cancel");
+  assert.deepEqual(d.options.map((o) => o.label), ["Yes", "No"]);
+});
+
+test("parseStopped: an error word inside the agent's prose is not a stop", () => {
+  assert.equal(parseStopped("● I fixed the Invalid API key handling in auth.js\n❯ \n"), null);
+  assert.equal(parseStopped("● The retry code treats Overloaded responses as transient\n"), null);
+  assert.equal(parseStopped("  ⎿  Invalid API key · Please run /login\n").loggedOut, true);
+});
+
 test("items: a rejected run is a read task row, not an approval", () => {
   const rejected = { ...waiting, status: "cancelled", reason: "rejected at step s2", seen: true, steps: [{ id: "s1", status: "done" }, { id: "s2", status: "skipped", reason: "rejected", message: "Ship it?" }, { id: "s3", status: "skipped", reason: "approval rejected" }] };
   const items = apItems({ runs: [rejected] });

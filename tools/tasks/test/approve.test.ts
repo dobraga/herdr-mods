@@ -19,7 +19,7 @@ function setup() {
   delete env.HERDR_TASKS_DATA;
   const cli = (...args: string[]) => spawnSync("bun", [CLI, ...args], { env, encoding: "utf8" });
   const history = () => readFileSync(join(home, ".local/state/herdr/tasks/history.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
-  return { cli, history };
+  return { cli, history, home };
 }
 
 describe("approve", () => {
@@ -61,6 +61,50 @@ describe("approve", () => {
     expect(cli("run", "w", "--approve").stderr).toContain("--approve needs --from");
     expect(history().length).toBe(count);
   });
+
+  test("a second approval while one holds the claim is refused; a dead claim is taken over", () => {
+    const { cli, history, home } = setup();
+    const run_id = JSON.parse(cli("run", "w", "--wait").stdout).run_id;
+    const runs = join(home, ".local/state/herdr/tasks/runs");
+    mkdirSync(runs, { recursive: true });
+    const claim = join(runs, `${run_id}.s2.approve`);
+    writeFileSync(claim, String(process.pid)); // this test process is alive
+    const count = history().length;
+    const again = cli("run", "w", "--from", "s2", "--retry-of", run_id, "--approve", "--wait");
+    expect(again.status).toBe(1);
+    expect(again.stderr).toContain("already being approved");
+    expect(history().length).toBe(count);
+    writeFileSync(claim, "999999999"); // no such process
+    expect(cli("run", "w", "--from", "s2", "--retry-of", run_id, "--approve", "--wait").status).toBe(0);
+  });
+});
+
+test("retry from an unknown step fails instead of rerunning everything", async () => {
+  const { executeTask } = await import("../src/exec.ts");
+  const r = await executeTask({ id: "x", name: "x", folder: "/tmp", schedule: null, steps: [{ id: "a", kind: "command", command: "echo hi" }] } as any, { from: "zzz", seed: {} });
+  expect(r.status).toBe("failed");
+  expect(r.error).toContain("unknown step");
+
+});
+
+test("an empty claim file is held while fresh", () => {
+    const { cli, home } = setup();
+    const run_id = JSON.parse(cli("run", "w", "--wait").stdout).run_id;
+    const runs = join(home, ".local/state/herdr/tasks/runs");
+    mkdirSync(runs, { recursive: true });
+    writeFileSync(join(runs, `${run_id}.s2.approve`), "");
+    const again = cli("run", "w", "--from", "s2", "--retry-of", run_id, "--approve", "--wait");
+    expect(again.stderr).toContain("already being approved");
+});
+
+test("a retry that keeps a failed continue-step ends failed with an error and a non-zero exit", async () => {
+  const { executeTask } = await import("../src/exec.ts");
+  const task: any = { id: "t", name: "t", folder: process.cwd(), kind: "workflow", steps: [{ id: "s1", kind: "command", command: "exit 3", onFailure: "continue" }, { id: "s2", kind: "command", command: "true" }] };
+  const first = await executeTask(task, {});
+  const r = await executeTask(task, { from: "s2", seed: first.results });
+  expect(r.status).toBe("failed");
+  expect(r.exit_code).not.toBe(0);
+  expect(r.error).toBeTruthy();
 });
 
 describe("reject", () => {

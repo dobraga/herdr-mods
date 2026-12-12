@@ -60,7 +60,7 @@ export async function runDaemon(opts: { standby?: boolean; tickMs?: number } = {
   if (!release) throw new Error("another herdr-tasks scheduler is already running");
 
   // A daemon that died mid-run leaves runs marked "running" forever: close them honestly.
-  for (const r of orphans(p.history)) append(p.history, { run_id: r.run_id, task: r.task, name: r.name, status: "failed", error: "interrupted: the scheduler restarted during this run" });
+  for (const r of orphans(p.history)) if (!(r.pid && r.pid !== process.pid && pidAlive(r.pid))) append(p.history, { run_id: r.run_id, task: r.task, name: r.name, status: "failed", error: "interrupted: the scheduler restarted during this run" });
   trim(p.history);
 
   const sched = new Scheduler({

@@ -107,7 +107,8 @@ const fail = () => ({ code: 1, stdout: "", stderr: "x" });
 test("listFiles in a git repo: root, ignored dropped, nested repo prefixed", async () => {
   const exec = fakeExec((cmd, args, opts) => {
     if (cmd === "git" && args[0] === "rev-parse") return ok("/repo\n");
-    if (cmd === "git") return opts.cwd === "/repo" ? ok("a.js\0node_modules/x.js\0b.pyc\0") : ok("m.js\0");
+    if (cmd === "git" && args.includes("--deleted")) return ok(opts.cwd === "/repo" ? "gone.js\0" : "");
+    if (cmd === "git") return opts.cwd === "/repo" ? ok("a.js\0gone.js\0node_modules/x.js\0b.pyc\0") : ok("m.js\0");
     if (cmd === "sh") return ok("svc\n");
     return fail();
   });
@@ -147,4 +148,29 @@ test("quickRows for a ~ query uses the probe result", () => {
   const rows = quickRows({ files, filter: "~/p", ext: { query: "~/p", result } });
   assert.deepEqual(rows.map((r) => r.name), ["sub", "z.txt"]);
   assert.deepEqual(quickRows({ files, filter: "~/p", ext: { query: "~/other", result } }), []);
+});
+
+test("^name$ is an exact match, not a prefix", async () => {
+  const { fuzzyScore, parseTokens } = await import("../mods/dg-changes/quick-open.js");
+  assert.equal(fuzzyScore(parseTokens("^main$"), "mainframe.js", "mainframe.js"), -1);
+  assert.ok(fuzzyScore(parseTokens("^main$"), "main", "main") > 0);
+});
+
+test("path helpers: cleanPathInput, isDirectPath, splitParent, shortDir", async () => {
+  const q = await import("../mods/dg-changes/quick-open.js");
+  assert.equal(q.cleanPathInput('"/a b"'), "/a b");
+  assert.equal(q.cleanPathInput("file:///x/y"), "/x/y");
+  assert.equal(q.cleanPathInput('"'), '"');
+  assert.deepEqual(["~", "~/x", "/x", "x/y"].map(q.isDirectPath), [true, true, true, false]);
+  assert.deepEqual(q.splitParent("/a/b/"), { dir: "/a", base: "b" });
+  assert.deepEqual(q.splitParent("/"), { dir: "/", base: "" });
+  assert.deepEqual(q.splitParent("abc"), { dir: "", base: "abc" });
+  assert.equal(q.shortDir("/home/u/code", null, "/home/u"), "~/code");
+  assert.equal(q.shortDir("/home/u", null, "/home/u"), "~");
+});
+
+test("cleanPathInput decodes a file:// URL", async () => {
+  const { cleanPathInput } = await import("../mods/dg-changes/quick-open.js");
+  assert.equal(cleanPathInput("file:///home/u/my%20dir/a.txt"), "/home/u/my dir/a.txt");
+  assert.equal(cleanPathInput("file:///100%/a.txt"), "/100%/a.txt");
 });

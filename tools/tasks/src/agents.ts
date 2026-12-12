@@ -22,12 +22,15 @@ export interface Headless {
 
 const tryJson = (text: string): any => { try { return JSON.parse(text.trim()); } catch { return null; } };
 
+/** A prompt that starts with "-" (a markdown list, "---") would be read as an option by the CLI: a leading newline keeps it a value. */
+const safeArg = (p: string) => (p.startsWith("-") ? `\n${p}` : p);
+
 export const HEADLESS: Record<string, Headless> = {
   claude: {
     reliableReadOnly: false,
     // Verified: with no mode flag claude edits in print mode; `acceptEdits` is the explicit "edit" level. `result` holds the answer.
     argv: (prompt, o) => [
-      "claude", "-p", prompt, "--output-format", "json",
+      "claude", "-p", safeArg(prompt), "--output-format", "json",
       ...(o.model ? ["--model", o.model] : []),
       ...(o.effort ? ["--effort", o.effort] : []),
       ...(o.permission === "full" ? ["--dangerously-skip-permissions"] : o.permission === "edit" ? ["--permission-mode", "acceptEdits"] : []),
@@ -43,7 +46,7 @@ export const HEADLESS: Record<string, Headless> = {
     // Verified: `--mode accept-edits` edits and returns SUCCESS; with no flag it edits too (see reliableReadOnly).
     // The reasoning level is part of an agy model id (gemini-4-neon-high), so there is no --effort flag to pass.
     argv: (prompt, o) => [
-      "agy", "-p", prompt, "--output-format", "json",
+      "agy", "-p", safeArg(prompt), "--output-format", "json",
       ...(o.model ? ["--model", o.model] : []),
       ...(o.permission === "full" ? ["--dangerously-skip-permissions"] : o.permission === "edit" ? ["--mode", "accept-edits"] : []),
     ],

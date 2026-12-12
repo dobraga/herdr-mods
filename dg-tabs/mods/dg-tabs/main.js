@@ -73,7 +73,11 @@ export default class TabsFolders extends View {
     if (this.moving) return;
     this.moving = true;
     const labeled = [];
-    const label = (list, tab) => Promise.all(list.map((t) => hc(["label", t, `herdr.tab=${tab}`])));
+    const label = async (list, tab) => {
+      const rs = await Promise.all(list.map((t) => hc(["label", t, `herdr.tab=${tab}`])));
+      const bad = rs.find((r) => r && r.code !== 0);
+      if (bad) throw new Error((bad.stderr || bad.stdout || "hc label failed").trim());
+    };
     try {
       for (let tries = 0; ; tries++) {
         const r = await rpc("doc.get", { name: "herdr-app" });
@@ -177,6 +181,7 @@ export default class TabsFolders extends View {
     // A preview file tab (italic, unpinned) is temporary: close it as soon as another tab becomes active
     // in its space. Editing pins a tab, so a preview never holds unsaved changes.
     this.lastActiveBySpace ??= new Map();
+    for (const k of this.lastActiveBySpace.keys()) if (!allSpaces.some((sp) => sp.id === k)) this.lastActiveBySpace.delete(k); // closed spaces
     for (const sp of allSpaces) {
       const cur = sp.tabs?.find((tb) => tb.active)?.id;
       const was = this.lastActiveBySpace.get(sp.id);
@@ -242,6 +247,7 @@ export default class TabsFolders extends View {
         .on_mouse_down("left", (e, cx) => {
           cx.stop_propagation();
           this.pressed = i;
+          this.pressedId = c.id; // the tab list can change before the release: the id says which tab was pressed
           if (e.click_count === 2) {
             if (isPreview && fileEntry) {
               const all = shared("file-view.slots") ?? {};
@@ -254,8 +260,10 @@ export default class TabsFolders extends View {
         })
         .on_mouse_up("left", (e, cx) => {
           const from = this.pressed; this.pressed = null;
+          const pressedId = this.pressedId; this.pressedId = null;
           if (from !== null && from !== i) {
             const src = shown[from];
+            if (!src || src.tab.id !== pressedId) return; // the tabs changed during the drag: nothing is moved
             // Dropped on the middle half of another tab: join it as a split (Shift: under it). Its edges reorder.
             const x = e.local_position?.x, w = e.bounds?.width;
             if (src.space.id === sp.id && w > 0 && x > w * 0.25 && x < w * 0.75) {

@@ -105,7 +105,7 @@ Skills source (items.js `skillItems`, loaded by `loadSkills` every 30 s and once
 ## Done when
 
 - `herdr-app check mods/dg-inbox` passes.
-- With the other mods present, the Inbox row of the nav opens the list with the five chips and `Nothing needs you.` when idle.
+- With the other mods present, the Inbox row of the nav opens the list with the six chips and `Nothing needs you.` when idle.
 - A Claude Code permission prompt in a blocked agent shows an `APPROVAL` card with numbered buttons; clicking one presses that number in the terminal and the card disappears.
 - A finished agent shows a `DONE` row; clicking it focuses that terminal and marks it seen.
 - `Dismiss` hides a row; `Show seen` reveals seen rows.

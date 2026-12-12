@@ -4,18 +4,18 @@
 //   herdr-tasks daemon [--standby]        run the scheduler (the login service does this)
 //   herdr-tasks ls --json                 our tasks with next run and last run, and the scheduler's pid (0 = stopped)
 //   herdr-tasks history --json [--task id] [--limit n]
-//   herdr-tasks run <task-id> [--wait]    run a task now (detached unless --wait)
+//   herdr-tasks run <task-id> [--wait|--foreground]    run a task now (detached unless --wait or --foreground)
 //   herdr-tasks run <id> --from <step> --retry-of <run> [--approve]   resume at a step; with --approve the step is an approval step and the waiting run continues under its own run id
 //   herdr-tasks reject <run-id> --step <step>   end a run waiting at that approval step: it becomes "cancelled" and the steps after it do not run
 //   herdr-tasks run-inline '<json>' [--wait]   run a one-off workflow {id, name, folder, steps} now and record it in history (detached unless --wait)
 //   herdr-tasks pause|resume <task-id> | --all     pause one task, or every task (a global flag the daemon honours)
 //   herdr-tasks worktrees prune           remove clean worktrees that never got commits of their own
-//   herdr-tasks import-automations [file] one-time import of a herdr-automations automations.yaml
+//   herdr-tasks import-automations [file] [--dry-run] one-time import of a herdr-automations automations.yaml
 //   herdr-tasks own <owner> <file> | <owner> --remove   sync the tasks a mod owns ({"folder","tasks":[...]}, ids start "<owner>."); idempotent, user fields kept
 //   herdr-tasks seen <run-id> | --all     mark runs as read
 //   herdr-tasks next "<cron>" [--count n] --json     validate a cron and list the next runs
 //   herdr-tasks service install|uninstall|status
-//   herdr-tasks ask --agent a [--model m] [--effort e] [--prompt-file f]   one headless question (prompt on stdin or in a file), answer as JSON; used by the Inbox
+//   herdr-tasks ask --agent a [--model m] [--effort e] [--prompt-file f] [--timeout s]   one headless question (prompt on stdin or in a file), answer as JSON; used by the Inbox
 //   herdr-tasks version
 
 import { spawn } from "node:child_process";
@@ -32,14 +32,16 @@ import { pruneWorktrees } from "./worktree.ts";
 import { importAutomations } from "./import.ts";
 import { HEADLESS } from "./agents.ts";
 import { runArgv } from "./runner.ts";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 
 const VERSION = "0.1.0";
 const args = process.argv.slice(2);
 const flag = (n: string) => args.includes(n);
-const opt = (n: string) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
+const opt = (n: string) => { const i = args.indexOf(n); const v = i >= 0 ? args[i + 1] : undefined; return v !== undefined && v.startsWith("--") ? undefined : v; };
+/** A non-negative integer option, `dflt` when absent; anything else is an error instead of an empty result. */
+const intOpt = (n: string, dflt: number, max = Infinity) => { const v = opt(n); if (v === undefined) return dflt; const k = Number(v); if (!Number.isInteger(k) || k < 0) die(`${n} needs a non-negative integer, got "${v}"`); return Math.min(k, max); };
 const json = (v: unknown) => console.log(JSON.stringify(v, null, 2));
 const die = (m: string, code = 1): never => { console.error(`error: ${m}`); process.exit(code); };
 
@@ -61,6 +63,24 @@ function detach(argvTail: string[], answer: unknown) {
   json(answer);
 }
 
+/** Two Approve calls in the same instant both pass the `waiting` check in `run`; only the one that creates this claim file continues. A claim whose process is gone is taken over. */
+function claimApproval(runsDir: string, runId: string, step: string): boolean {
+  mkdirSync(runsDir, { recursive: true });
+  const file = join(runsDir, `${runId}.${step}.approve`);
+  for (let i = 0; i < 2; i++) {
+    try { writeFileSync(file, String(process.pid), { flag: "wx" }); return true; } catch (e: any) {
+      if (e?.code !== "EEXIST") throw e;
+      const pid = Number(readFileSync(file, "utf8"));
+      let alive = false;
+      if (!Number.isInteger(pid) || pid <= 0) alive = Date.now() - statSync(file).mtimeMs < 5000; // empty or half-written: its owner is still starting
+      else try { process.kill(pid, 0); alive = true; } catch { /* gone */ }
+      if (alive) return false;
+      rmSync(file, { force: true });
+    }
+  }
+  return false;
+}
+
 /** Run a task in this process, record it in history and exit with its status. Shared by `run` and `run-inline`. */
 async function runNow(task: Task, o: { from?: string; retryOf?: string; approve?: boolean; wait?: boolean }): Promise<never> {
   const { from, retryOf, approve } = o;
@@ -68,6 +88,7 @@ async function runNow(task: Task, o: { from?: string; retryOf?: string; approve?
   if (from && !prior?.results) die(`run ${retryOf ?? "(none)"} has no saved results to resume from`);
   // Approve continues the waiting run under its own id (one record: waiting, then running, then done); anything else is a new run.
   const run_id = approve ? retryOf! : newRunId(task.id);
+  if (approve && !claimApproval(p.runs, run_id, from!)) die(`run ${run_id} is already being approved`);
   if (approve) append(p.history, { run_id, task: task.id, name: task.name, status: "running", pid: process.pid, seen: false });
   else append(p.history, { run_id, task: task.id, name: task.name, status: "running", trigger: "manual", started: new Date().toISOString(), pid: process.pid });
   const { output, results, ...res } = await executeTask(task, {
@@ -76,7 +97,10 @@ async function runNow(task: Task, o: { from?: string; retryOf?: string; approve?
     ...(approve ? { approve: from } : {}),
   });
   if (results) writeRunResults(p.runs, run_id, { results, worktree: res.worktree, branch: res.branch });
-  append(p.history, { run_id, task: task.id, name: task.name, ...res, ...(output ? { output_file: writeRunDocument(p.runs, run_id, output) } : {}) });
+  // An approval continues the waiting run under its own id: keep the document of the steps that ran before it.
+  let doc = output;
+  if (doc && approve) { try { doc = `${readFileSync(`${p.runs}/${run_id}.md`, "utf8").trimEnd()}\n\n---\n\n## After approval\n\n${doc}`; } catch {} }
+  append(p.history, { run_id, task: task.id, name: task.name, ...res, ...(doc ? { output_file: writeRunDocument(p.runs, run_id, doc) } : {}) });
   if (o.wait) json({ run_id, ...res });
   process.exit(res.status === "done" || res.status === "waiting" ? 0 : 1);
 }
@@ -94,10 +118,11 @@ async function main() {
       const prompt = (file ? readFileSync(file, "utf8") : await Bun.stdin.text()).trim() || die("ask needs the prompt on stdin or --prompt-file");
       const cwd = mkdtempSync(join(tmpdir(), "herdr-ask-"));
       try {
-        const o = await runArgv(h.argv(prompt, { model: opt("--model") || undefined, effort: opt("--effort") || undefined, permission: "read-only" }), { cwd, timeoutMs: Number(opt("--timeout") ?? 60) * 1000 });
+        const o = await runArgv(h.argv(prompt, { model: opt("--model") || undefined, effort: opt("--effort") || undefined, permission: "read-only" }), { cwd, timeoutMs: intOpt("--timeout", 60) * 1000 });
         const r = h.read(o.stdout);
         json({ answer: r.answer, ...(o.error || r.error || o.failed ? { error: o.error ?? r.error ?? (o.stderr.trim().slice(-300) || `exit ${o.exit_code}`) } : {}) });
-        process.exit(o.failed || r.error ? 1 : 0);
+        process.exitCode = o.failed || r.error ? 1 : 0; // not process.exit(): the finally must remove the temp dir
+        return;
       } finally { rmSync(cwd, { recursive: true, force: true }); }
     }
 
@@ -121,7 +146,7 @@ async function main() {
 
     case "history": {
       const task = opt("--task");
-      const limit = Number(opt("--limit") ?? 200);
+      const limit = intOpt("--limit", 200);
       json(latest(p.history).filter((r) => !task || r.task === task).slice(0, limit));
       return;
     }
@@ -226,7 +251,7 @@ async function main() {
       const expr = sub ?? die("next needs a cron expression");
       const problem = cronProblem(expr);
       if (problem) { json({ problem }); process.exit(1); }
-      json({ next: nextRuns(expr, new Date(), Number(opt("--count") ?? 3)).map((d) => d.toISOString()) });
+      json({ next: nextRuns(expr, new Date(), intOpt("--count", 3, 100)).map((d) => d.toISOString()) });
       return;
     }
 
@@ -243,7 +268,7 @@ async function main() {
     }
 
     default:
-      console.log("usage: herdr-tasks daemon|ls|history|run|run-inline|reject|seen|next|service|version (see the header of src/cli.ts)");
+      console.log("usage: herdr-tasks daemon|ls|history|run|run-inline|reject|pause|resume|worktrees|import-automations|own|seen|next|service|ask|version (see the header of src/cli.ts)");
       process.exit(cmd ? 2 : 0);
   }
 }

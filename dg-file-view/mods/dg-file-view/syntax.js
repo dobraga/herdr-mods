@@ -22,7 +22,7 @@ const LANGS = {
   js: mk(JS, { line: C_LINE, block: [["/*", "*/"]], quotes: "\"'`", regex: true }),
   clike: mk(CLIKE, { line: C_LINE, block: [["/*", "*/"]] }),
   go: mk(GO, { line: C_LINE, block: [["/*", "*/"]], quotes: "\"'`" }),
-  rs: mk(RS, { line: C_LINE, block: [["/*", "*/"]] }),
+  rs: mk(RS, { line: C_LINE, block: [["/*", "*/"]], lifetimes: true }),
   css: mk(CSS, { block: [["/*", "*/"]] }),
   json: mk(NONE, { quotes: "\"" }),
   py: mk(PY, { line: HASH }),
@@ -105,11 +105,14 @@ export function tokenize(text, lang, state) {
       continue;
     }
     const rest = text.slice(i);
-    const line = lang.line.find((s) => rest.startsWith(s));
-    if (line) { push("comment", rest); break; }
+    // Block openers first: Lua's `--[[` also starts with the line comment `--`.
     const block = lang.block.find(([s]) => rest.startsWith(s));
     if (block) { open = { close: block[1] }; push("comment", block[0]); i += block[0].length; continue; }
+    const line = lang.line.find((s) => rest.startsWith(s));
+    if (line) { push("comment", rest); break; }
     const ch = text[i];
+    // Rust: `'a` is a lifetime, only `'x'` and `'\n'` are char literals.
+    if (lang.lifetimes && ch === "'" && !/^'(?:\\[^']+|[^'\\])'/.test(rest)) { push("", "'"); i += 1; continue; }
     if (lang.quotes.includes(ch)) {
       let j = i + 1;
       while (j < text.length && text[j] !== ch) j += text[j] === "\\" ? 2 : 1;
@@ -147,10 +150,10 @@ export function colorRows(rows, path) {
     for (const row of rows) {
       if (row.kind === "@") { old = null; next = null; continue; }
       if (row.kind !== "+" && row.kind !== "-" && row.kind !== " ") continue;
-      if (row.text.length > 400) continue;
+      if (row.text.length > 20000) continue;
       const side = row.kind === "-" ? old : next;
       const r = tokenize(row.text, lang, side);
-      row.tokens = r.tokens;
+      if (row.text.length <= 400) row.tokens = r.tokens; // a long row is not colored, but a block comment opened or closed in it still counts for the next rows
       if (row.kind === "-") old = r.open;
       else if (row.kind === "+") next = r.open;
       else { old = r.open; next = r.open; }

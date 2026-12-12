@@ -47,3 +47,12 @@ test("scheduled counts at triggers and skips paused ones", () => {
   ));
   assert.deepEqual(scheduled(store).map((x) => x.task.id), ["a"]);
 });
+
+test("isCorrupt: only non-empty text that is not a store counts", async () => {
+  const { isCorrupt } = await import("../mods/dg-tasks/store.js");
+  assert.equal(isCorrupt(""), false);
+  assert.equal(isCorrupt(null), false);
+  assert.equal(isCorrupt('{"version":1,"folders":{}}'), false);
+  assert.equal(isCorrupt('{"version":1,"folders":{"/a":[{"id":"x"}],}}'), true);
+  assert.equal(isCorrupt("[]"), true);
+});

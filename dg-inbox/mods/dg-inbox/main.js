@@ -13,7 +13,7 @@ import { agents, spaces, appHome, checking, exec, hc, home, notify, readTextFile
 import { onOf, sh, tasksOn } from "./machine-io.js";
 import { inboxCounts } from "./counts.js";
 import { WC, panel, tile, header, iconButton, segmented, tag, caption, emptyState, button, cardRow, field } from "./look.js";
-import { skillItems, parseMarker, parseMaintenanceLog, newSkillItems, buildItems, rank, autoSeenItems, profilesOfFolder, sentApproval, pruneMarks, hiddenElsewhere, inProfile, normalizeSettings, parseState, serializeState, pruneState, profileOf, forMachine, classifierFor, SECTIONS } from "./items.js";
+import { skillItems, parseMarker, parseMaintenanceLog, newSkillItems, buildItems, rank, autoSeenItems, profilesOfFolder, sentApproval, pruneMarks, withinRetention, withoutOrphanWaiting, hiddenElsewhere, inProfile, normalizeSettings, parseState, serializeState, pruneState, profileOf, forMachine, classifierFor, SECTIONS } from "./items.js";
 import { parseDialog, lastMessage, parseStopped, classifyPrompt, parseClassifier, answerPlan, composeAnswers, decisionLine, dialogId, hash, SUPPORTED_APPS } from "./asks.js";
 
 const FILTERS = [["all", "All"], ["asks", "Asks"], ["agents", "Agents"], ["prs", "PRs"], ["tasks", "Tasks"], ["skills", "Skills"]];
@@ -149,7 +149,7 @@ export default class Inbox extends View {
       if (r.code === 0) this.runs = JSON.parse(r.stdout);
       // An approval mark is forgotten once its run no longer waits (items.js `pruneMarks`).
       pruneMarks(this.runs, this.approving);
-      try { this.taskFolder = new Map((JSON.parse(ls?.stdout || "{}").tasks ?? []).map((t) => [t.id, t.folder])); } catch { this.taskFolder = new Map(); }
+      try { const tl = JSON.parse(ls?.stdout || "{}").tasks; this.taskFolder = new Map((tl ?? []).map((t) => [t.id, t.folder])); this.taskIds = Array.isArray(tl) ? new Set(tl.map((t) => t.id)) : null; } catch { this.taskFolder = new Map(); this.taskIds = null; }
     } catch { this.runs = []; }
   }
 
@@ -185,6 +185,7 @@ export default class Inbox extends View {
   async scan(cx) {
     if (this.scanning || !this.settings) return;
     this.scanning = true;
+    this.scanCx = cx; // the timer's context, valid after an await: a detached classification repaints through it
     // redraw only when something changed: every redraw repaints the whole window
     let changed = false;
     try {
@@ -271,16 +272,29 @@ export default class Inbox extends View {
     if (!msg || !/[?？]|\b(should|which|prefer|want me|let me know|confirm)\b/i.test(msg)) return; // cheap gate before spending a model call
     const h = hash(msg);
     if (this.state.classified[h]) { const cached = this.classified?.get(h); if (cached) this.addTextCard(base, h, cached); return; }
+    const now = Date.now();
+    if (now - (this.classifyFailed?.get(h) ?? 0) < 300_000) return; // a failed call is retried after 5 min, not every scan
+    this.classTimes = this.classTimes.filter((t) => now - t < 60_000);
+    if (this.classTimes.length >= MAX_CLASSIFY_PER_MIN) return; // over the cap: left unmarked, so a later scan classifies it
+    this.classTimes.push(now);
     this.state.classified[h] = Date.now();
     this.saveState();
-    const now = Date.now();
-    this.classTimes = this.classTimes.filter((t) => now - t < 60_000);
-    if (this.classTimes.length >= MAX_CLASSIFY_PER_MIN) return;
-    this.classTimes.push(now);
-    const res = await this.classify(a, msg);
-    this.classified ??= new Map();
-    this.classified.set(h, res);
-    this.addTextCard(base, h, res);
+    // Not awaited: a classification takes up to 70 s and must not hold the scan of every other agent.
+    this.classifying ??= new Set();
+    if (this.classifying.has(h)) return;
+    this.classifying.add(h);
+    this.classify(a, msg).then((res) => {
+      if (!res) { // the call failed (rate limit, network, bad JSON): not "no question", so forget it and retry later
+        delete this.state.classified[h];
+        this.saveState();
+        (this.classifyFailed ??= new Map()).set(h, Date.now());
+        return;
+      }
+      this.classified ??= new Map();
+      this.classified.set(h, res);
+      this.addTextCard(base, h, res);
+      this.scanCx?.notify();
+    }).catch(() => {}).finally(() => this.classifying.delete(h));
   }
 
   addTextCard(base, h, res) {
@@ -293,17 +307,17 @@ export default class Inbox extends View {
   async classify(a, message) {
     const pid = profileOf({ id: a.space }, shared("space-folders"));
     const c = classifierFor(this.settings, pid);
-    const file = `${this.dir}/tmp-${hash(message)}.txt`;
+    const file = `${this.dir}/tmp-${hash(message)}-${Math.random().toString(36).slice(2, 8)}.txt`; // two classifications of one message must not share (and delete) a file
     try {
       await fs.mkdir(this.dir, { recursive: true });
       await writeTextFile(file, classifyPrompt(message), null).catch(async () => { await exec("rm", ["-f", file]); await writeTextFile(file, classifyPrompt(message), null); });
       const r = await exec(this.bin, ["ask", "--agent", c.agent, ...(c.model ? ["--model", c.model] : []), ...(c.effort ? ["--effort", c.effort] : []), "--prompt-file", file, "--timeout", "60"], { timeout: 70_000 });
-      if (r.code !== 0) { this.classifierNote = `Plain-text detection failed (${c.agent}): ${(r.stderr || r.stdout).trim().slice(-160)}`; return { waiting: false, questions: [] }; }
+      if (r.code !== 0) { this.classifierNote = `Plain-text detection failed (${c.agent}): ${(r.stderr || r.stdout).trim().slice(-160)}`; return null; }
       this.classifierNote = null;
       return parseClassifier(JSON.parse(r.stdout).answer);
     } catch (e) {
       this.classifierNote = `Plain-text detection is off: ${String(e?.message ?? e).slice(0, 160)}`;
-      return { waiting: false, questions: [] };
+      return null;
     } finally { exec("rm", ["-f", file]).catch(() => {}); }
   }
 
@@ -469,7 +483,7 @@ export default class Inbox extends View {
       const list = shared("forge.notifs");
       if (Array.isArray(list)) setShared("forge.notifs", list.map((n) => (n.id === item.data.id ? { ...n, read: true } : n)));
     } else if (item.group === "tasks") {
-      this.seenRun(item.data.runId).then(() => this.loadRuns()).then(() => cx.notify()).catch(() => {});
+      cx.spawn(async (c) => { try { await this.seenRun(item.data.runId); await this.loadRuns(); } catch { /* the row stays as it was */ } c.notify(); });
     }
     cx.notify();
   }
@@ -490,7 +504,7 @@ export default class Inbox extends View {
     if (prIds.size && Array.isArray(list)) setShared("forge.notifs", list.map((n) => (prIds.has(n.id) ? { ...n, read: true } : n)));
     // One call per run, never `--all`: it would also mark failures that were not in this batch as read in the Tasks panel.
     const runIds = todo.filter((i) => i.group === "tasks").map((i) => i.data.runId);
-    if (runIds.length) Promise.all(runIds.map((id) => this.seenRun(id))).then(() => this.loadRuns()).then(() => cx.notify()).catch(() => {});
+    if (runIds.length) cx.spawn(async (c) => { try { await Promise.all(runIds.map((id) => this.seenRun(id))); await this.loadRuns(); } catch { /* the rows stay as they were */ } c.notify(); });
     cx.notify();
   }
 
@@ -514,7 +528,7 @@ export default class Inbox extends View {
 
   items() {
     const sf = shared("space-folders");
-    const { agents: ag, asks, runs, notifs } = forMachine({ agents: agents(), asks: [...this.cards.values()], runs: this.runs.filter((r) => !sentApproval(r, this.approving, Date.now())), notifs: Array.isArray(shared("forge.notifs")) ? shared("forge.notifs") : [] }, shared("space-folders.machine"));
+    const { agents: ag, asks, runs, notifs } = forMachine({ agents: agents(), asks: [...this.cards.values()], runs: withinRetention(withoutOrphanWaiting(this.runs, this.taskIds ?? null).filter((r) => !sentApproval(r, this.approving, Date.now())), Date.now(), this.settings.retentionDays), notifs: withinRetention(Array.isArray(shared("forge.notifs")) ? shared("forge.notifs") : [], Date.now(), this.settings.retentionDays) }, shared("space-folders.machine"));
     return buildItems({
       profileOfSpace: (id) => profileOf({ id }, sf),
       folderProfiles: (task) => profilesOfFolder(this.taskFolder?.get(task), spaces(), sf),

@@ -9,7 +9,7 @@ Inbox is a side panel that gathers blocked and finished agents, pull-request ale
 ## Quick start
 
 1. Install the mod (see below) and make sure your layout has the side bar's `sidebar-body` stack described under Install.
-2. Open Herdr and click the Inbox icon in the rail (`dg-nav`, Ctrl+Space 6). With nothing pending it shows `Nothing needs you.`
+2. Open Herdr and click the Inbox icon in the rail (`dg-nav`, Ctrl+Space 5). With nothing pending it shows `Nothing needs you.`
 3. When an agent blocks on a prompt, an `APPROVAL`, `QUESTION` or `DECISION` card appears. Click an option to answer it.
 
 ## Install
@@ -41,7 +41,7 @@ The `dg-nav` rail lists it as the Inbox icon and shows the badge (rows that need
 
 - Filter chips: `All`, `Asks`, `Agents`, `PRs`, `Tasks`, `Skills`, each with a count. A chip is hidden when its source is turned off in settings.
 - Rows are grouped as `NEEDS YOU NOW`, `REVIEW` and `NEW FOR YOU`, newest first.
-- With the machine dropdown in dg-spaces, agents, asks, task runs, skill nudges and PR alerts all show for the chosen machine only.
+- With the machine switch in dg-spaces (chips or dropdown), agents, asks, task runs, skill nudges and PR alerts all show for the chosen machine only.
 - Alert cards sit under an `ALERTS` header: the first three, then `+N more`. Click one to open Usage or focus the agent; × asks `dg-agents` to dismiss it (`dg-agents` owns the dismissals).
 - Click a row to open it (focus the agent, show the PR or the task) and mark it seen.
 - `Seen` marks one row, `Mark all seen` marks all, `Dismiss` hides a row, `Show seen` / `Hide seen` toggles seen rows.

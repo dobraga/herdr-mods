@@ -86,6 +86,6 @@ Shown on the active space's machine (a remote needs `skill_usage.py` and `herdr-
 - Maintenance also runs `skill_usage.py` (`report`, `doctor`, and on a click `prune --apply`, `restore`, `pin`, `unpin`, `config`) and `herdr-tasks` (`own`, `run`), and reads `<skills_dir>/.maintenance.log`. It owns two tasks, `dg-skills.weekly` and `dg-skills.consolidate`, synced from `mods/dg-skills/tasks.json` by `install.sh` and on every start (your schedule and pause choices are kept); `./install.sh --uninstall dg-skills` removes them.
 - Network, indirectly: with the `claude` CLI present it runs `claude mcp list`, which contacts your configured MCP servers and claude.ai connectors (about 16 s, 45 s timeout).
 
-**Watch out.** After the rename or an update, a running Herdr keeps the old mod code until you switch the layout (main, then main-folders) or restart Herdr.
+**Watch out.** After the rename or an update, a running Herdr keeps the old mod code until you switch the layout (dg-workbench-layout, then back, or dg-workbench-layout-rail) or restart Herdr.
 
 See [RECIPE.md](RECIPE.md) for how it is built.

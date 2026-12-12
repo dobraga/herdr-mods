@@ -4,7 +4,7 @@
 
 The header and footer of the Herdr sidebar: the Spaces header (layers tile, title and space count) with a search button and a sidebar toggle at the top, and Settings and Add machine rows at the bottom. The toggle shrinks the sidebar to a narrow icon rail and back. An accent dot on Settings shows when an app update is ready.
 
-It is a one-line fork of Herdr's shipped `workspace-chrome` mod: the Settings row opens the `dg-settings` mod instead of the stock settings.
+It is a small fork of Herdr's shipped `workspace-chrome` mod: the Settings row opens the `dg-settings` mod instead of the stock settings, it follows the Style page's header height, and it handles `dg-nav.toggle-side`. The shipped layouts host it as `brand` only; the footer is a `dg-nav` block.
 
 Derived from Herdr's workspace-chrome mod (Apache-2.0), see [NOTICE](../NOTICE).
 
@@ -31,7 +31,7 @@ cd herdr-mods
 
 This links the mod into `~/.config/herdr-app/mods`; `git pull` updates it.
 
-The mod has `place: none`, so a layout must host it by name. Use it as a block in the sidebar column, once for the header and once more with `props: { footer: true }` for the footer. The sidebar node needs the id `sidebar` and a pixel size. Footer block as used by the author:
+The mod has `place: none`, so a layout must host it by name. Use it as a block in the sidebar column: without `props` it is the header (the shipped layouts use it so, as `brand`, 46 px), with `props: { footer: true }` it is the footer (optional: the shipped layouts use a `dg-nav` block as the footer). The sidebar node needs the id `sidebar` and a pixel size. A footer block:
 
 ```json
 {
@@ -42,7 +42,7 @@ The mod has `place: none`, so a layout must host it by name. Use it as a block i
 }
 ```
 
-For the header, use the same block without `props` (the author's layout keeps the stock `workspace-chrome` header and uses this mod for the footer only).
+For the header, use the same block without `props`.
 
 </details>
 

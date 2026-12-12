@@ -893,7 +893,8 @@ export default class ChangesTabs extends View {
     cx.spawn(async (cx) => {
       try {
         for (const cmd of Array.isArray(args[0]) ? args : [args]) {
-          const res = await exec.user("git", cmd, { cwd: root, on });
+          // --literal-pathspecs: a file named `a*b.txt` or `build[1].log` is that file, not a glob that also stages, unstages or deletes its neighbours.
+          const res = await exec.user("git", ["--literal-pathspecs", ...cmd], { cwd: root, on });
           if (res.code !== 0) throw new Error((res.stderr || res.stdout).trim());
         }
       } catch (e) { if (key() === context) this.note = `${r.name}: ${failLabel} failed: ${e}`; }

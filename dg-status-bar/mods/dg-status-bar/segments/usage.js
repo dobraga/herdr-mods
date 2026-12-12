@@ -114,7 +114,7 @@ export function pillItems({ data, agent, ctx }, t, { cfg, usageColor }) {
   const add = (icon, wins) => {
     wins.filter(Boolean).forEach((w, i) => {
       const pace = paceOf(w.reset, w.ms);
-      items.push({ icon: i === 0 ? icon : null, noSep: i > 0, label: `${w.label} ${w.p}%`, pct: w.p, pace, color: usageColor(w.p, pace, t, t.muted) });
+      items.push({ icon: i === 0 ? icon : null, noSep: i > 0, label: `${w.label} ${w.raw != null ? formatPercent(w.raw) : `${w.p}%`}`, pct: w.p, pace, color: usageColor(w.p, pace, t, t.muted) });
     });
   };
   const cl = data?.claude;
@@ -132,8 +132,8 @@ export function pillItems({ data, agent, ctx }, t, { cfg, usageColor }) {
   add("agy", [worst("5h", "5h", WINDOW_MS["5h"]), worst("weekly", "W", WINDOW_MS.weekly)]);
   const ocGo = data?.opencode?.go;
   add("opencode", [
-    ocGo?.rolling && { label: "5h", p: Math.round(ocGo.rolling.percent ?? 0), reset: ocGo.rolling.resetsAt, ms: WINDOW_MS["5h"] },
-    ocGo?.weekly && { label: "W", p: Math.round(ocGo.weekly.percent ?? 0), reset: ocGo.weekly.resetsAt, ms: WINDOW_MS.weekly },
+    ocGo?.rolling && { label: "5h", p: Math.round(ocGo.rolling.percent ?? 0), raw: ocGo.rolling.percent ?? 0, reset: ocGo.rolling.resetsAt, ms: WINDOW_MS["5h"] },
+    ocGo?.weekly && { label: "W", p: Math.round(ocGo.weekly.percent ?? 0), raw: ocGo.weekly.percent ?? 0, reset: ocGo.weekly.resetsAt, ms: WINDOW_MS.weekly },
   ]);
   return { items };
 }

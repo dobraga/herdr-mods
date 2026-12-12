@@ -26,6 +26,6 @@ export default {
       .child(head("gpu", "GPU", `${pad2(g.util)}%`, t, pctColor(g.util, t)))
       .when(cfg.showSpark, (el) => el.child(spark(hist?.gpu ?? [], t, pctColor(g.util, t), 100)))
       .child(div().text_size(10.5).text_color(t.dim)
-        .child(`VRAM ${fmtBytes(g.memUsed)} / ${fmtBytes(g.memTotal)}${g.temp != null ? ` · ${g.temp}°C` : ""}`));
+        .child(`${g.memTotal != null ? `VRAM ${fmtBytes(g.memUsed)} / ${fmtBytes(g.memTotal)}` : "VRAM n/a"}${g.temp != null ? ` · ${g.temp}°C` : ""}`));
   },
 };

@@ -130,7 +130,8 @@ export function highlightRanges({ text, query, matchCase, regex, word, col } = {
     if (start >= text.length) return [];
     return [[start, Math.min(text.length, start + query.length)]];
   }
-  const hay = matchCase ? text : text.toLowerCase();
+  // Lower-case per character and keep any whose lower case changes its length (İ), so offsets still index `text`.
+  const hay = matchCase ? text : [...text].map((c) => { const l = c.toLowerCase(); return l.length === c.length ? l : c; }).join("");
   const needle = matchCase ? query : query.toLowerCase();
   for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, i + needle.length)) {
     const end = i + needle.length;

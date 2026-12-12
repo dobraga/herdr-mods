@@ -2,7 +2,7 @@
 // run; readers fold the lines of a run id into its latest state. Nothing is ever rewritten in place, so a crash can
 // at worst lose the last line.
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, fstatSync, openSync, readSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 export type Status = "running" | "done" | "failed" | "skipped" | "missed" | "cancelled" | "waiting";
@@ -41,7 +41,16 @@ export const newRunId = (task: string, now = Date.now()) => `${task}-${now.toStr
 
 export function append(file: string, rec: Partial<Run> & { run_id: string }): void {
   mkdirSync(dirname(file), { recursive: true });
-  appendFileSync(file, JSON.stringify({ at: new Date().toISOString(), ...rec }) + "\n");
+  // A crash mid-write leaves a last line without "\n": start on a fresh line so the new record is not glued to it.
+  let lead = "";
+  try {
+    const fd = openSync(file, "r");
+    try {
+      const size = fstatSync(fd).size;
+      if (size > 0) { const b = Buffer.alloc(1); readSync(fd, b, 0, 1, size - 1); if (b[0] !== 10) lead = "\n"; }
+    } finally { closeSync(fd); }
+  } catch {}
+  appendFileSync(file, lead + JSON.stringify({ at: new Date().toISOString(), ...rec }) + "\n");
 }
 
 /** Latest state per run id, newest first. Lines that are not valid records are ignored. */
@@ -53,10 +62,15 @@ export function latest(file: string): Run[] {
     try {
       const r = JSON.parse(line);
       if (!r || typeof r.run_id !== "string") continue;
-      byId.set(r.run_id, { ...(byId.get(r.run_id) ?? {}), ...r });
+      // A "seen" line only marks the run read: it must not move the run's `at` (when it finished) or reorder the list.
+      const prev = byId.get(r.run_id);
+      const seenOnly = prev && Object.keys(r).every((k) => k === "run_id" || k === "at" || k === "seen");
+      if (seenOnly) delete r.at;
+      byId.set(r.run_id, { ...(prev ?? {}), ...r });
     } catch {}
   }
-  return [...byId.values()].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+  // A trim can drop a run's own lines and keep its later "seen" line: that ghost has no task, so it is not a run.
+  return [...byId.values()].filter((r) => typeof r.task === "string").sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
 }
 
 export function markSeen(file: string, runIds: string[]): void {
@@ -80,9 +94,14 @@ export function rejection(run: Run | undefined, runId: string, stepId: string): 
 /** Keep the file small: past `maxBytes`, keep only the newest `keepLines` lines (written atomically). */
 export function trim(file: string, maxBytes = 5 * 1024 * 1024, keepLines = 2000): boolean {
   if (!existsSync(file) || statSync(file).size <= maxBytes) return false;
-  const lines = readFileSync(file, "utf8").split("\n").filter(Boolean);
+  const text = readFileSync(file, "utf8");
+  const lines = text.split("\n").filter(Boolean);
   const tmp = `${file}.tmp`;
   writeFileSync(tmp, lines.slice(-keepLines).join("\n") + "\n");
+  // Another process (a manual run) may have appended while we wrote: carry those bytes over before the swap.
+  const now = readFileSync(file);
+  const read = Buffer.byteLength(text);
+  if (now.length > read) appendFileSync(tmp, now.subarray(read));
   renameSync(tmp, file);
   return true;
 }

@@ -272,18 +272,21 @@ export class QuickOpen {
     const q = this.filter.trim();
     const scope = this.scopeDir;
     const direct = !scope && isDirectPath(cleanPathInput(this.filter));
-    const cacheable = q && !direct;
-    if (cacheable && this.cachedQuery === q && this.cachedScope === scope && this.cachedFiles === this.files) {
-      return this.cachedRows;
-    }
+    // Not cached: a direct path (it follows the probe). An empty query is cached too: it walks every file on each frame.
+    const cacheable = !direct;
     const openPaths = new Set(
       Object.values(shared("file-view.slots") ?? {})
         .filter((s) => s?.spaceId === this.spaceId && s?.root === this.root)
         .map((s) => s.path),
     );
+    const openKey = q ? "" : [...openPaths].sort().join("\n"); // only the empty query lists the open files first
+    if (cacheable && this.cachedQuery === q && this.cachedScope === scope && this.cachedFiles === this.files && this.cachedOpen === openKey) {
+      return this.cachedRows;
+    }
     const result = quickRows({ files: this.files, filter: this.filter, scope, openPaths, root: this.root, ext: { query: this.extQuery, result: this.extResult } });
     if (cacheable) {
       this.cachedQuery = q;
+      this.cachedOpen = openKey;
       this.cachedScope = scope;
       this.cachedFiles = this.files;
       this.cachedRows = result;

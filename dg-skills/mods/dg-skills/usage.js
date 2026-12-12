@@ -141,11 +141,14 @@ export function lastCheck(events, now = Date.now()) {
 const basename = (p) => p.replace(/\/+$/, "").split("/").pop();
 const dirname = (p) => p.replace(/\/+$/, "").split("/").slice(0, -1).join("/");
 
+const BY_NAME = new WeakMap(); // report -> Map(name -> entry), built once per report instead of once per row
+
 /** The report entry for a scanned skill row ({paths, links}), or null. A folder matches when it is <skills_dir>/<name>, directly,
  *  through <home>/.claude/skills or <home>/.gemini/skills (symlinks to skills_dir), or when a per-skill symlink points there. */
 export function matchSkill(row, report, home = "") {
   if (!row || row.scope !== "global" || !report?.ok || !report.skillsDir) return null;
-  const byName = new Map(report.skills.map((s) => [s.name, s]));
+  let byName = BY_NAME.get(report);
+  if (!byName) { byName = new Map(report.skills.map((s) => [s.name, s])); BY_NAME.set(report, byName); }
   const h = home.replace(/\/+$/, "");
   const roots = new Set([report.skillsDir]);
   if (h) { roots.add(`${h}/.claude/skills`); roots.add(`${h}/.gemini/skills`); }
