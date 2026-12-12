@@ -148,3 +148,9 @@ test("quickRows for a ~ query uses the probe result", () => {
   assert.deepEqual(rows.map((r) => r.name), ["sub", "z.txt"]);
   assert.deepEqual(quickRows({ files, filter: "~/p", ext: { query: "~/other", result } }), []);
 });
+
+test("^name$ is an exact match, not a prefix", async () => {
+  const { fuzzyScore, parseTokens } = await import("../mods/dg-changes/quick-open.js");
+  assert.equal(fuzzyScore(parseTokens("^main$"), "mainframe.js", "mainframe.js"), -1);
+  assert.ok(fuzzyScore(parseTokens("^main$"), "main", "main") > 0);
+});

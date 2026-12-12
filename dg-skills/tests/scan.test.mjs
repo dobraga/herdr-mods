@@ -175,3 +175,10 @@ test("SCAN_SCRIPT: presence is command -v or ~/.local/bin, shared always allowed
   assert.match(SCAN_SCRIPT, /shared\) ;;/);
   assert.ok(buildSpecs("/p").every((s) => ["claude", "agy", "codex", "gemini", "shared"].includes(s.tool)));
 });
+
+test("MCP args: separate-arg secrets, KEY=VAL and bearer headers are redacted; CRLF frontmatter parses", async () => {
+  const { describeServer, parseFrontmatter } = await import("../mods/dg-skills/scan.js");
+  const t = describeServer("x", { command: "npx", args: ["srv", "--api-key", "hunter2hunter2", "-e", "API_TOKEN=abc123secret", "--header", "Authorization: Bearer abcdef"] }).target;
+  for (const leak of ["hunter2hunter2", "abc123secret", "abcdef"]) assert.ok(!t.includes(leak), leak);
+  assert.deepEqual(parseFrontmatter("---\r\nname: my-skill\r\ndescription: does things\r\n---\r\nbody", "f"), { name: "my-skill", description: "does things" });
+});

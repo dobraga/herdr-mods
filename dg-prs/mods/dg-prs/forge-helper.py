@@ -2104,7 +2104,7 @@ def prepare_worktree(repo_path: str, branch: str) -> dict:
         fetched = False
         if not has_local:
             fetch_res = subprocess.run(
-                ["git", "-C", str(repo), "fetch", "origin", branch],
+                ["git", "-C", str(repo), "fetch", "origin", "--", branch],
                 capture_output=True,
                 text=True,
                 timeout=30,
@@ -2113,7 +2113,7 @@ def prepare_worktree(repo_path: str, branch: str) -> dict:
             fetched = fetch_res.returncode == 0
             if fetched:
                 subprocess.run(
-                    ["git", "-C", str(repo), "branch", "--track", branch, "FETCH_HEAD"],
+                    ["git", "-C", str(repo), "branch", "--", branch, "FETCH_HEAD"],
                     capture_output=True,
                     text=True,
                     timeout=5,

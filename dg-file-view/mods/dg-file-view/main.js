@@ -238,7 +238,7 @@ const mdImageSrcs = (b) => {
   for (const l of lines) {
     const m = /^!\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)$/.exec(l);
     if (!m || /^[a-z][a-z0-9+.-]*:/i.test(m[1])) return null;
-    out.push(decodeURI(m[1]));
+    out.push((() => { try { return decodeURI(m[1]); } catch { return m[1]; } })());
   }
   return out.length ? out : null;
 };

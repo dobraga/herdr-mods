@@ -62,6 +62,7 @@ export function fuzzyScore(tokens, lp, ln) {
     if (tokLen > lpLen) return -1;
     if (prefix) {
       if (!lp.startsWith(tok)) return -1;
+      if (suffix && lp !== tok && ln !== tok) return -1; // ^name$ is an exact match
       total += 320 - lpLen * 0.1;
       continue;
     }

@@ -82,7 +82,7 @@ export function parseRecords(stdout) {
 }
 
 export function parseFrontmatter(head, fallbackName) {
-  const m = /^---\s*\n([\s\S]*?)\n---/.exec(head ?? "");
+  const m = /^---\s*\n([\s\S]*?)\n---/.exec((head ?? "").replace(/\r\n?/g, "\n"));
   const out = { name: fallbackName, description: "" };
   if (!m) return out;
   const lines = m[1].split("\n");
@@ -101,6 +101,9 @@ export function parseFrontmatter(head, fallbackName) {
 
 const redactArg = (a) => {
   const s = String(a);
+  const kv = /^([A-Za-z_][\w.-]*)=(.*)$/.exec(s);
+  if (kv && SECRET_KEY.test(kv[1])) return `${kv[1]}=•••`;
+  if (/bearer\s+\S+/i.test(s)) return s.replace(/(bearer\s+)\S+/i, "$1•••");
   const eq = /^(--?[\w.-]+)=(.*)$/.exec(s);
   if (eq && SECRET_KEY.test(eq[1])) return `${eq[1]}=•••`;
   if (SECRET_VALUE.test(s)) return "•••";
@@ -114,7 +117,7 @@ export function describeServer(name, cfg) {
   const c = cfg && typeof cfg === "object" ? cfg : {};
   const url = c.url ?? c.serverUrl ?? c.httpUrl;
   const transport = c.type ?? (url ? "http" : "stdio");
-  const target = url ? safeUrl(url) : [c.command, ...(Array.isArray(c.args) ? c.args.map(redactArg) : [])].filter(Boolean).join(" ");
+  const target = url ? safeUrl(url) : [c.command, ...(Array.isArray(c.args) ? c.args.map((a, i, all) => (i > 0 && /^--?[\w.-]+$/.test(String(all[i - 1])) && SECRET_KEY.test(String(all[i - 1])) ? "•••" : redactArg(a))) : [])].filter(Boolean).join(" ");
   return {
     name,
     transport,
