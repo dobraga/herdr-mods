@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canvasModel, centerPct, edgesBetween, newDraft, normalizeParallel, keepLayer, insertAt, layerEnd, problemsByNode } from "../mods/dg-tasks/graph.js";
-import { levelsOf, validateWorkflow } from "../mods/dg-tasks/workflows.js";
+import { canvasModel, centerPct, edgesBetween, newDraft, normalizeParallel, keepLayer, insertAt, layerEnd, problemsByNode, branchEnd, dropBranch, pickCheckStep, checkFields } from "../mods/dg-tasks/graph.js";
+import { levelsOf, validateWorkflow, availableVars } from "../mods/dg-tasks/workflows.js";
 
 const cmd = (id, extra = {}) => ({ id, kind: "command", command: `run ${id}`, ...extra });
 const model = (task, lastRun = null, running = false, taskById = () => null) =>
@@ -113,4 +113,83 @@ test("problems map to their node by step number", () => {
   const out = problemsByNode(["Step 2: the command is empty.", "The workflow has no steps.", "Step 1: no task chosen.", "Step 9: gone."], steps);
   assert.deepEqual(out, { build: ["Step 2: the command is empty."], workflow: ["The workflow has no steps.", "Step 9: gone."], s1: ["Step 1: no task chosen."] });
   assert.deepEqual(problemsByNode([], steps), {});
+});
+
+// s1, then condition c1 with two Yes steps and one No step, then the join j.
+const cond = (id, extra = {}) => ({ id, kind: "condition", check: { step: "s1", field: "exit_code", op: "equals", value: "0" }, ...extra });
+const on = (id, of, side, extra = {}) => cmd(id, { branch: { of, on: side }, ...extra });
+const branched = () => [cmd("s1"), cond("c1"), on("y1", "c1", "yes"), on("y2", "c1", "yes"), on("n1", "c1", "no"), cmd("j")];
+
+test("canvas: a condition draws its yes and no lanes; a short lane passes through", () => {
+  const { layers } = model({ name: "W", schedule: null, steps: branched() });
+  assert.deepEqual(layers.map((l) => l.map((n) => n.key)), [["trigger"], ["s1"], ["c1"], ["y1", "n1"], ["y2", "pass-c1-no-1"], ["j"]]);
+  assert.deepEqual(layers[3].map((n) => n.label), ["Yes", "No"]);
+  assert.deepEqual(layers[4].map((n) => n.label), [null, null]);
+  assert.deepEqual(layers[3].map((n) => n.lane), ["yes", "no"]);
+  const pass = layers[4][1];
+  assert.deepEqual([pass.type, pass.lane, pass.stepId], ["pass", "no", null]);
+  const c = layers[2][0];
+  assert.deepEqual([c.type, c.title, c.text, c.icon, c.branchEnd], ["condition", "If", 's1 exit code is "0"', "condition", 5]);
+  // a condition with no branch steps draws no branch row
+  const bare = model({ name: "W", schedule: null, steps: [cmd("s1"), cond("c1"), cmd("j")] }).layers;
+  assert.deepEqual(bare.map((l) => l.map((n) => n.key)), [["trigger"], ["s1"], ["c1"], ["j"]]);
+});
+
+test("canvas: edges fan out of a condition, run in lanes and fan into the next row", () => {
+  const { edges } = model({ name: "W", schedule: null, steps: branched() });
+  assert.deepEqual(edges, [[[0, 0]], [[0, 0]], [[0, 0], [0, 1]], [[0, 0], [1, 1]], [[0, 0], [1, 0]]]);
+  const plain = model({ name: "W", schedule: null, steps: [cmd("a"), cmd("b"), cmd("c", { parallel: true }), cmd("d")] });
+  assert.deepEqual(plain.edges, plain.layers.slice(1).map((b, k) => edgesBetween(plain.layers[k].length, b.length)));
+});
+
+test("canvas: insert points skip the branch rows", () => {
+  const { rows } = model({ name: "W", schedule: null, steps: branched() });
+  assert.deepEqual(rows.map((r) => r.end), [0, 1, null, null, 5, 6]);
+  assert.deepEqual(rows.map((r) => r.side), [false, true, false, false, false, true]);
+  assert.deepEqual(rows.map((r) => r.branch), [false, false, false, true, true, false]);
+  // a condition with no branch steps: "+" under it adds a plain step right after it
+  assert.equal(model({ name: "W", schedule: null, steps: [cmd("s1"), cond("c1")] }).rows[2].end, 2);
+  const steps = [cmd("a"), cmd("b", { parallel: true }), { id: "p", kind: "approval" }, cmd("c")];
+  const plain = model({ name: "W", schedule: null, steps }).rows;
+  assert.deepEqual(plain.map((r) => r.end), plain.map((_r, k) => layerEnd(steps, k - 1)));
+  assert.deepEqual(plain.map((r) => r.side), [false, true, false, true]);
+});
+
+test("nodes: an alert card shows its level and the message of the last run", () => {
+  const steps = [cmd("s1"), { id: "a1", kind: "alert", level: "info", message: "said {{steps.s1.stdout}}" }, { id: "a2", kind: "alert", level: "warn", message: "careful" }];
+  const [, , info, warn] = model({ name: "W", schedule: null, steps }).layers;
+  assert.deepEqual([info[0].type, info[0].title, info[0].icon, info[0].text], ["alert", "Info", "alert-info", "said {{steps.s1.stdout}}"]);
+  assert.deepEqual([warn[0].type, warn[0].title, warn[0].icon], ["alert", "Warning", "alert-warn"]);
+  const run = { status: "done", steps: [{ id: "s1", status: "done" }, { id: "a1", status: "done", level: "info", message: "said hi" }] };
+  assert.equal(model({ name: "W", schedule: null, steps }, run).layers[2][0].text, "said hi");
+  // a missing level reads as info
+  assert.equal(model({ name: "W", schedule: null, steps: [{ id: "a1", kind: "alert", message: "x" }] }).layers[1][0].title, "Info");
+  // a branch step not taken
+  const skipped = { status: "done", steps: [{ id: "s1", status: "done" }, { id: "c1", status: "done" }, { id: "y1", status: "skipped", reason: "branch not taken" }] };
+  const y1 = model({ name: "W", schedule: null, steps: branched() }, skipped).layers[3][0];
+  assert.deepEqual([y1.key, y1.status, y1.reason], ["y1", "skipped", "branch not taken"]);
+});
+
+test("editing: removing a condition frees its branch steps; branch steps never run alongside", () => {
+  const steps = [...branched(), cond("c2"), on("z1", "c2", "yes")];
+  dropBranch(steps, "c1");
+  assert.deepEqual(steps.map((s) => s.branch ?? null), [null, null, null, null, null, null, null, { of: "c2", on: "yes" }]);
+  assert.equal(branchEnd(branched(), 1), 5);
+  assert.equal(branchEnd([cmd("s1"), cond("c1"), cmd("j")], 1), 2); // no branch steps: right after the condition
+  const norm = normalizeParallel([cmd("s1"), cond("c1", { parallel: true }), on("y1", "c1", "yes", { parallel: true }), on("n1", "c1", "no", { parallel: true }), cmd("j", { parallel: true }), cmd("k", { parallel: true })]);
+  assert.deepEqual(norm.map((s) => s.parallel), [undefined, false, false, false, false, true]);
+});
+
+test("editing: picking the step a condition checks picks that step's first field", () => {
+  const steps = [cmd("s1"), { id: "a1", kind: "alert", level: "info", message: "hi" }, { id: "t1", kind: "task", ref: "x" }, cond("c1", { check: { step: "s1", field: "exit_code", op: "equals", value: "0" } })];
+  const vars = availableVars(steps, 3);
+  assert.deepEqual(pickCheckStep(vars, "s1", "exit_code"), { step: "s1", field: "stdout" });
+  assert.deepEqual(pickCheckStep(vars, "a1", "exit_code"), { step: "a1", field: "response" });
+  assert.deepEqual(pickCheckStep(vars, "", "stdout"), { step: null, field: "stdout" }); // no step: the field stays
+  // a saved task's kind is known only at run time: every field is offered
+  assert.deepEqual(checkFields(vars, "t1"), ["exit_code", "stdout", "stderr", "response", "failed"]);
+  assert.deepEqual(checkFields(vars, "a1"), ["response"]);
+  // the picked field is valid for the step it checks
+  const picked = steps.map((s) => (s.id === "c1" ? { ...s, check: { ...s.check, ...pickCheckStep(vars, "a1", s.check.field) } } : s));
+  assert.deepEqual(validateWorkflow(picked), []);
 });

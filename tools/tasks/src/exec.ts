@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 // Runs a whole task (every task is a workflow) and turns the outcome into the fields of a history record.
 
 import { isAbsolute, join } from "node:path";
-import { runWorkflow, assignIds, textOf, migrateTask, soleStep } from "./workflows.js";
+import { runWorkflow, assignIds, textOf, migrateTask, soleStep, describeCheck } from "./workflows.js";
 import { runCommand, runPrompt, type Outcome } from "./runner.ts";
 import type { Run } from "./history.ts";
 import { createWorktree, rootIn } from "./worktree.ts";
@@ -78,6 +78,7 @@ export function resolveSteps(task: Task, steps: Step[], ctx: ExecCtx): Step[] | 
     const t = migrateTask(found) as Task;
     if (chain.includes(t.id)) return `step ${st.id} uses "${t.name}", which would loop back into this workflow`;
     if ((t.steps ?? []).some((x) => is(x, "approval"))) return `step ${st.id} uses "${t.name}", which has an approval step; approvals work only in the workflow you run`;
+    if ((t.steps ?? []).some((x) => is(x, "alert"))) return `step ${st.id} uses "${t.name}", which has an alert step; alerts work only in the workflow you run`;
     const base = { id: st.id, when: st.when, onFailure: st.onFailure, parallel: st.parallel };
     const one = soleStep(t) as Step | null;
     // A referenced one-step workflow runs in place as its step; any other nests as a workflow.
@@ -156,7 +157,12 @@ export async function executeTask(rawTask: Task, ctx: ExecCtx = {}): Promise<Exe
     const o = is(step, "prompt") ? await runPrompt({ ...step, permission: step.permission ?? task.permission }, text, opts) : await runCommand(text, opts);
     docSteps[steps.indexOf(step)] = { step, input: text, output: o.response || [o.stdout, o.stderr, o.error ?? ""].filter(Boolean).join("\n").trim(), status: o.failed ? "failed" : "done" };
     return { ...o };
-  }, { from: ctx.from ? Math.max(0, steps.findIndex((s) => s.id === ctx.from)) : 0, seed: ctx.seed, approve: ctx.approve });
+  }, { from: ctx.from ? Math.max(0, steps.findIndex((s) => s.id === ctx.from)) : 0, seed: ctx.seed, approve: ctx.approve,
+    // Alert and condition steps run inside the engine (no execStep); they still get a section in the run document.
+    onEnd: (step: Step, i: number, rec: any) => {
+      if (is(step, "alert") || is(step, "condition")) docSteps[i] = { step, input: is(step, "alert") ? String(step.message ?? "") : describeCheck(step.check), output: String(rec.result?.response ?? ""), status: rec.status };
+    },
+  });
   const failed = res.steps.find((s: any) => s.status === "failed");
   // A retry that keeps an earlier failed step (onFailure "continue") is still a failed run: say so instead of exit 0 with no error.
   const keptFailed = !failed && res.status === "failed";
@@ -168,7 +174,7 @@ export async function executeTask(rawTask: Task, ctx: ExecCtx = {}): Promise<Exe
     // A one-step workflow shows that step's output (a prompt's answer); a longer one shows the step outline.
     tail: one ? tailOf(res.steps[0]?.result?.response || (res.steps[0]?.result ? outputTail(res.steps[0].result) : "")) : tailOf(res.steps.map((s: any) => `[${s.id}] ${s.status}${s.reason ? ` (${s.reason})` : ""}`).join("\n")),
     steps: res.steps.map((s: any) => ({
-      id: s.id, status: s.status, exit_code: s.result?.exit_code, reason: s.reason, message: s.message,
+      id: s.id, status: s.status, exit_code: s.result?.exit_code, reason: s.reason, message: s.message, level: s.level,
       tail: s.result ? tailOf(s.result.response || outputTail(s.result)) : undefined,
     })),
     ...(wt ? { worktree: wt.path, branch: wt.branch } : {}),

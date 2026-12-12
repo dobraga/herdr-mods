@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { assignIds, availableVars, envFor, envName, insertionFor, levelsOf, referencesIn, render, runWorkflow, validateWorkflow, migrateTask, soleStep } from "../src/workflows.js"
+import { assignIds, availableVars, checkHolds, describeCheck, envFor, envName, insertionFor, levelsOf, referencesIn, render, runWorkflow, runsAlone, validateWorkflow, migrateTask, soleStep } from "../src/workflows.js"
 import { parseTasks } from "../src/tasks.ts";
 
 const cmd = (command: string, extra = {}) => ({ kind: "command", command, ...extra });
@@ -325,4 +325,137 @@ describe("retry keeps a failed step's failure", () => {
 import { envFor as _envFor } from "../src/workflows.js";
 test("envFor drops NUL bytes so later commands can still start", () => {
   expect(_envFor({ s1: { stdout: "a\0b\n" } }).HERDR_S1_STDOUT).toBe("ab");
+});
+
+const alert = (message: string, extra = {}) => ({ kind: "alert", message, ...extra });
+const cond = (check: any, extra = {}) => ({ kind: "condition", check, ...extra });
+const yes = (of: string, step: any) => ({ ...step, branch: { of, on: "yes" } });
+const no = (of: string, step: any) => ({ ...step, branch: { of, on: "no" } });
+
+describe("alert and condition steps", () => {
+  const exec = (ran: string[] = [], table: Record<string, any> = {}) => async (s: any) => { ran.push(s.id); return table[s.id] ?? { stdout: s.id }; };
+
+  test("an alert step records its level and its message, and never stops the run", async () => {
+    const steps = assignIds([cmd("a"), alert("built {{steps.s1.stdout}}", { level: "warn" }), alert("plain"), cmd("b")]);
+    const ran: string[] = [];
+    const ends: string[] = [];
+    const res = await runWorkflow(steps, exec(ran, { s1: { stdout: "ok\n" } }), { onEnd: (s: any) => ends.push(s.id) });
+    expect(res.status).toBe("done");
+    expect(ran).toEqual(["s1", "s4"]);
+    expect(res.steps[1]).toMatchObject({ id: "s2", status: "done", level: "warn", message: "built ok", result: { response: "built ok", exit_code: 0, failed: false } });
+    expect(res.steps[2]).toMatchObject({ level: "info", message: "plain" });
+    expect(ends).toEqual(["s1", "s2", "s3", "s4"]);
+  });
+
+  test("a condition step runs the yes branch and skips the no branch", async () => {
+    const steps = assignIds([cmd("a"), cond({ step: "s1", field: "exit_code", op: "equals", value: "0" }), yes("s2", alert("fine")), no("s2", alert("broken", { level: "warn" })), cmd("after")]);
+    const ran: string[] = [];
+    const res = await runWorkflow(steps, exec(ran));
+    expect(res.status).toBe("done");
+    expect(res.steps[1].result).toMatchObject({ response: "yes", exit_code: 0, failed: false });
+    expect(statuses(res)).toEqual(["done", "done", "done", "skipped", "done"]);
+    expect(res.steps[3].reason).toBe("branch not taken");
+    expect(res.steps[2].message).toBe("fine");
+    expect(ran).toEqual(["s1", "s5"]);
+  });
+
+  test("a condition step runs the no branch; the step after the branches still sees a success", async () => {
+    const steps = assignIds([cmd("a"), cond({ step: "s1", field: "stdout", op: "contains", value: "green" }), yes("s2", cmd("y")), no("s2", cmd("n")), cmd("after", { when: "prev_ok" })]);
+    const ran: string[] = [];
+    const res = await runWorkflow(steps, exec(ran, { s1: { stdout: "red" } }));
+    expect(res.steps[1].result?.response).toBe("no");
+    expect(statuses(res)).toEqual(["done", "done", "skipped", "done", "done"]);
+    expect(res.steps[2].reason).toBe("branch not taken");
+    expect(ran).toEqual(["s1", "s4", "s5"]); // the join looked past the skipped yes row at the no step
+    const onlyYes = assignIds([cmd("a"), cond({ step: "s1", field: "stdout", op: "contains", value: "green" }), yes("s2", cmd("y")), cmd("after", { when: "prev_ok" })]);
+    const ran2: string[] = [];
+    const res2 = await runWorkflow(onlyYes, exec(ran2, { s1: { stdout: "red" } }));
+    expect(statuses(res2)).toEqual(["done", "done", "skipped", "done"]);
+    expect(ran2).toEqual(["s1", "s4"]); // the nearest earlier layer that ran is the condition
+  });
+
+  test("a branch step whose condition did not run is skipped with a reason", async () => {
+    const steps = assignIds([cmd("a", { onFailure: "continue" }), cmd("b", { when: "prev_ok" }), cond({ step: "s1", field: "exit_code", op: "equals", value: "0" }, { when: "prev_ok" }), yes("s3", cmd("y"))]);
+    const res = await runWorkflow(steps, async (s: any) => (s.id === "s1" ? { exit_code: 1 } : { stdout: "x" }));
+    expect(res.steps[2].reason).toBe("previous step did not succeed");
+    expect(res.steps[3].reason).toBe("condition did not run");
+  });
+
+  test("condition checks compare one field of an earlier step", () => {
+    const r = { s1: { exit_code: 0, failed: false, stdout: " hello world \n", response: "" } };
+    expect(checkHolds({ step: "s1", field: "exit_code", op: "equals", value: "0" }, r)).toBe(true);
+    expect(checkHolds({ step: "s1", field: "failed", op: "equals", value: "false" }, r)).toBe(true);
+    expect(checkHolds({ step: "s1", field: "stdout", op: "equals", value: "hello world" }, r)).toBe(true);
+    expect(checkHolds({ step: "s1", field: "stdout", op: "not_equals", value: "hello" }, r)).toBe(true);
+    expect(checkHolds({ step: "s1", field: "stdout", op: "contains", value: "lo wo" }, r)).toBe(true);
+    expect(checkHolds({ step: "s1", field: "stdout", op: "not_contains", value: "lo wo" }, r)).toBe(false);
+    expect(checkHolds({ step: "s1", field: "response", op: "empty" }, r)).toBe(true);
+    expect(checkHolds({ step: "s1", field: "stdout", op: "not_empty" }, r)).toBe(true);
+    expect(checkHolds({ step: "s9", field: "stdout", op: "empty" }, r)).toBe(true); // a step that did not run reads as empty
+    expect(checkHolds({ step: "s9", field: "exit_code", op: "equals", value: "0" }, r)).toBe(false);
+    expect(checkHolds({ step: "s1", field: "stdout", op: "bogus" }, r)).toBe(false);
+    expect(describeCheck({ step: "s1", field: "exit_code", op: "equals", value: "0" })).toBe('s1 exit code is "0"');
+    expect(describeCheck({ step: "s2", field: "stdout", op: "not_empty" })).toBe("s2 output is not empty");
+    expect(describeCheck({})).toBe("Pick a step to check");
+  });
+
+  test("alert, condition and branch problems are found before saving", () => {
+    const check = { step: "s1", field: "exit_code", op: "equals", value: "0" };
+    const problems = (steps: any[]) => validateWorkflow(assignIds(steps)).join("\n");
+    expect(problems([cmd("a"), cond(check), yes("s2", alert("ok")), cmd("b")])).toBe("");
+    expect(problems([alert("a")])).toBe("");
+    expect(problems([alert("  ")])).toContain("the message is empty");
+    expect(problems([alert("a", { level: "loud" })])).toContain('unknown alert level "loud"');
+    expect(problems([cmd("a"), cond({ ...check, step: undefined })])).toContain("no step to check");
+    expect(problems([cmd("a"), cond({ ...check, step: "zz" })])).toContain('checks "zz", a step that does not exist');
+    expect(problems([cmd("a", { id: "s1" }), cond({ ...check, step: "s2" }, { id: "s2" })])).toContain("the condition can only check a step of an earlier layer");
+    expect(problems([cmd("a"), cond({ ...check, field: "response" })])).toContain('a command step has no "response"');
+    expect(problems([cmd("a"), cond({ ...check, op: "like" })])).toContain('unknown test "like"');
+    expect(problems([cmd("a"), cond(check, { branch: { of: "s1", on: "yes" } })])).toContain("a condition cannot sit inside a branch");
+    expect(problems([cmd("a"), yes("s1", cmd("b"))])).toContain("which is not a condition step above it");
+    expect(problems([cmd("a"), cond(check), cmd("mid"), yes("s2", cmd("y"))])).toContain("a branch step must come right after its condition");
+    expect(problems([cmd("a"), cond(check), { ...cmd("b"), branch: { of: "s2", on: "maybe" } }])).toContain('a branch is "yes" or "no"');
+    expect(problems([cmd("a"), cond(check), alert("{{steps.s9.response}}")])).toContain("refers to a step that does not exist");
+    expect(problems([cmd("a"), cond(check), alert("{{steps.s2.stdout}}")])).toContain('a condition step has no "stdout"');
+  });
+
+  test("a condition step and a branch step run on their own", () => {
+    const check = { step: "s1", field: "exit_code", op: "equals", value: "0" };
+    expect(runsAlone(cond(check))).toBe(true);
+    expect(runsAlone(yes("s2", cmd("a")))).toBe(true);
+    expect(runsAlone(alert("a"))).toBe(false);
+    const steps = assignIds([cmd("a"), cond(check, { parallel: true }), yes("s2", cmd("y", { parallel: true })), no("s2", cmd("n", { parallel: true })), cmd("z", { parallel: true })]);
+    expect(levelsOf(steps)).toEqual([[0], [1], [2], [3], [4]]);
+    const text = validateWorkflow(steps).join("\n");
+    expect(text).toContain("a condition step runs on its own");
+    expect(text).toContain("a step in a branch runs on its own");
+    expect(levelsOf(assignIds([cmd("a"), alert("x", { parallel: true })]))).toEqual([[0, 1]]);
+  });
+
+  test("retry inside a branch keeps the condition answer", async () => {
+    const check = { step: "s1", field: "stdout", op: "equals", value: "green" };
+    const steps = assignIds([cmd("a"), cond(check), yes("s2", cmd("y")), no("s2", cmd("n")), cmd("after")]);
+    const ran: string[] = [];
+    const seed = { s1: { stdout: "red", exit_code: 0, failed: false }, s2: { response: "no", exit_code: 0, failed: false } };
+    const res = await runWorkflow(steps, exec(ran, { s4: { stdout: "n" } }), { from: 3, seed });
+    expect(ran).toEqual(["s4", "s5"]);
+    expect(res.steps[1]).toMatchObject({ status: "done", kept: true });
+    expect(res.steps[2]).toMatchObject({ status: "skipped", reason: "branch not taken", kept: true });
+    expect(res.steps[3]).toMatchObject({ status: "done" });
+    expect(res.status).toBe("done");
+    // from the join: the kept yes step has no result and its condition said no, so it is not taken again
+    const ran2: string[] = [];
+    const res2 = await runWorkflow(steps, exec(ran2), { from: 4, seed: { ...seed, s4: { stdout: "n", exit_code: 0, failed: false } } });
+    expect(res2.steps[2].reason).toBe("branch not taken");
+    expect(ran2).toEqual(["s5"]);
+    // a retry that reaches a branch step runs it only if the kept answer matches it
+    const ran3: string[] = [];
+    await runWorkflow(steps, exec(ran3), { from: 2, seed: { s1: seed.s1, s2: { response: "yes", exit_code: 0, failed: false } } });
+    expect(ran3).toEqual(["s3", "s5"]);
+  });
+
+  test("insertionFor gives an alert the template, like a prompt", () => {
+    expect(insertionFor("alert", "s1", "stdout")).toBe("{{steps.s1.stdout}}");
+    expect(availableVars(assignIds([cmd("a"), alert("x")]), 1)).toEqual([{ id: "s1", kind: "command", fields: ["stdout", "stderr", "exit_code", "failed"] }]);
+  });
 });

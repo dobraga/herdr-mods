@@ -9,9 +9,17 @@ import { migrateTask } from "./workflows.js";
 export interface Step {
   id: string;
   /** "task": a reference (`ref`) to a saved workflow; resolved when the workflow runs. "workflow" is a resolved nested reference.
-   *  "approval" waits for a person to approve the run (`message` is plain text shown on the card). */
-  kind: "command" | "prompt" | "task" | "workflow" | "approval";
+   *  "approval" waits for a person to approve the run (`message` is plain text shown on the card).
+   *  "alert" says its `message` at `level`; "condition" answers its `check` yes or no and its branch steps follow the answer. */
+  kind: "command" | "prompt" | "task" | "workflow" | "approval" | "alert" | "condition";
+  /** An approval's text for the person; also an alert's text (results can be filled in with {{steps.<id>.<field>}}). */
   message?: string;
+  /** An alert's level (missing = info). */
+  level?: "info" | "warn";
+  /** A condition's test of one field of an earlier step; `value` only for the tests that compare. */
+  check?: { step: string; field: string; op: string; value?: string };
+  /** Present on a step that runs only when the condition `of` answered `on`. */
+  branch?: { of: string; on: "yes" | "no" };
   /** Runs alongside the step above it (a layer of at most 3 steps). */
   parallel?: boolean;
   ref?: string;

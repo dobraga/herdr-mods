@@ -23,7 +23,7 @@ Agent status mapping (from `agents()`):
 - **done**: a `DONE` row (`<space> · <tab> finished`) in REVIEW. With the plain-text classifier on, a finished agent whose last message asks something also gets a text card; if its last output is an API/login error it gets a red `STOPPED` card (with `Continue` unless logged out).
 - **working / idle**: not listed.
 
-Sources and sections: asks and failed/missed task runs and error-level PR alerts go to NEEDS YOU NOW; done agents and warning PR alerts to REVIEW; info PR alerts and finished task runs to NEW FOR YOU. Within a section, newest first. Dismissed rows are always hidden; seen rows hidden unless `Show seen`, except asks, which stay.
+Sources and sections: asks and failed/missed task runs and error-level PR alerts go to NEEDS YOU NOW; done agents, warning PR alerts and task runs with a warn alert step to REVIEW; info PR alerts and finished task runs to NEW FOR YOU. Within a section, newest first. Dismissed rows are always hidden; seen rows hidden unless `Show seen`, except asks, which stay.
 
 Clicks and keys:
 - Click a plain row: opens it (agent row `agent.focus`; PR row runs `dg-nav.view:prs` after setting the focused PR key; task row runs `dg-nav.view:tasks`) and marks it seen.
@@ -38,6 +38,7 @@ Clicks and keys:
 
 Timers: agents scanned every 400ms (a terminal is read only when its `status:seq` changed); settings reloaded every 15s; task runs every 30s; re-render every 60s for ages; auto-seen check every 1s.
 - **Task approvals**: a run of `herdr-tasks history` with status `waiting` is an ask card (kind APPROVE, key `approve-<run id>-<step id>`, profile from its task's folder like other task runs). Approve runs `herdr-tasks run <task> --from <step> --retry-of <run> --approve` on the run's machine; Reject runs `herdr-tasks reject <run> --step <step>`, which ends the run as `cancelled` (the steps after it do not run; the run then shows as a read task row). Dismiss only hides the card. The card shows the approval step's message when the run recorded one.
+- **Task alerts**: a task run whose `steps` hold alert records (`level` "info" or "warn", status done) stays one row (`task-<run id>`): kind INFO or WARN instead of TASK, body the error or reason then each alert message, joined by " · "; a warn alert moves a finished run to REVIEW (tone blocked), an info alert keeps it in NEW FOR YOU (tone accent), a failed or missed run stays in NEEDS YOU NOW. Seen and Dismiss work as for any task row.
 
 ## Built from
 

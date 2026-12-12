@@ -4,7 +4,7 @@
 
 A view that lists, runs and schedules the tasks of the folder you are working in. It is the Tasks panel of the side bar, opened from the rail (`dg-nav`, `ctrl-space 4`).
 
-Tasks follows the active space and shows the scripts it finds in that folder (npm, bun, pnpm, yarn, make, just, pyproject). Every task you save is a workflow: a trigger and one or more steps (shell commands, agent prompts, other saved tasks, approvals), drawn as a canvas of cards. Run it now, on a cron schedule or once at a chosen time, and see what ran, what failed, what waits for approval and what is coming next. Scheduling and background runs are done by a separate program, `herdr-tasks`; the panel is its front end.
+Tasks follows the active space and shows the scripts it finds in that folder (npm, bun, pnpm, yarn, make, just, pyproject). Every task you save is a workflow: a trigger and one or more steps (shell commands, agent prompts, other saved tasks, approvals, alerts and conditions), drawn as a canvas of cards. Run it now, on a cron schedule or once at a chosen time, and see what ran, what failed, what waits for approval and what is coming next. Scheduling and background runs are done by a separate program, `herdr-tasks`; the panel is its front end.
 
 ## Quick start
 
@@ -44,12 +44,13 @@ The mod ships with `"place": "none"`, so it is not placed anywhere by default. A
 - **`+` and Edit:** open the workflow editor in its own tab: the canvas on the left (click a card to edit it, `+` to add a step: Command, Prompt, Saved task, Script or Approval), the selected card's fields on the right, and Cancel / Save on top. A new workflow starts with a trigger and one empty step. Save checks everything first and marks each problem on its card, then closes the tab.
 - **Steps:** a step can run after the step above or alongside it (up to 3 side by side; side-by-side prompt steps share one worktree). Later steps can use earlier results.
 - **Approve or Reject:** an approval step stops the run as "waiting for approval" until you press Approve or Reject on its card; Approve lets the same run go on, Reject ends it as cancelled and the steps after it do not run.
+- **Alerts and conditions:** an alert step shows a message at level info or warn when the run ends (a toast, the run's Inbox row and its card). A condition step checks an earlier step's exit code or output and runs either its Yes steps or its No steps, drawn as two lanes under its card.
 - **`▶`:** runs a workflow through `herdr-tasks` in the background (Running… and History, like a scheduled run). A detected script runs the same way, as a one-step workflow; its terminal icon still runs it in a new tab.
 - **Clock button / trigger:** run manually, on a schedule (presets or a cron expression, with a live "Next:" preview) or once at a time (`YYYY-MM-DD HH:MM`), with a catch-up option for missed runs.
 - **Star:** pins a task or script to the top.
 - **Detail view:** Run (▾ on a one-command workflow: "Run in new tab"), Schedule, Pause/Resume, Pin, Edit, Delete (asks for a second click), the workflow canvas with each step's last status, plus the last 30 runs. A failed workflow of several steps offers "Retry from <step>".
 - **Inbox / Next:** unread finished runs and upcoming scheduled tasks. Clicking a run marks it read and opens its output.
-- **Toasts:** failed and missed runs raise a toast; a run waiting for approval always does. The `notify` setting is `failures` (default), `late`, `all` or `off`, stored in `data/tasks/settings.json` under the Herdr app home (the Settings mod has a Tasks section for it).
+- **Toasts:** failed and missed runs raise a toast; a run waiting for approval always does, and each alert step a run passed raises one unless the setting is `off`. The `notify` setting is `failures` (default), `late`, `all` or `off`, stored in `data/tasks/settings.json` under the Herdr app home (the Settings mod has a Tasks section for it).
 - **Storage:** tasks are saved in `data/tasks/tasks.json` under the Herdr app home. Run history lives in `~/.local/state/herdr/tasks`.
 - If the scheduler is stopped, a banner with a Start button appears. Without `herdr-tasks`, running in a tab still works but scheduling is off.
 
