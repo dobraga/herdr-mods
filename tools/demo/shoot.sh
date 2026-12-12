@@ -46,7 +46,7 @@ for mod in "${mods[@]}"; do
       view terminals; snap "$mod" ;;
     dg-file-view)
       act tab.new --name README.md --mod dg-file-view --props \
-        "{\"slotId\":\"demo-$(date +%s)\",\"kind\":\"file\",\"path\":\"README.md\",\"root\":\"$FH/acme-api\",\"name\":\"README.md\",\"preview\":false,\"updatedAt\":$(date +%s%3N)}"
+        "{\"slotId\":\"demo-$(date +%s)\",\"kind\":\"file\",\"path\":\"README.md\",\"root\":\"$FH/acme-api\",\"name\":\"README.md\",\"preview\":false,\"updatedAt\":$(python3 -c "import time; print(int(time.time() * 1000))")}"
       sleep 2; snap "$mod"; act tab.close ;;
     dg-new-tab | dg-settings)
       act mod.open --name "$mod"

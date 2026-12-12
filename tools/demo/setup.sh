@@ -19,7 +19,7 @@ mkdir -p "$FH/.config/herdr-app/layouts" "$FH/.config/herdr-app/mods" "$FH/.loca
 cp "$repo/setup/keys.json" "$FH/.config/herdr-app/"
 cp "$real_home/src/dotfiles/herdr-app/settings.json" "$FH/.config/herdr-app/"
 # ZOOM=2.0 ./setup.sh: a bigger UI, for crisp shots of a small panel on a slide (default: your own zoom)
-[ -n "${ZOOM:-}" ] && sed -i "s/\"zoom\": *[0-9.]*/\"zoom\": $ZOOM/" "$FH/.config/herdr-app/settings.json"
+[ -n "${ZOOM:-}" ] && { sed -i.bak "s/\"zoom\": *[0-9.]*/\"zoom\": $ZOOM/" "$FH/.config/herdr-app/settings.json" && rm -f "$FH/.config/herdr-app/settings.json.bak"; }
 cp "$repo/setup/main-folders.json" "$repo/setup/main-folders-rail.json" "$FH/.config/herdr-app/layouts/"
 cp -r "$repo"/*/mods/* "$FH/.config/herdr-app/mods/"
 ln -s "$real_home/.local/share/fonts" "$FH/.local/share/fonts" 2>/dev/null || true
@@ -131,7 +131,7 @@ A
 chmod +x "$FH/.local/bin/agy"
 mkdir -p "$FH/.claude"
 echo '{"claudeAiOauth":{"accessToken":"demo-token","subscriptionType":"pro","expiresAt":4102444800000}}' > "$FH/.claude/.credentials.json"
-sed -i 's#https://api.anthropic.com/api/oauth/usage#http://127.0.0.1:8799/usage#' "$FH/.config/herdr-app/mods/dg-status-bar/main.js"
+sed -i.bak 's#https://api.anthropic.com/api/oauth/usage#http://127.0.0.1:8799/usage#' "$FH/.config/herdr-app/mods/dg-status-bar/main.js" && rm -f "$FH/.config/herdr-app/mods/dg-status-bar/main.js.bak" # (-i.bak works on GNU and BSD sed)
 
 # Mock PRs (GitHub profile "personal"): the helper's network call is stubbed in the demo copy
 echo '{"pollIntervalSec":30,"profiles":{"personal":{"github":{"enabled":true,"account":"octocat"}}}}' > "$FH/.config/herdr-forge.json"
