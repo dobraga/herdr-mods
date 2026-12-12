@@ -31,6 +31,7 @@ import { STATIC_MODELS, listsModels, shape, baseOf, pickModel as pickModelFor, p
 const SECTIONS = [
   { id: "files", title: "Files & Explorer", icon: WC + "files.svg", about: "Folder tree, file tabs, the Diff view and ignored names" },
   { id: "usage", title: "Status bar", icon: WC + "panel-bottom.svg", about: "What the bottom bar shows and how often it samples" },
+  { id: "ports", title: "Ports", icon: "mods/dg-ports/plug.svg", about: "Live ports of your spaces in the status bar" },
   { id: "tasks", title: "Tasks", icon: "mods/dg-tasks/tasks.svg", about: "Time limit, catch-up and notifications of runs" },
   { id: "inbox", title: "Inbox", icon: "mods/dg-inbox/inbox.svg", about: "Asks, the detection model and what the Inbox lists" },
   { id: "sessions", title: "Sessions", icon: WC + "terminal.svg", about: "Resume and hibernate Claude sessions" },
@@ -104,6 +105,7 @@ export default class SettingsCustom extends View {
     if (id === "git") this.profilesCtrl.ensureLoaded(cx);
     if (id === "inbox") { this.ensureInboxInputs(); cx.spawn(async (cx) => { await this.loadInboxSettings(); cx.notify(); }); }
     if (id === "sessions") cx.spawn(async (cx) => { await this.loadSessionsSettings(); cx.notify(); });
+    if (id === "ports") cx.spawn(async (cx) => { await this.loadPortsSettings(); cx.notify(); });
     if (id === "tasks") cx.spawn(async (cx) => { await this.loadTasksSettings(); cx.notify(); });
     if (id === "usage") cx.spawn(async (cx) => { await this.loadUsageSettings(); cx.notify(); });
     if (id === "files") cx.spawn(async (cx) => { await this.loadFilesSettings(); cx.notify(); });
@@ -495,6 +497,47 @@ export default class SettingsCustom extends View {
         div().w_full().opacity(on ? 1 : 0.55).child(this.row(t, "Idle for", "How long the tab stays unvisited and the session idle before it is stopped.", segmented(t, "st-sess-idle", [10, 20, 30, 60].map((n) => ({ value: n, label: `${n} min` })), idle, (v, cx) => set((h) => { h.idleMinutes = v; }, cx)))),
       ]),
     ], { error: this.sessionsError, footer: `Settings file: ${this.sessionsSettingsFile()}` });
+  }
+
+  // Ports -----------------------------------------------------------------
+  // data/dg-ports/settings.json: read by dg-ports. The raw object is kept so keys we do not show survive a save.
+
+  portsSettingsFile() {
+    return `${appHome()}/data/dg-ports/settings.json`;
+  }
+
+  async loadPortsSettings() {
+    try { this.portsRaw = JSON.parse((await readTextFile(this.portsSettingsFile())) || "{}") ?? {}; } catch { this.portsRaw = {}; }
+  }
+
+  updatePorts(mutate, cx) {
+    const next = JSON.parse(JSON.stringify(this.portsRaw ?? {}));
+    mutate(next);
+    this.portsRaw = next;
+    setShared("ports.settings", next);
+    this.portsError = null;
+    cx.notify();
+    this.portsTask?.cancel();
+    this.portsTask = cx.timer.after(400, async (cx) => {
+      try {
+        await fs.mkdir(`${appHome()}/data/dg-ports`, { recursive: true });
+        await writeJsonGuarded(this.portsSettingsFile(), this.portsRaw);
+      } catch (e) {
+        this.portsError = String(e?.message ?? e);
+        notify({ title: "Failed to save Ports settings", body: this.portsError, level: "error" });
+      } finally { cx.notify(); }
+    });
+  }
+
+  portsTab(t) {
+    const on = this.portsRaw?.enabled !== false;
+    const every = [2, 4, 10].includes(this.portsRaw?.interval) ? this.portsRaw.interval : 4;
+    return this.page(t, "ports", [
+      this.group(t, "st-ports", "Live ports", [
+        this.row(t, "Show live ports", "A plug button at the right end of the status bar counts the TCP ports listening in your spaces; click it for the list, Open in browser and Stop. Off: no scanning and no button.", this.toggle(t, "st-ports-on", on, (_e, cx) => this.updatePorts((o) => { o.enabled = !on; }, cx))),
+        div().w_full().opacity(on ? 1 : 0.55).child(this.row(t, "Scan every", "How often the ports are listed while the window is active.", segmented(t, "st-ports-interval", [2, 4, 10].map((n) => ({ value: n, label: `${n} s` })), every, (v, cx) => this.updatePorts((o) => { o.interval = v; }, cx)))),
+      ]),
+    ], { error: this.portsError, footer: `Settings file: ${this.portsSettingsFile()}` });
   }
 
   // Ignored names: chips + add input. Matching is per path segment, so an entry with "/" can never match.
@@ -1218,7 +1261,9 @@ export default class SettingsCustom extends View {
                                   ? this.spacesTab(t)
                                   : this.section === "style"
                                     ? this.styleTab(t)
-                                    : this.sessionsTab(t),
+                                    : this.section === "ports"
+                                      ? this.portsTab(t)
+                                      : this.sessionsTab(t),
                     ),
                 ),
             )

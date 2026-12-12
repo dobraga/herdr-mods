@@ -2,7 +2,7 @@
 
 ![Settings in Herdr](preview.png)
 
-A 900x640 settings dialog for Herdr with a left nav and a scrolling body. It holds the settings of this repo's mods: Files & Explorer, the status bar, Tasks, the Inbox, Sessions, Spaces, Style, the Herdr Chat launcher and GitHub & Bitbucket accounts. Herdr's own settings open from its Native settings entry at the bottom of the nav. Every change applies as you click and is written to disk.
+A 900x640 settings dialog for Herdr with a left nav and a scrolling body. It holds the settings of this repo's mods: Files & Explorer, the status bar, Ports, Tasks, the Inbox, Sessions, Spaces, Style, the Herdr Chat launcher and GitHub & Bitbucket accounts. Herdr's own settings open from its Native settings entry at the bottom of the nav. Every change applies as you click and is written to disk.
 
 ## Quick start
 
@@ -35,15 +35,16 @@ The mod is an overlay dialog (`place: none`), so it needs no layout slot. Bind a
 
 ## Usage
 
-- Sections: Files & Explorer, Status bar, Tasks, Inbox, Sessions, Spaces, Style, Herdr Chat, GitHub & Bitbucket. "Native settings" at the bottom of the nav opens Herdr's own settings; its dot shows when an update is ready.
+- Sections: Files & Explorer, Status bar, Ports, Tasks, Inbox, Sessions, Spaces, Style, Herdr Chat, GitHub & Bitbucket. "Native settings" at the bottom of the nav opens Herdr's own settings; its dot shows when an update is ready.
 - Files & Explorer: accordion, follow active, material icons, close previews, tab width, diff tint, the Diff layout default (Auto, Unified, Split), and "Ignored names".
 - Spaces: the sidebar style (Tree or Compact) the machine switcher (Auto, Chips, Dropdown) and Folders (Manual, Accordion).
 - Style: Layout (Right panel, the default, or Left rail; switches the active dg-workbench layout live with `layout.switch`); "Rail and strip": a switch per rail/strip icon (Spaces, Files, Git, Tasks, Inbox, Dashboard, Usage, Skills) to hide it (`navHidden`; Ctrl+Space still opens it); Look (Workbench or Herdr: a preset that sets Corners, Density, Header, Frame and Surface at once; neither is lit when the five differ from both); Corners, Density, Header, Frame (Card, Flat) and Surface (Background, Chrome, Surface, Raised: a colour of the current theme) for every panel's shared look (`data/style/settings.json`, shared `style.settings`); Accent: Theme or a custom `#rrggbb`, written to Herdr's `settings.json` as `colors.accent`.
+- Ports: Show live ports (on unless turned off) and Scan every 2, 4 or 10 s, for dg-ports.
 - Sessions: resume sessions after a restart, and hibernate idle Claude sessions after 10, 20, 30 or 60 minutes.
 - GitHub & Bitbucket: edit profiles, log in to GitHub from the browser with a one-time code, filter orgs and repos, Test, then "Save & Sync".
 - Machine switch (dg-spaces, chips or dropdown): GitHub & Bitbucket (profiles and accounts), Tasks settings and the Inbox profile list follow the chosen machine; the rest is this computer's.
 - Herdr Chat: toggles, plus "Open Chat Launcher". It sets `global."ctrl-t"` in `keys.json` to `mod.open:new-chat` or `tab.new`.
-- Files & Explorer, Status bar, Tasks, Inbox, Sessions: toggles, pills and steppers; each saves its own `data/<mod>/settings.json` in the app home (Style: `data/style/settings.json`). Files also has "Ignored names" and a "Use the ignore list in Search and Files" toggle (`ignoreEverywhere`, on unless set to false; Quick Open always uses the list).
+- Files & Explorer, Status bar, Ports, Tasks, Inbox, Sessions: toggles, pills and steppers; each saves its own `data/<mod>/settings.json` in the app home (Style: `data/style/settings.json`). Files also has "Ignored names" and a "Use the ignore list in Search and Files" toggle (`ignoreEverywhere`, on unless set to false; Quick Open always uses the list).
 - Esc closes the dialog. Open on a given section with the `section` prop (for example `files`, `git`, `tasks`).
 
 ## Requirements

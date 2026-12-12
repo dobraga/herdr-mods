@@ -77,8 +77,10 @@ test("exactly one dg-changes block", () => {
 test("work is the tab bar, the views stack, then the status bar", () => {
   const work = find("work");
   assert.equal(work.type, "column");
-  assert.deepEqual(childIds(work), ["tabs", "views", "status"]);
+  assert.deepEqual(childIds(work), ["tabs", "views", "status-row"]);
+  assert.deepEqual(childIds(find("status-row")), ["status", "ports"]);
   assert.equal(find("status").content?.mod, "dg-status-bar");
+  assert.equal(find("ports").content?.mod, "dg-ports");
 });
 
 test("tabs: a 42 px dg-tabs block with window_drag, above every view (pages are drawn under it)", () => {
@@ -162,7 +164,7 @@ test("layout B: root sidebar + work, no rail; sidebar holds brand and the lists"
 });
 
 test("layout B: work = topbar (tabs + 264 px nav strip), body (views + hidden panel), status", () => {
-  assert.deepEqual(childIds(findB("work")), ["topbar", "body", "status"]);
+  assert.deepEqual(childIds(findB("work")), ["topbar", "body", "status-row"]);
   const top = findB("topbar");
   assert.deepEqual(childIds(top), ["tabs", "nav", "winctl"]);
   assert.equal(findB("winctl").content.props.part, "window");
@@ -199,7 +201,7 @@ test("layout B: block ids are unique, no new mod, views (without Skills), skills
   const viewsA = find("views");
   assert.deepEqual(findB("views"), { ...viewsA, children: viewsA.children.filter((c) => c.id !== "skills") });
   assert.deepEqual(findB("skills"), find("skills"));
-  assert.deepEqual(findB("status"), find("status"));
+  assert.deepEqual(findB("status-row"), find("status-row"));
   for (const r of [root, rootB]) assert.equal(modsOf(r).filter((m) => m === "dg-skills").length, 1);
 });
 

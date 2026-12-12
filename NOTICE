@@ -39,3 +39,10 @@ dg-changes' Files tab (files-tree.js, files-model.js, and the copies ignore.js, 
 icon-map.js) carries code from dg-files, itself a modified copy of Herdr's `files` mod
 (https://github.com/herdrdev/herdr-app, Apache License 2.0). The icons stay in dg-files (MIT, from
 material-extensions/vscode-material-icon-theme).
+
+dg-ports is adapted from VladTemp27/herdr-mods `live-ports` (https://github.com/VladTemp27/herdr-mods/tree/main/live-ports,
+Apache License 2.0). dg-ports/mods/dg-ports/scan.js is ported from its scan.js and the button and popup logic in main.js follow
+its main.js; plug.svg, external.svg and stop.svg are its icons. The popup UI is rebuilt on our look.js. Changes from upstream: our
+look.js popup, the Settings on/off switch and scan interval, the dg-* layout block, Windows/WSL support dropped. Each ported file
+carries its own header naming what changed. The upstream commit read for this port is df13c8791d92eaf22b1601708a7664e7390bb30b
+(main, retrieved 2026-12-12).

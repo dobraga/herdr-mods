@@ -29,6 +29,7 @@ Each mod is a top-level folder with a `README.md` (everything it does), a `RECIP
 | [`dg-dashboard`](dg-dashboard/README.md) | A chat view of your agents: projects on the left, each agent's conversation and a message box on the right |
 | [`dg-new-tab`](dg-new-tab/README.md) · [`dg-new-menu`](dg-new-menu/README.md) | The new-tab dialog and the "+" menu |
 | [`dg-status-bar`](dg-status-bar/README.md) | Bottom bar: branch, PR and CI, agents, usage, load |
+| [`dg-ports`](dg-ports/README.md) | A plug button in the status bar counting the ports your spaces listen on; its popup opens or stops them |
 | [`dg-workspace-chrome`](dg-workspace-chrome/README.md) | The strip at the top of the sidebar and its Settings footer |
 | [`dg-settings`](dg-settings/README.md) | A modal Settings with a section list for these mods; Herdr's own settings open from its Native settings entry |
 | [`dg-desktop-toast`](dg-desktop-toast/README.md) | A replacement for Herdr's notification toast |

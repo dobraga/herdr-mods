@@ -218,14 +218,33 @@
           ]
         },
         {
-          "id": "status",
-          "type": "block",
+          "id": "status-row",
+          "type": "row",
           "size": {
             "px": 28
           },
-          "content": {
-            "mod": "dg-status-bar"
-          }
+          "children": [
+            {
+              "id": "status",
+              "type": "block",
+              "size": {
+                "weight": 1
+              },
+              "content": {
+                "mod": "dg-status-bar"
+              }
+            },
+            {
+              "id": "ports",
+              "type": "block",
+              "size": {
+                "px": 56
+              },
+              "content": {
+                "mod": "dg-ports"
+              }
+            }
+          ]
         }
       ]
     }
