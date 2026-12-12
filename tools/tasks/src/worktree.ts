@@ -4,7 +4,7 @@
 // removes only the ones that are clean and have no commits of their own.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative, isAbsolute } from "node:path";
 import { runArgv } from "./runner.ts";
 
 export interface Worktree { path: string; branch: string; repo: string; base: string }
@@ -31,6 +31,16 @@ export async function createWorktree(folder: string, name: string, baseDir: stri
   const wt = { path, branch, repo, base };
   writeFileSync(`${path}.json`, JSON.stringify(wt));
   return wt;
+}
+
+/** Where a run starts inside a worktree: the folder's own subdirectory of the repo (the task's folder may be `<repo>/sub`), else the worktree root. */
+export function rootIn(wtPath: string, folder: string, repo?: string): string {
+  let r = repo;
+  if (!r) { try { r = JSON.parse(readFileSync(`${wtPath}.json`, "utf8")).repo; } catch { return wtPath; } }
+  const rel = relative(r!, folder);
+  if (!rel || rel.startsWith("..") || isAbsolute(rel)) return wtPath;
+  const sub = join(wtPath, rel);
+  return existsSync(sub) ? sub : wtPath;
 }
 
 export interface PruneReport { removed: string[]; kept: { path: string; why: string }[] }

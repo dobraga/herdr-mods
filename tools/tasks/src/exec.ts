@@ -5,7 +5,7 @@ import { isAbsolute, join } from "node:path";
 import { runWorkflow, assignIds, textOf, migrateTask, soleStep } from "./workflows.js";
 import { runCommand, runPrompt, type Outcome } from "./runner.ts";
 import type { Run } from "./history.ts";
-import { createWorktree } from "./worktree.ts";
+import { createWorktree, rootIn } from "./worktree.ts";
 import { paths } from "./paths.ts";
 import { HEADLESS } from "./agents.ts";
 import type { Step, Task } from "./tasks.ts";
@@ -129,9 +129,9 @@ export async function executeTask(rawTask: Task, ctx: ExecCtx = {}): Promise<Exe
   // A new worktree per run for tasks that ask for one and have a prompt step (prompts are the ones that edit).
   let root = task.folder;
   let wt: { path: string; branch: string } | undefined;
-  if (ctx.reuse && existsSync(ctx.reuse.path)) { wt = ctx.reuse; root = wt.path; }
+  if (ctx.reuse && existsSync(ctx.reuse.path)) { wt = ctx.reuse; root = rootIn(wt.path, task.folder); }
   else if (task.workspace === "worktree" && steps.some((s) => is(s, "prompt"))) {
-    try { wt = await createWorktree(task.folder, task.name, ctx.worktrees ?? join(task.folder, ".git", "herdr-worktrees"), ctx.now?.()); root = wt.path; }
+    try { const made = await createWorktree(task.folder, task.name, ctx.worktrees ?? join(task.folder, ".git", "herdr-worktrees"), ctx.now?.()); wt = made; root = rootIn(made.path, task.folder, made.repo); }
     catch (e) { return { status: "failed", exit_code: 1, seconds: seconds(), error: e instanceof Error ? e.message : String(e) }; }
   }
   // An agent whose read-only mode is not trustworthy may only be asked for it inside a throwaway worktree.

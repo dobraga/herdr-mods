@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createWorktree, pruneWorktrees } from "../src/worktree.ts";
+import { createWorktree, pruneWorktrees, rootIn } from "../src/worktree.ts";
 
 const sh = (cwd: string, ...a: string[]) => execFileSync("git", a, { cwd, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } }).trim();
 function repo() {
@@ -53,5 +53,15 @@ describe("worktrees", () => {
 
   test("prune on a missing folder is a no-op", async () => {
     expect(await pruneWorktrees(join(tmpdir(), "does-not-exist-xyz"))).toEqual({ removed: [], kept: [] });
+  });
+
+  test("rootIn keeps a subfolder task in the same subfolder of the worktree", async () => {
+    const r = repo(), b = base();
+    const { mkdirSync } = await import("node:fs");
+    mkdirSync(join(r, "sub")); writeFileSync(join(r, "sub", "f.txt"), "x\n"); sh(r, "add", "."); sh(r, "commit", "-q", "-m", "sub");
+    const wt = await createWorktree(join(r, "sub"), "s", b);
+    expect(rootIn(wt.path, join(r, "sub"), wt.repo)).toBe(join(wt.path, "sub"));
+    expect(rootIn(wt.path, join(r, "sub"))).toBe(join(wt.path, "sub")); // repo read from the saved meta (a retry)
+    expect(rootIn(wt.path, r, wt.repo)).toBe(wt.path);
   });
 });
