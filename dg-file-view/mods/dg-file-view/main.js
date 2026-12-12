@@ -169,14 +169,15 @@ function mdPrep(text) {
     const f = /^\s*(```|~~~)/.exec(line);
     if (f) fence = fence ? (fence === f[1] ? null : fence) : f[1];
     if (fence || f) { out.push(line); continue; }
-    line = line
+    // Inline code spans (`<details>`, `[^x]`) are text, not markup: only the parts between them are rewritten.
+    line = line.split(/(`[^`\n]*`)/).map((seg, i) => i % 2 ? seg : seg
       .replace(/<\/?details[^>]*>/gi, "")
       .replace(/<summary[^>]*>([\s\S]*?)<\/summary>/gi, "**▾ $1**")
       .replace(/\[\^([^\]]+)\]/g, (m, id) => {
         if (!defs.has(id)) return m;
         if (!order.includes(id)) order.push(id);
         return sup(order.indexOf(id) + 1);
-      });
+      })).join("");
     const def = /^:\s+(.*)$/.exec(line), prev = out[out.length - 1];
     if (def && prev?.trim()) {
       out[out.length - 1] = prev.startsWith("↳") ? `${prev}  ` : `**${prev.trim()}**  `;
