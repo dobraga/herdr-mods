@@ -6,7 +6,6 @@
 //   herdr-tasks history --json [--task id] [--limit n]
 //   herdr-tasks run <task-id> [--wait]    run a task now (detached unless --wait)
 //   herdr-tasks run <id> --from <step> --retry-of <run> [--approve]   resume at a step; with --approve the step is an approval step and the waiting run continues under its own run id
-//   herdr-tasks run-inline '<json>' [--wait]   run a one-off workflow {id, name, folder, steps} now and record it in history (detached unless --wait)
 //   herdr-tasks pause|resume <task-id> | --all     pause one task, or every task (a global flag the daemon honours)
 //   herdr-tasks worktrees prune           remove clean worktrees that never got commits of their own
 //   herdr-tasks import-automations [file] one-time import of a herdr-automations automations.yaml
@@ -20,7 +19,6 @@
 import { spawn } from "node:child_process";
 import { runDaemon, lockHolder, writeRunDocument, writeRunResults, readRunResults, loadState } from "./daemon.ts";
 import { executeTask } from "./exec.ts";
-import { migrateTask, validateWorkflow } from "./workflows.js";
 import { append, latest, markSeen, newRunId } from "./history.ts";
 import { cronProblem, nextRuns } from "./cron.ts";
 import { nextRun } from "./schedule.ts";
@@ -60,7 +58,7 @@ function detach(argvTail: string[], answer: unknown) {
   json(answer);
 }
 
-/** Run a task in this process, record it in history and exit with its status. Shared by `run` and `run-inline`. */
+/** Run a task in this process, record it in history and exit with its status. Shared by `run`. */
 async function runNow(task: Task, o: { from?: string; retryOf?: string; approve?: boolean; wait?: boolean }): Promise<never> {
   const { from, retryOf, approve } = o;
   const prior = retryOf ? readRunResults(p.runs, retryOf) : null;
@@ -142,19 +140,6 @@ async function main() {
       return;
     }
 
-    case "run-inline": {
-      // A one-off workflow that is not saved (a detected script): same run as `run`, recorded under the given id.
-      let raw: any;
-      try { raw = JSON.parse(sub ?? ""); } catch { die("run-inline needs a task as JSON: {id, name, folder, steps}"); }
-      const task = migrateTask(raw) as Task;
-      if (!task || typeof task.id !== "string" || typeof task.name !== "string" || typeof task.folder !== "string") die("run-inline needs a task with id, name, folder and steps");
-      const problems = validateWorkflow(Array.isArray(task.steps) ? task.steps : []);
-      if (problems.length) die(problems[0]);
-      if (!flag("--wait") && !flag("--foreground")) return detach(["run-inline", sub!, "--wait"], { started: true, task: task.id });
-      await runNow(task, { wait: flag("--wait") });
-      return;
-    }
-
     case "pause":
     case "resume": {
       const paused = cmd === "pause";
@@ -232,7 +217,7 @@ async function main() {
     }
 
     default:
-      console.log("usage: herdr-tasks daemon|ls|history|run|run-inline|seen|next|service|version (see the header of src/cli.ts)");
+      console.log("usage: herdr-tasks daemon|ls|history|run|seen|next|service|version (see the header of src/cli.ts)");
       process.exit(cmd ? 2 : 0);
   }
 }
