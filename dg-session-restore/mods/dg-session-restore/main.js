@@ -55,7 +55,11 @@ export default class SessionRestore extends View {
     try {
       this.onDisk = (await readTextFile(this.file)) ?? null;
       const o = this.onDisk ? JSON.parse(this.onDisk) : null;
-      if (o && o.version === 1 && o.sessions && typeof o.sessions === "object") this.snapshot = o;
+      if (o && o.version === 1 && o.sessions && typeof o.sessions === "object") {
+        // A hand-damaged entry (not an object, no sessionId or cwd) would be reported as a lost session that cannot resume: drop it.
+        for (const [k, e] of Object.entries(o.sessions)) if (!e || typeof e.sessionId !== "string" || typeof e.cwd !== "string") delete o.sessions[k];
+        this.snapshot = o;
+      }
     } catch {
       // absent or unreadable: start empty
     }
