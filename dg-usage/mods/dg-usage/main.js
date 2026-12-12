@@ -148,7 +148,17 @@ export default class Usage extends View {
         .child(this.limits(t, settings))
         .child(this.totalsRow(t, view))
         .child(this.bars(t))
-        .child(this.table(t, view)));
+        .child(this.table(t, view))
+        .when(Boolean(this.ledger?.source), (el) => el.child(this.sourceLine(t))));
+  }
+
+  sourceLine(t) {
+    const { projects, files, scanner } = this.ledger.source;
+    const h = home();
+    const path = h && projects.startsWith(h) ? `~${projects.slice(h.length)}` : projects;
+    const at = new Date(this.ledger.generatedAt);
+    const hhmm = Number.isNaN(at.getTime()) ? "?" : `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+    return div().text_size(11).text_color(t.dim).child(`Read ${path} · ${files} files · scanned ${hhmm} · scanner ${scanner}`);
   }
 
   toolbar(t) {

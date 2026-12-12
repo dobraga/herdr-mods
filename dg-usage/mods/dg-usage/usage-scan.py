@@ -22,12 +22,14 @@ Claude: ~/.claude/projects/**/*.jsonl (subagent logs included), one JSON object 
 Ledger: {version, generatedAt, days: {date: {model: {provider, in, out, cacheRead, cacheWrite, cost}}},
          sessions: {id: {provider, cwd, first, last, model, in, out, cacheRead, cacheWrite, cost, byDay}},
          skills: {name: {provider, loads, tokensEst, costEst, last, byDay, tokensByDay, costByDay}},
-         providers: {name: {status: "ok" | "n/a", reason?}}}
+         providers: {name: {status: "ok" | "n/a", reason?}},
+         source: {projects, files, scanner}}
 Dates are local (YYYY-MM-DD). Costs are estimates in USD; null when the model is not in PRICES.
 """
 
 import argparse
 import contextlib
+import hashlib
 import json
 import math
 import logging
@@ -72,7 +74,9 @@ NO_READER = {
     "opencode": ".local/share/opencode/opencode.db",
     "antigravity": ".gemini/antigravity/conversations",
 }
-CACHE_VERSION = 1
+CACHE_VERSION = 2
+# A changed scanner (new fields, new rules) rereads the logs from the start: its hash is part of the cache key.
+SCANNER_ID = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:12]
 PENDING_DAYS = 2  # a skill load whose body line never came is dropped after this
 CMD_RE = re.compile(r"<command-name>/?([^<]+)</command-name>")
 DATE_SUFFIX = re.compile(r"-\d{8}$")
@@ -92,6 +96,7 @@ def main(argv: list[str] | None = None) -> int:
         "projects": str(args.projects),
         "providers": sorted(providers),
         "days": args.days,
+        "scanner": SCANNER_ID,
     }
     cache = load_cache(args.cache, key)
     cached = fresh_ledger(cache, clock, args.max_age)
@@ -106,6 +111,7 @@ def main(argv: list[str] | None = None) -> int:
         scan_claude(state, args.projects, cutoff, clock.timestamp() - args.days * 86400)
     prune(state, cutoff, clock.cutoff(PENDING_DAYS))
     ledger = ledger_of(state, {p: provider_status(p, args) for p in providers}, clock)
+    ledger["source"] = {"projects": str(args.projects), "files": len(state["files"]), "scanner": SCANNER_ID}
     try:
         write_cache(
             args.cache,

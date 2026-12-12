@@ -5,6 +5,7 @@
 #   ./install.sh dg-tasks dg-inbox   only these mods (herdr-tasks is installed when `dg-tasks` is among them)
 #   ./install.sh --no-tasks      every mod, without the scheduler
 #   ./install.sh --setup         also link our layouts (dg-workbench-layout, the right panel; dg-workbench-layout-rail, the left rail) and their keys, the setup the mods are built for
+#   ./install.sh --check         report mods not linked and dead links; changes nothing
 #   ./install.sh --uninstall     remove the links (and the herdr-tasks login service)
 #
 # Mods are symlinked, so `git pull` here updates them. HERDR_APP_HOME picks another Herdr home for the mods (the scheduler store stays in ~/.config/herdr-app/data/tasks unless HERDR_TASKS_DATA is set).
@@ -15,16 +16,18 @@ home="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
 tasks_dir="$root/tools/tasks"
 
 main() {
-  local want_tasks=1 want_setup=0 uninstall=0 names=()
+  local want_tasks=1 want_setup=0 uninstall=0 check=0 names=()
   for arg in "$@"; do
     case "$arg" in
       --no-tasks) want_tasks=0 ;;
       --setup) want_setup=1 ;;
       --uninstall) uninstall=1 ;;
-      -h | --help) sed -n '2,10p' "$0"; return 0 ;;
+      --check) check=1 ;;
+      -h | --help) sed -n '2,11p' "$0"; return 0 ;;
       *) names+=("$arg") ;;
     esac
   done
+  if [ "$check" -eq 1 ]; then check_links; return; fi
   local named=${#names[@]}
   if [ "${#names[@]}" -eq 0 ]; then while IFS= read -r n; do names+=("$n"); done < <(list_mods); fi # (mapfile needs bash 4; macOS has 3.2)
   if [ "$uninstall" -eq 1 ]; then uninstall_all "$named" "${names[@]}"; return 0; fi
@@ -45,6 +48,37 @@ list_mods() {
   for dir in "$root"/*/mods/*/; do
     [ -f "${dir}mod.json" ] && basename "$dir"
   done | sort -u
+}
+
+# Report repo mods with no entry in the app home, and links into this checkout whose target is gone. Changes nothing.
+check_links() {
+  local name p target missing="" dead="" problems=0
+  while IFS= read -r name; do
+    if [ ! -e "$home/mods/$name" ] && [ ! -L "$home/mods/$name" ]; then
+      echo "  missing $name"
+      missing="$missing $name"
+      problems=1
+    fi
+  done < <(list_mods)
+  for p in "$home"/mods/*; do
+    [ -L "$p" ] || continue # no mods folder yet: the glob stays literal and is skipped here
+    target="$(readlink "$p")"
+    if ours "$p"; then
+      if [ ! -e "$p" ]; then
+        echo "  dead $(basename "$p") -> $target"
+        dead="$dead $p"
+        problems=1
+      fi
+    else
+      echo "  other $(basename "$p") -> $target"
+    fi
+  done
+  if [ "$problems" -eq 0 ]; then echo "All mods linked."; return 0; fi
+  local fix=""
+  if [ -n "$missing" ]; then fix="./install.sh$missing"; fi
+  if [ -n "$dead" ]; then fix="${fix:+$fix; }remove dead links: rm$dead"; fi
+  echo "Fix: $fix"
+  return 1
 }
 
 link_mod() {

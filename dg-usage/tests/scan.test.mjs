@@ -1,6 +1,6 @@
 // Runs `python3 -I usage-scan.py` on the synthetic fixtures, copied into a temporary folder (never the real logs).
 import { test, expect, beforeEach, afterEach } from "bun:test";
-import { mkdtempSync, cpSync, rmSync, appendFileSync, mkdirSync, readFileSync, writeFileSync } from "fs";
+import { mkdtempSync, cpSync, copyFileSync, readdirSync, rmSync, appendFileSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 
@@ -159,4 +159,34 @@ test("a skill's cost is priced when its slash command opens the session", () => 
   const sk = scan().skills.foo;
   expect(sk.tokensEst).toBe(1000); // 4000 chars ~ 1000 tokens
   expect(sk.costEst).toBeGreaterThan(0);
+});
+
+test("cache: a changed scanner rereads the logs from the start", () => {
+  const a = join(dir, "scanA.py"), b = join(dir, "scanB.py");
+  copyFileSync(SCRIPT, a);
+  writeFileSync(b, readFileSync(SCRIPT, "utf8") + "\n# changed\n");
+  const cache = join(dir, "cache/ledger.json");
+  const run = (script, now, maxAge) => {
+    const r = Bun.spawnSync(["python3", "-I", script, "--projects", join(dir, "projects"), "--home", join(dir, "home"), "--cache", cache, "--max-age", maxAge, "--now", now], { env: { ...process.env, TZ: "UTC" } });
+    if (r.exitCode !== 0) throw new Error(r.stderr.toString());
+    return JSON.parse(r.stdout.toString());
+  };
+  const la = run(a, "2026-12-03T12:00:00Z", "0");
+  const keyA = JSON.parse(readFileSync(cache, "utf8")).key.scanner;
+  const lb = run(b, "2026-12-03T12:01:00Z", "600");
+  expect(lb.generatedAt).toBe("2026-12-03T12:01:00+00:00");
+  expect(lb.generatedAt).not.toBe(la.generatedAt);
+  expect(lb.days).toEqual(la.days);
+  expect(JSON.parse(readFileSync(cache, "utf8")).key.scanner).not.toBe(keyA);
+  const lc = run(b, "2026-12-03T12:02:00Z", "600");
+  expect(lc.generatedAt).toBe(lb.generatedAt);
+});
+
+test("source: the ledger names the logs folder, the file count and the scanner", () => {
+  const l = scan();
+  expect(l.source.projects).toBe(join(dir, "projects"));
+  const count = (d) => readdirSync(d, { withFileTypes: true }).reduce((n, e) => n + (e.isDirectory() ? count(join(d, e.name)) : e.name.endsWith(".jsonl") ? 1 : 0), 0);
+  expect(l.source.files).toBe(count(join(dir, "projects")));
+  expect(l.source.scanner).toMatch(/^[0-9a-f]{12}$/);
+  expect(scan([], { maxAge: "600" }).source).toEqual(l.source);
 });
