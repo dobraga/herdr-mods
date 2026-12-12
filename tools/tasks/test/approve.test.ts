@@ -19,7 +19,7 @@ function setup() {
   delete env.HERDR_TASKS_DATA;
   const cli = (...args: string[]) => spawnSync("bun", [CLI, ...args], { env, encoding: "utf8" });
   const history = () => readFileSync(join(home, ".local/state/herdr/tasks/history.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
-  return { cli, history };
+  return { cli, history, home };
 }
 
 describe("approve", () => {
@@ -60,5 +60,21 @@ describe("approve", () => {
     expect(cli("run", "w", "--from", "s1", "--retry-of", run_id, "--approve").stderr).toContain("is not an approval step");
     expect(cli("run", "w", "--approve").stderr).toContain("--approve needs --from");
     expect(history().length).toBe(count);
+  });
+
+  test("a second approval while one holds the claim is refused; a dead claim is taken over", () => {
+    const { cli, history, home } = setup();
+    const run_id = JSON.parse(cli("run", "w", "--wait").stdout).run_id;
+    const runs = join(home, ".local/state/herdr/tasks/runs");
+    mkdirSync(runs, { recursive: true });
+    const claim = join(runs, `${run_id}.s2.approve`);
+    writeFileSync(claim, String(process.pid)); // this test process is alive
+    const count = history().length;
+    const again = cli("run", "w", "--from", "s2", "--retry-of", run_id, "--approve", "--wait");
+    expect(again.status).toBe(1);
+    expect(again.stderr).toContain("already being approved");
+    expect(history().length).toBe(count);
+    writeFileSync(claim, "999999999"); // no such process
+    expect(cli("run", "w", "--from", "s2", "--retry-of", run_id, "--approve", "--wait").status).toBe(0);
   });
 });

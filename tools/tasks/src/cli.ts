@@ -60,6 +60,23 @@ function detach(argvTail: string[], answer: unknown) {
   json(answer);
 }
 
+/** Two Approve calls in the same instant both pass the `waiting` check in `run`; only the one that creates this claim file continues. A claim whose process is gone is taken over. */
+function claimApproval(runsDir: string, runId: string, step: string): boolean {
+  mkdirSync(runsDir, { recursive: true });
+  const file = join(runsDir, `${runId}.${step}.approve`);
+  for (let i = 0; i < 2; i++) {
+    try { writeFileSync(file, String(process.pid), { flag: "wx" }); return true; } catch (e: any) {
+      if (e?.code !== "EEXIST") throw e;
+      const pid = Number(readFileSync(file, "utf8"));
+      let alive = false;
+      try { process.kill(pid, 0); alive = pid > 0; } catch { /* gone */ }
+      if (alive) return false;
+      rmSync(file, { force: true });
+    }
+  }
+  return false;
+}
+
 /** Run a task in this process, record it in history and exit with its status. Shared by `run` and `run-inline`. */
 async function runNow(task: Task, o: { from?: string; retryOf?: string; approve?: boolean; wait?: boolean }): Promise<never> {
   const { from, retryOf, approve } = o;
@@ -67,6 +84,7 @@ async function runNow(task: Task, o: { from?: string; retryOf?: string; approve?
   if (from && !prior?.results) die(`run ${retryOf ?? "(none)"} has no saved results to resume from`);
   // Approve continues the waiting run under its own id (one record: waiting, then running, then done); anything else is a new run.
   const run_id = approve ? retryOf! : newRunId(task.id);
+  if (approve && !claimApproval(p.runs, run_id, from!)) die(`run ${run_id} is already being approved`);
   if (approve) append(p.history, { run_id, task: task.id, name: task.name, status: "running", pid: process.pid, seen: false });
   else append(p.history, { run_id, task: task.id, name: task.name, status: "running", trigger: "manual", started: new Date().toISOString(), pid: process.pid });
   const { output, results, ...res } = await executeTask(task, {
