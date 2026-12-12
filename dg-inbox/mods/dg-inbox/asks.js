@@ -121,7 +121,8 @@ export function lastMessage(screen) {
 export function parseStopped(screen) {
   const lines = tail(screen, 25).map(clean).filter((l) => l.trim());
   const text = lines.slice(-10).join("\n");
-  const m = /(API Error[^\n]*|Overloaded[^\n]*|Connection error[^\n]*|Unable to connect[^\n]*|ECONNRESET[^\n]*|Credit balance is too low[^\n]*|Please run \/login[^\n]*|Invalid API key[^\n]*)/i.exec(text);
+  // Anchored to the start of a line (after the ⎿/● markers): an agent that merely mentions "Invalid API key handling" in its prose is not stopped.
+  const m = /^[\s⎿●⏺✗⚠·-]*(API Error[^\n]*|Overloaded[^\n]*|Connection error[^\n]*|Unable to connect[^\n]*|ECONNRESET[^\n]*|Credit balance is too low[^\n]*|Please run \/login[^\n]*|Invalid API key[^\n]*)/im.exec(text);
   if (!m) return null;
   const loggedOut = /\/login|Invalid API key/i.test(m[1]);
   return { error: m[1].trim(), loggedOut };

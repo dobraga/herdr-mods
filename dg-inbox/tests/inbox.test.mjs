@@ -410,3 +410,9 @@ test("parseDialog: a numbered list right above the dialog does not hide it", () 
   const d = parseDialog("1. foo\n2. bar\n❯ 1. Yes\n  2. No\n Esc to cancel");
   assert.deepEqual(d.options.map((o) => o.label), ["Yes", "No"]);
 });
+
+test("parseStopped: an error word inside the agent's prose is not a stop", () => {
+  assert.equal(parseStopped("● I fixed the Invalid API key handling in auth.js\n❯ \n"), null);
+  assert.equal(parseStopped("● The retry code treats Overloaded responses as transient\n"), null);
+  assert.equal(parseStopped("  ⎿  Invalid API key · Please run /login\n").loggedOut, true);
+});
