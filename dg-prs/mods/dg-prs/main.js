@@ -283,7 +283,7 @@ export default class PrsPanel extends View {
       .text_size(13)
       .when(Boolean(shared("nav.view")), (el) => el.child(
         h_flex().flex_none().flex_wrap().px(14).pt(10).pb(10).child(
-          segmented(t, "git-chips", gitChipOptions({ prs: shared("prs.count")?.attention ?? 0 }), "prs", (v) => this.pickGitChip(v)),
+          segmented(t, "git-chips", gitChipOptions({ prs: shared("prs.count")?.total ?? 0 }), "prs", (v) => this.pickGitChip(v)),
         ),
       ))
       .child(

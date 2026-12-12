@@ -243,16 +243,13 @@ export const tooltipOf = (item) => `${item.label} (Ctrl+Space ${item.key})`;
 
 // Badges.
 // - Inbox: needsYou + alerts of shared("inbox.count").
-// - Git: the PRs that need you, shared("prs.count").attention (from dg-status-bar).
+// - Git: no badge; the open-PR count lives on the PRs chip (dg-prs, dg-changes).
 // - Spaces: the agents that need you, shared("agents.attention").count (from dg-agents), hidden
 //   while the Spaces panel itself is on screen (picked, side bar open, Terminals shown).
 // - Usage: a red dot when a status.signals usage item is critical (published by the status bar;
 //   absent before that).
 const n = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
 export const inboxBadge = (count) => n(count?.needsYou) + n(count?.alerts);
-export function prsBadge(count) {
-  return n(count?.attention);
-}
 export function spacesBadge(attention, state) {
   const seen = state?.side === "spaces" && !state?.collapsed && (state?.page ?? null) === null;
   return seen ? 0 : n(attention?.count);

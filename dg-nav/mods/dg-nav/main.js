@@ -21,7 +21,7 @@ import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme, run, window, props as blockProps, layout, shared, setShared, nextCommand, checking, focused, updates, appHome, readTextFile, spaces } from "herdr";
 import { style, panel } from "./look.js";
-import { CAPS, shapeOf, hiddenOf, visibleItems, initialState, parseCommand, reduce, layoutOps, focusChanged, findNode, stateFromLayout, navView, sameView, tooltipOf, groupOf, inboxBadge, prsBadge, spacesBadge, usageCritical } from "./nav.js";
+import { CAPS, shapeOf, hiddenOf, visibleItems, initialState, parseCommand, reduce, layoutOps, focusChanged, findNode, stateFromLayout, navView, sameView, tooltipOf, groupOf, inboxBadge, spacesBadge, usageCritical } from "./nav.js";
 
 const WC = "mods/workspace-chrome/";
 const stop = (_e, cx) => cx.stop_propagation();
@@ -223,7 +223,6 @@ export default class Rail extends View {
     const cur = checking() ? this.state : this.current();
     const counts = {
       spaces: spacesBadge(shared("agents.attention"), cur),
-      git: prsBadge(shared("prs.count")),
       inbox: inboxBadge(shared("inbox.count")),
     };
     const usageHot = usageCritical(shared("status.signals"));

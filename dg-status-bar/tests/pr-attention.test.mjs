@@ -40,7 +40,7 @@ test("prTotals: configured is any configured profile; absent state gives zeros",
 
 test("prAttention counts a PR with failing CI and changes requested once", () => {
   const a = prAttention(fixture, "work");
-  expect(a).toEqual({ attention: 2, review: 1, failingCi: 1, changesRequested: 1 });
+  expect(a).toEqual({ attention: 2, total: 3, review: 1, failingCi: 1, changesRequested: 1 });
 });
 
 test("prAttention scopes to the profile, and covers all profiles when null", () => {
@@ -56,7 +56,7 @@ test("prAttention without forge.state.prs is the largest total", () => {
 
 test("empty or missing forge.state gives zeros", () => {
   for (const s of [null, undefined, {}, { prs: [] }]) {
-    expect(prAttention(s, "work")).toEqual({ attention: 0, review: 0, failingCi: 0, changesRequested: 0 });
+    expect(prAttention(s, "work")).toEqual({ attention: 0, total: 0, review: 0, failingCi: 0, changesRequested: 0 });
   }
 });
 

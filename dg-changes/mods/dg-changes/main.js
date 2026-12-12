@@ -1407,7 +1407,7 @@ export default class ChangesTabs extends View {
       })
       .when(gitChips, (el) => el.child(
         h_flex().flex_none().flex_wrap().px(14).pt(10).pb(10).child(
-          segmented(t, "git-chips", gitChipOptions({ changes: fileCount, prs: shared("prs.count")?.attention ?? 0 }), this.mode, (v, cx) => this.pickGitChip(v, cx)),
+          segmented(t, "git-chips", gitChipOptions({ changes: fileCount, prs: shared("prs.count")?.total ?? 0 }), this.mode, (v, cx) => this.pickGitChip(v, cx)),
         ),
       ))
       .child(header(t, {

@@ -512,6 +512,11 @@ class ForgeHelperTests(unittest.TestCase):
         events_no_ci = forge.compute_notification_events(prev, [pr_changed, pr_rev], {**notif, "ci": False})
         self.assertNotIn("ci_failed", {e["kind"] for e in events_no_ci})
 
+        # A new comment on a PR I review (not mine) is notified too
+        prev_rev = {pr_rev["key"]: forge._snapshot_entry(pr_rev)}
+        events_rev = forge.compute_notification_events(prev_rev, [{**pr_rev, "commentCount": pr_rev["commentCount"] + 1}], notif)
+        self.assertEqual([e["kind"] for e in events_rev], ["new_comments"])
+
     def test_detect_and_by_branch_index(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
