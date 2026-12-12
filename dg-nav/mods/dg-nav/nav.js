@@ -131,7 +131,7 @@ function reduceBase(state, action, shape) {
     case "view":
       if (id === "git") return reduce(s, { ...action, id: GIT_IDS.includes(s.git) ? s.git : "changes" }, shape);
       if (sides.includes(id)) {
-        return { ...s, side: id, git: GIT_IDS.includes(id) ? id : s.git, page: null, collapsed: false, focus: null };
+        return { ...s, side: id, git: GIT_IDS.includes(id) ? id : s.git, collapsed: false };
       }
       if (pageIds.includes(id)) {
         if (s.page === id) return s;
@@ -141,9 +141,9 @@ function reduceBase(state, action, shape) {
       if (id === "terminals") return s.page === null ? s : { ...s, page: null, focus: null };
       return s;
     case "click": {
-      // The current side icon, with Terminals shown, folds the side bar or opens it again.
+      // The current side icon folds the side bar or opens it again.
       const current = id === "git" ? groupOf(s.side) === "git" : sides.includes(id) && s.side === id;
-      if (current && s.page === null) return { ...s, collapsed: !s.collapsed };
+      if (current) return { ...s, collapsed: !s.collapsed };
       if (id === "git" || sides.includes(id) || pageIds.includes(id)) return reduce(s, { ...action, type: "view" }, shape);
       return s;
     }

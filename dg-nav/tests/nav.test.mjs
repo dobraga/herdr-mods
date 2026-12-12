@@ -66,9 +66,9 @@ test("focusChanged: null or undefined on either side is no change", () => {
   assert.equal(focusChanged(undefined, null), false);
 });
 
-test("view:files from a page: side files, Terminals shown, panel changes", () => {
+test("view:files from a page: side files, the page stays shown, panel changes", () => {
   const next = reduce(S({ side: "prs", git: "prs", page: "usage", pages: ["usage"], focus: { space: "a", tab: "1" } }), { type: "view", id: "files" });
-  assert.deepEqual(next, { side: "files", git: "prs", page: null, pages: ["usage"], collapsed: false, focus: null });
+  assert.deepEqual(next, { side: "files", git: "prs", page: "usage", pages: ["usage"], collapsed: false, focus: { space: "a", tab: "1" } });
   assert.equal(panelOf(next.side), "changes");
 });
 
@@ -80,10 +80,10 @@ test("a click on the current side with Terminals shown collapses; a second reope
   assert.equal(b.collapsed, false);
 });
 
-test("a click on the current side under a page returns to Terminals and does not collapse", () => {
+test("a click on the current side under a page keeps the page and collapses the side bar", () => {
   const next = reduce(S({ side: "tasks", page: "dashboard" }), { type: "click", id: "tasks" });
-  assert.equal(next.page, null);
-  assert.equal(next.collapsed, false);
+  assert.equal(next.page, "dashboard");
+  assert.equal(next.collapsed, true);
 });
 
 test("a click on another side icon selects it; Files and Git are different icons", () => {
@@ -102,15 +102,15 @@ test("view:git opens the last Git side; view:changes and view:prs set it", () =>
   assert.equal(reduce(S({ git: "prs" }), { type: "view", id: "tasks" }).git, "prs");
 });
 
-test("a Git click while on changes with Terminals shown collapses; on prs too; under a page it returns to Terminals", () => {
+test("a Git click while on changes with Terminals shown collapses; on prs too; under a page it keeps the page", () => {
   const a = reduce(S({ side: "changes" }), { type: "click", id: "git" });
   assert.equal(a.collapsed, true);
   assert.equal(a.side, "changes");
   assert.equal(reduce(S({ side: "prs", git: "prs" }), { type: "click", id: "git" }).collapsed, true);
   const b = reduce(S({ side: "prs", git: "prs", page: "usage", pages: ["usage"] }), { type: "click", id: "git" });
-  assert.equal(b.page, null);
+  assert.equal(b.page, "usage");
   assert.equal(b.side, "prs");
-  assert.equal(b.collapsed, false);
+  assert.equal(b.collapsed, true);
 });
 
 test("view:usage keeps the side bar and stores the focus baseline", () => {
@@ -239,13 +239,12 @@ test("layoutOps: select in sidebar-body, hide/show sidebar, select in views", ()
   assert.deepEqual(layoutOps(S({ page: "usage" }), S(), CAPS), [["layout.select", { stack: "views", child: "terminals" }]]);
 });
 
-test("layoutOps: a side key from a collapsed page reopens, picks and returns to Terminals", () => {
+test("layoutOps: a side key from a collapsed page reopens and picks, the page stays", () => {
   const prev = S({ side: "spaces", page: "dashboard", collapsed: true });
   const next = reduce(prev, { type: "view", id: "inbox" });
   assert.deepEqual(layoutOps(prev, next, CAPS), [
     ["layout.select", { stack: "sidebar-body", child: "inbox" }],
     ["layout.show", { id: "sidebar" }],
-    ["layout.select", { stack: "views", child: "terminals" }],
   ]);
 });
 

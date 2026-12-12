@@ -48,7 +48,7 @@ See `layouts/dg-workbench-layout-rail.json` in [dg-workbench-layout](../dg-workb
 
 ## Usage
 
-- **Side icons** (Spaces, Files, Git, Tasks, Inbox): a click shows that panel in the side bar, opens the side bar if it was folded, and brings back the terminals if a page was shown (open page tabs stay). A click on the icon already picked, with the terminals shown, folds the side bar; the next click opens it again.
+- **Side icons** (Spaces, Files, Git, Tasks, Inbox): a click shows that panel in the side bar and opens the side bar if it was folded; a page that is shown stays shown. A click on the icon already picked folds the side bar; the next click opens it again.
 - **Git** groups Changes and PRs: its panel has a Changes · History · PRs chip row, and the icon (or `dg-nav.view:git`) opens the one you used last (Changes at first); `dg-nav.view:changes` and `dg-nav.view:prs` open a given chip.
 - **Page icons** (Dashboard, Usage, Skills; in the right-panel layout Skills is a side item, see below): a click opens that page as a page tab and shows it under the tab bar; a click on an open page focuses its tab instead of opening a second one. The side bar stays as it is. Switching tab or space, or clicking a terminal tab, returns to the terminals; a page opens as a **preview** (italic tab, like a file preview): opening another page replaces it; going back to the terminals keeps it open. Double-click its tab to pin it; a pinned page stays open until closed with × or `ctrl-w`. `dg-nav.pin-page:<id>` pins from the command line.
 - **Settings** opens Settings (a dot shows when an update is ready); **Add machine** opens the machine dialog.
@@ -77,7 +77,7 @@ Ids for `dg-nav.view:<id>` and the keys:
 | `changes` | side bar: Git on the Changes chip (dg-changes in Changes mode) | none |
 | `terminals` | main area: terminals; side bar and page tabs untouched | none |
 
-- A side id (`git` included) also opens a folded side bar and returns to the terminals; it never folds. A page id opens its page tab, or shows it again when it is already open. Unknown ids are ignored.
+- A side id (`git` included) also opens a folded side bar and leaves a shown page alone; it never folds. A page id opens its page tab, or shows it again when it is already open. Unknown ids are ignored.
 - `dg-nav.close-page:<page>` closes that page tab. When it was shown, the page tab on its left is shown, else the one on its right, else the terminals (the terminal tab you had).
 - `dg-nav.close` (`ctrl-w` and `ctrl-shift-w`) closes the shown page tab, or, with the terminals shown, the active terminal tab (`tab.close`, confirmed).
 - `dg-nav.toggle-side` (`ctrl-space 0`) folds or opens the side bar and leaves the main area alone.
