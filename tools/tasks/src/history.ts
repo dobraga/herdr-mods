@@ -63,6 +63,20 @@ export function markSeen(file: string, runIds: string[]): void {
   for (const id of runIds) append(file, { run_id: id, seen: true });
 }
 
+/**
+ * The history line that ends a run waiting at approval step `stepId` because the person rejected it: the run is
+ * "cancelled" and already seen, its approval step and the steps it held back stay skipped with a "rejected" reason.
+ * Returns the refusal text instead when the run does not wait at that step.
+ */
+export function rejection(run: Run | undefined, runId: string, stepId: string): (Partial<Run> & { run_id: string }) | string {
+  if (!run || run.status !== "waiting") return `run ${runId} is not waiting`;
+  const at = (run.steps ?? []).find((s) => s.status === "waiting");
+  if (!at || at.id !== stepId) return `run ${runId} is not waiting at step ${stepId}`;
+  const steps = (run.steps ?? []).map((s) => (s === at ? { ...s, status: "skipped", reason: "rejected" }
+    : s.status === "skipped" && s.reason === "waiting for approval" ? { ...s, reason: "approval rejected" } : s));
+  return { run_id: runId, task: run.task, name: run.name, status: "cancelled", reason: `rejected at step ${stepId}`, seen: true, steps };
+}
+
 /** Keep the file small: past `maxBytes`, keep only the newest `keepLines` lines (written atomically). */
 export function trim(file: string, maxBytes = 5 * 1024 * 1024, keepLines = 2000): boolean {
   if (!existsSync(file) || statSync(file).size <= maxBytes) return false;

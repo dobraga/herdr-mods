@@ -53,7 +53,7 @@ Folder `mods/dg-tasks/` (`mod.json`: `{"place":"none","title":"Tasks"}`, so it i
 
 `herdr` functions: `exec`, `home`, `theme`, `spaces`, `panes`, `focused`, `run`, `notify`, `shared`, `setShared`, `watchFolder`, `knownAgents`, `appHome`, `readTextFile`, `writeTextFile`, `settings` (editor font), `props` (the editor tab's props). Commands via `run`: `tab.new` (terminal tabs, the editor tab, file tabs), `tab.close` (the editor closes its own tab), `tab.select`, `tab.rename`, `tab.move`, `pane.split`.
 
-Programs run (`exec`): `herdr-tasks` (`version`, `ls`, `history --limit 300`, `run <id> [--from <step> --retry-of <run> [--approve]]`, `run-inline '<json>'`, `seen <run>|--all`, `next <cron> --count 3`, `service install`), `git rev-parse --show-toplevel`, `sh -c` (detect script; `command -v <agent>`), `mkdir -p`, each headless agent's `--help` and (if it lists a `models` subcommand) `<agent> models`. Only `claude` and `agy` are offered for prompts; Claude's models are a fixed list, effort levels are read from `--help`.
+Programs run (`exec`): `herdr-tasks` (`version`, `ls`, `history --limit 300`, `run <id> [--from <step> --retry-of <run> [--approve]]`, `reject <run> --step <step>`, `run-inline '<json>'`, `seen <run>|--all`, `next <cron> --count 3`, `service install`), `git rev-parse --show-toplevel`, `sh -c` (detect script; `command -v <agent>`), `mkdir -p`, each headless agent's `--help` and (if it lists a `models` subcommand) `<agent> models`. Only `claude` and `agy` are offered for prompts; Claude's models are a fixed list, effort levels are read from `--help`.
 
 Files: reads/writes `<appHome>/data/tasks/tasks.json` (the store, written with `writeTextFile` with the previous text as guard) and writes `<appHome>/data/tasks/tasks.json.pre-workflows` once; reads `<appHome>/data/tasks/settings.json` (`notify`); watches `~/.local/state/herdr/tasks` and `<appHome>/data/tasks` (so a save in the editor tab shows at once); reads project files of the current folder (listed above).
 
@@ -88,3 +88,4 @@ Sibling mods: `dg-file-view` (must exist and use the `file-view.slots` contract)
 - A failed run produces an error toast (setting `failures`), appears in Inbox in red, and "Mark all read" empties the unread count.
 - A workflow with a command step referencing `{{steps.s1.stdout}}` is rejected on Save, marked on that step; a prompt step may use it.
 - A workflow with an approval step stops as "waiting for approval"; Approve on its card continues the same run, and History shows one run.
+- Reject on its card ends the run as cancelled (reason "rejected at step <id>"); the canvas shows the approval and later steps skipped, "rejected".
