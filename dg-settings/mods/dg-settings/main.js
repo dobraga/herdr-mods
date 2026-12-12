@@ -50,6 +50,18 @@ const QUICK_OPEN_IGNORE = ["*.pyc", "__pycache__", ".venv", "venv", "node_module
 const USAGE_DEFAULTS = { showComputer: true, showBranch: true, showAgents: true, showPrs: true, showSystem: true, showHerdr: true, showDisk: true, showNet: true, showMedia: true, showProcs: true, showSpark: true, sysInterval: 3, diskInterval: 10, diskTop: 3 };
 const BAR_ITEMS = ["showComputer", "showBranch", "showAgents", "showPrs", "showSystem", "showHerdr", "showDisk", "showNet", "showMedia", "showProcs", "showSpark"];
 
+/** Writes a settings file, but never over one that exists and is not a valid JSON object: the form was showing defaults, and saving them would erase what the user (or another tool) wrote. */
+async function writeJsonGuarded(file, value, merge) {
+  const existing = await readTextFile(file);
+  let disk = null;
+  if (existing && existing.trim()) {
+    try { const j = JSON.parse(existing); if (j && typeof j === "object" && !Array.isArray(j)) disk = j; } catch {}
+    if (!disk) throw new Error(`${file.split("/").pop()} is not a valid JSON object; fix or delete it first (nothing was saved)`);
+  }
+  // `merge(disk)` lets a caller keep what another writer changed since the form loaded.
+  await writeTextFile(file, JSON.stringify(disk && merge ? merge(disk) : value, null, 2) + "\n", existing);
+}
+
 export default class SettingsCustom extends View {
   init(_props, cx) {
     const p = props() ?? {};
@@ -159,7 +171,7 @@ export default class SettingsCustom extends View {
       try {
         await fs.mkdir(`${appHome()}/data/workspace-status-usage`, { recursive: true });
         const file = this.usageSettingsFile();
-        await writeTextFile(file, JSON.stringify(out, null, 2) + "\n", await readTextFile(file));
+        await writeJsonGuarded(file, out);
       } catch (e) {
         this.usageError = String(e?.message ?? e);
         notify({ title: "Failed to save Usage settings", body: this.usageError, level: "error" });
@@ -281,7 +293,7 @@ export default class SettingsCustom extends View {
         }
         await fs.mkdir(`${appHome()}/data/tasks`, { recursive: true });
         const file = this.tasksSettingsFile();
-        await writeTextFile(file, JSON.stringify(next, null, 2) + "\n", await readTextFile(file));
+        await writeJsonGuarded(file, next);
       } catch (e) {
         this.tasksError = String(e?.message ?? e);
         notify({ title: "Failed to save Tasks settings", body: this.tasksError, level: "error" });
@@ -349,7 +361,7 @@ export default class SettingsCustom extends View {
       try {
         await fs.mkdir(`${appHome()}/data/inbox`, { recursive: true });
         const file = this.inboxSettingsFile();
-        await writeTextFile(file, JSON.stringify(this.inboxRaw, null, 2) + "\n", await readTextFile(file));
+        await writeJsonGuarded(file, this.inboxRaw);
       } catch (e) {
         this.inboxError = String(e?.message ?? e);
         notify({ title: "Failed to save Inbox settings", body: this.inboxError, level: "error" });
@@ -460,7 +472,7 @@ export default class SettingsCustom extends View {
       try {
         await fs.mkdir(`${appHome()}/data/dg-session-restore`, { recursive: true });
         const file = this.sessionsSettingsFile();
-        await writeTextFile(file, JSON.stringify(this.sessionsRaw, null, 2) + "\n", await readTextFile(file));
+        await writeJsonGuarded(file, this.sessionsRaw);
       } catch (e) {
         this.sessionsError = String(e?.message ?? e);
         notify({ title: "Failed to save Sessions settings", body: this.sessionsError, level: "error" });
@@ -573,7 +585,8 @@ export default class SettingsCustom extends View {
       try {
         await fs.mkdir(`${appHome()}/data/files-tabs`, { recursive: true });
         const file = this.filesSettingsFile();
-        await writeTextFile(file, JSON.stringify(next, null, 2) + "\n", await readTextFile(file));
+        // Keys the user did not touch now come from the file: the Files header eye writes showIgnored there too, and unknown keys stay.
+        await writeJsonGuarded(file, next, (disk) => { const o = { ...next }; for (const k of Object.keys(disk)) if (!(k in patch)) o[k] = disk[k]; return o; });
       } catch (e) {
         this.filesError = String(e?.message ?? e);
         notify({ title: "Failed to save Files settings", body: this.filesError, level: "error" });
@@ -916,7 +929,7 @@ export default class SettingsCustom extends View {
       try {
         await fs.mkdir(`${appHome()}/data/space-folders`, { recursive: true });
         const file = `${appHome()}/data/space-folders/settings.json`;
-        await writeTextFile(file, JSON.stringify(next, null, 2) + "\n", await readTextFile(file));
+        await writeJsonGuarded(file, next);
       } catch (e) {
         notify({ title: "Failed to save Spaces settings", body: String(e?.message ?? e), level: "error" });
       }
@@ -982,7 +995,7 @@ export default class SettingsCustom extends View {
       try {
         await fs.mkdir(`${appHome()}/data/style`, { recursive: true });
         const file = this.styleFile();
-        await writeTextFile(file, JSON.stringify(next, null, 2) + "\n", await readTextFile(file));
+        await writeJsonGuarded(file, next);
       } catch (e) {
         this.styleError = String(e?.message ?? e);
         notify({ title: "Failed to save the style", body: this.styleError, level: "error" });
