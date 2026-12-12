@@ -53,10 +53,15 @@ export function latest(file: string): Run[] {
     try {
       const r = JSON.parse(line);
       if (!r || typeof r.run_id !== "string") continue;
-      byId.set(r.run_id, { ...(byId.get(r.run_id) ?? {}), ...r });
+      // A "seen" line only marks the run read: it must not move the run's `at` (when it finished) or reorder the list.
+      const prev = byId.get(r.run_id);
+      const seenOnly = prev && Object.keys(r).every((k) => k === "run_id" || k === "at" || k === "seen");
+      if (seenOnly) delete r.at;
+      byId.set(r.run_id, { ...(prev ?? {}), ...r });
     } catch {}
   }
-  return [...byId.values()].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+  // A trim can drop a run's own lines and keep its later "seen" line: that ghost has no task, so it is not a run.
+  return [...byId.values()].filter((r) => typeof r.task === "string").sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
 }
 
 export function markSeen(file: string, runIds: string[]): void {

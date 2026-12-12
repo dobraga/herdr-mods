@@ -128,3 +128,19 @@ describe("runPrompt with a fake agent on the PATH (no tokens spent)", () => {
     expect(o.error).toContain("no headless mode");
   });
 });
+
+describe("seen marks", () => {
+  test("marking a run seen keeps its finish time and order; a ghost seen line is not a run", async () => {
+    const { append, latest, markSeen } = await import("../src/history.ts");
+    const { mkdtempSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const f = `${mkdtempSync(`${tmpdir()}/hist-`)}/h.jsonl`;
+    append(f, { run_id: "a", task: "t", status: "done", at: "2026-01-01T00:00:00.000Z" });
+    append(f, { run_id: "b", task: "t", status: "done", at: "2026-01-02T00:00:00.000Z" });
+    markSeen(f, ["a", "ghost"]);
+    const runs = latest(f);
+    expect(runs.map((r) => r.run_id)).toEqual(["b", "a"]);
+    expect(runs[1].at).toBe("2026-01-01T00:00:00.000Z");
+    expect(runs[1].seen).toBe(true);
+  });
+});
