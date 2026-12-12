@@ -182,6 +182,14 @@ export const editorMethods = {
   },
 
   // The steps before step index `i` that a later step can use, with their fields (a saved task as the kind it runs as).
+  // A short name for a step, to tell the ids apart in the Pass chips.
+  stepName(e) {
+    if (!e) return "";
+    if (e.kind === "prompt") return e.agent || "claude";
+    if (e.kind === "task") return this.taskById(e.ref)?.name ?? "task";
+    return e.kind === "command" || !e.kind ? "command" : e.kind;
+  },
+
   earlierVars(f, i) {
     return availableVars(this.stepsOut(f).map((x, j) => ({ ...x, kind: this.stepKind(f.steps[j]) ?? "command" })), i);
   },
@@ -542,7 +550,7 @@ export const editorMethods = {
       if (chips.length) what.child(h_flex().flex_wrap().gap(4).items_center().child(div().text_size(11).text_color(t.dim).child("Pass:"))
         .children(chips.map(([vid, fl]) => h_flex().id(`chip-${e.id}-${vid}-${fl}`).h(22).px(7).items_center().rounded(5).text_size(11).cursor_pointer().bg(t.chrome).border_1().border_color(t.border)
           .hover((st) => st.bg(t.hover)).on_click((_e, cx) => { const cur = target[1].value(); target[1].set_value(cur + (cur && !/\s$/.test(cur) ? " " : "") + insertionFor(target[0], vid, fl)); cx.notify(); })
-          .child(`${vid}.${fl}`))));
+          .child(`${vid} · ${this.stepName(f.steps.find((x) => x.id === vid))}.${fl}`))));
     }
     if (e.parallel) what.child(div().text_size(11).text_color(t.dim).child("Shares the worktree with the other steps in its layer."));
     const flow = this.formCard(`e-flow-${e.id}`);

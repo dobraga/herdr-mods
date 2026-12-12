@@ -186,6 +186,7 @@ export const detailMethods = {
         .when(Boolean(n.label), (x) => x.child(laneLabel(n)))
         .child(h_flex().gap(6).items_center().child(this.nodeIcon(n, t))
           .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_semibold().child(n.title))
+          .when(Boolean(ed && n.stepId), (row) => row.child(this.meta(null, n.stepId)))
           .child(dot(n.status)))
         .child(div().text_size(12).text_color(n.text ? t.muted : t.dim).max_h(34).overflow_hidden().child(n.text || (ed ? "Empty: fill it in on the right" : "")));
       if (n.reason) el.child(div().truncate().text_size(11).text_color(t.dim).child(n.reason));
