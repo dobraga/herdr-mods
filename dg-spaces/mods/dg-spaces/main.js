@@ -150,7 +150,15 @@ async function newSpaceIn(machine, id) {
 // A rule of "Collect spaces from" takes a folder and everything in it. "~" is
 // any home, "*" any one folder name, and a rule starting with neither "/" nor
 // "~" is a folder name at any depth ("wbso-ai").
+const RULES = new Map(); // pattern -> RegExp|null: `rule` runs per space and folder on every frame, and the regexes have no g flag
 export function rule(pattern) {
+  if (RULES.has(pattern)) return RULES.get(pattern);
+  if (RULES.size > 500) RULES.clear();
+  const re = buildRule(pattern);
+  RULES.set(pattern, re);
+  return re;
+}
+function buildRule(pattern) {
   const p = pattern.trim().replace(/\/+$/, "");
   if (!p) return null;
   const body = p.replace(/^~/, "\u0000").split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[^/]*")
