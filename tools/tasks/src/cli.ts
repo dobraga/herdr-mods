@@ -31,7 +31,7 @@ import { pruneWorktrees } from "./worktree.ts";
 import { importAutomations } from "./import.ts";
 import { HEADLESS } from "./agents.ts";
 import { runArgv } from "./runner.ts";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -69,7 +69,8 @@ function claimApproval(runsDir: string, runId: string, step: string): boolean {
       if (e?.code !== "EEXIST") throw e;
       const pid = Number(readFileSync(file, "utf8"));
       let alive = false;
-      try { process.kill(pid, 0); alive = pid > 0; } catch { /* gone */ }
+      if (!Number.isInteger(pid) || pid <= 0) alive = Date.now() - statSync(file).mtimeMs < 5000; // empty or half-written: its owner is still starting
+      else try { process.kill(pid, 0); alive = true; } catch { /* gone */ }
       if (alive) return false;
       rmSync(file, { force: true });
     }

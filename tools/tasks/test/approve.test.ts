@@ -84,4 +84,15 @@ test("retry from an unknown step fails instead of rerunning everything", async (
   const r = await executeTask({ id: "x", name: "x", folder: "/tmp", schedule: null, steps: [{ id: "a", kind: "command", command: "echo hi" }] } as any, { from: "zzz", seed: {} });
   expect(r.status).toBe("failed");
   expect(r.error).toContain("unknown step");
+
+});
+
+test("an empty claim file is held while fresh", () => {
+    const { cli, home } = setup();
+    const run_id = JSON.parse(cli("run", "w", "--wait").stdout).run_id;
+    const runs = join(home, ".local/state/herdr/tasks/runs");
+    mkdirSync(runs, { recursive: true });
+    writeFileSync(join(runs, `${run_id}.s2.approve`), "");
+    const again = cli("run", "w", "--from", "s2", "--retry-of", run_id, "--approve", "--wait");
+    expect(again.stderr).toContain("already being approved");
 });
