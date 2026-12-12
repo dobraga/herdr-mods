@@ -154,3 +154,16 @@ test("^name$ is an exact match, not a prefix", async () => {
   assert.equal(fuzzyScore(parseTokens("^main$"), "mainframe.js", "mainframe.js"), -1);
   assert.ok(fuzzyScore(parseTokens("^main$"), "main", "main") > 0);
 });
+
+test("path helpers: cleanPathInput, isDirectPath, splitParent, shortDir", async () => {
+  const q = await import("../mods/dg-changes/quick-open.js");
+  assert.equal(q.cleanPathInput('"/a b"'), "/a b");
+  assert.equal(q.cleanPathInput("file:///x/y"), "/x/y");
+  assert.equal(q.cleanPathInput('"'), '"');
+  assert.deepEqual(["~", "~/x", "/x", "x/y"].map(q.isDirectPath), [true, true, true, false]);
+  assert.deepEqual(q.splitParent("/a/b/"), { dir: "/a", base: "b" });
+  assert.deepEqual(q.splitParent("/"), { dir: "/", base: "" });
+  assert.deepEqual(q.splitParent("abc"), { dir: "", base: "abc" });
+  assert.equal(q.shortDir("/home/u/code", null, "/home/u"), "~/code");
+  assert.equal(q.shortDir("/home/u", null, "/home/u"), "~");
+});
