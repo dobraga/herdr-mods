@@ -1,15 +1,16 @@
 // Dashboard: the `dashboard` view. One live card per running agent, most urgent first, then side cards (Inbox,
 // Tasks, PRs, Usage) and a summary strip under the header. A card follows its agent by space and label (D1), shows
-// its state, branch, PR, diff size, the last line of its screen and, when the agent wrote one, a Markdown answer
-// (the card's extra); "Ask update" types the card's request into the agent's terminal with `hc send`, which refuses
-// an agent that is waiting for you.
+// its state, branch, PR, diff size, the last line of its screen and the agent's last answer (else the Markdown the
+// agent wrote, the card's extra). An expanded card shows the conversation read from the screen and a message box
+// (the composer): Enter types the text into the agent's terminal with `hc send`; "Ask update" does the same with the
+// card's request. `hc send` refuses an agent that is waiting for you, and nothing here forces it.
 //
 // Files: ~/.config/herdr-app/data/dashboard/dashboard.json (the cards; cards.json of the old version is read once when
 // it is missing) and cards/<id>.md (each extra, written by the agent). While the view is shown a 1 s ticker binds the
 // agents to the cards, reads the screen of an agent whose state changed (hc read) and the diff size of its folder
 // (git diff --shortstat); the cards folder is watched only then. Shown or not comes from shared("nav.view") (set by
 // dg-nav); without dg-nav the view counts as shown. The model, the parsers and the send's meaning live in cards.js
-// and live.js (tested with bun).
+// chat.js and live.js (tested with bun).
 
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, TextView } from "gpui-base";
@@ -19,12 +20,13 @@ import { WC, header, iconButton, tag, meta, button, style, surface } from "./loo
 import { limited, isBusy } from "./exec-limit.js";
 import {
   parseStore, serializeStore, bindCards, orderCards, layoutRows, toggleExpanded, setRequest, markAsked, gridColumns,
-  askUpdate, STATE_LABEL, NO_ANSWER,
+  askUpdate, sendMessage, sendArgs, STATE_LABEL, NO_ANSWER,
 } from "./cards.js";
+import { parseChat, lastResponse } from "./chat.js";
 import { lastLine, parseShortstat, prFor, forgeOf, taskCounts, usageOf, prRows, summary } from "./live.js";
 
 const exec = limited(hostExec, { max: 2 }); // git calls
-const screen = limited((_c, args) => hc(args), { max: 2 }); // hc read calls, called as ("hc", ["read", address], { on })
+const screen = limited((_c, args) => hc(args), { max: 2 }); // hc read calls, called as ("hc", ["read", "--lines", N, address], { on })
 
 const VIEW = "dashboard";
 const PAD = 14;
@@ -34,6 +36,9 @@ const SCREEN_MS = 10_000; // a changed `seq` re-reads the screen at most this of
 const DIFF_MS = 30_000; // the diff size of a folder is read again after this long
 const SIDE_ROWS = 5;
 const EXTRA_MAX = 20_000; // characters of the Markdown extra drawn
+const HISTORY_LINES = 300; // history lines read above the screen, for the conversation
+const MAX_COMPOSERS = 8; // message boxes (InputStates) made in init, lent to expanded cards
+const SHOWN_MESSAGES = 20; // newest messages drawn on an expanded card
 
 const stop = (_e, cx) => cx.stop_propagation();
 const onOf = (machine) => (typeof machine === "string" && machine ? machine : null);
@@ -50,7 +55,7 @@ export default class Dashboard extends View {
     this.bound = []; // [{ card, agent }] in urgency order, as of the last tick
     this.extras = new Map(); // card id -> the Markdown the agent wrote
     this.status = new Map(); // card id -> { sending, error }
-    this.live = new Map(); // card id -> { status, seq, readAt, reading, line }
+    this.live = new Map(); // card id -> { status, seq, readAt, reading, line, chat }
     this.diffs = new Map(); // `${on}\0${folder}` -> { sig, at, running, stat }
     this.width = 0;
     this.editing = null; // card id whose request is in the composer strip
@@ -58,6 +63,13 @@ export default class Dashboard extends View {
     // The one composer strip: InputState.new cannot run in render, so it is made here.
     this.input = InputState.new({ placeholder: "What should the agent report on this card?" });
     this.input.on("submit", (_e, cx) => this.saveRequest(cx));
+    // The message boxes: a pool, because InputState.new cannot run in render or after an await, and a card saved as expanded gets no click.
+    this.pool = Array.from({ length: MAX_COMPOSERS }, (_, i) => {
+      const s = InputState.new({ placeholder: "Message the agent (Enter sends)" });
+      s.on("submit", (_e, cx) => this.sendFrom(i, cx));
+      return s;
+    });
+    this.slots = new Map(); // card id -> index in the pool
     if (checking()) return;
     this.offSleep = exec.useSleep((ms) => cx.sleep(ms));
     this.offScreenSleep = screen.useSleep((ms) => cx.sleep(ms));
@@ -122,9 +134,28 @@ export default class Dashboard extends View {
       if (r.dropped.length) cx.spawn(() => Promise.all(r.dropped.map((id) => fs.unlink(this.bodyPath(id)).catch(() => {}))));
     }
     this.bound = orderCards(r.bound);
+    this.lend();
     this.poll(cx, now);
-    const sig = JSON.stringify([this.bound.map((b) => [b.card.id, b.agent.status, b.card.spaceName, b.card.label]), this.model(now), this.error]);
+    const sig = JSON.stringify([this.bound.map((b) => [b.card.id, b.agent.status, b.card.spaceName, b.card.label]), [...this.slots], this.model(now), this.error]);
     if (sig !== this.sig || ++this.ticks % 30 === 0) { this.sig = sig; cx.notify(); }
+  }
+
+  // A slot whose card is gone or collapsed is freed (and its box cleared); each expanded card without one takes the lowest free index.
+  lend() {
+    const open = new Set(this.bound.filter((b) => b.card.expanded).map((b) => b.card.id));
+    for (const [id, i] of [...this.slots]) {
+      if (open.has(id)) continue;
+      this.slots.delete(id);
+      this.pool[i].set_value("");
+    }
+    const used = new Set(this.slots.values());
+    for (const b of this.bound) {
+      if (!b.card.expanded || this.slots.has(b.card.id)) continue;
+      const free = this.pool.findIndex((_p, i) => !used.has(i));
+      if (free < 0) break;
+      used.add(free);
+      this.slots.set(b.card.id, free);
+    }
   }
 
   // The agent's space machine ("" = local) and the folder and branch of its own pane.
@@ -171,8 +202,11 @@ export default class Dashboard extends View {
     l.seq = agent.seq;
     cx.spawn(async (cx) => {
       try {
-        const r = await screen("hc", ["read", agent.address], { on });
-        if (r?.code === 0) l.line = lastLine(r.stdout);
+        const r = await screen("hc", ["read", "--lines", String(HISTORY_LINES), agent.address], { on });
+        if (r?.code === 0) {
+          l.line = lastLine(r.stdout);
+          l.chat = parseChat(r.stdout);
+        }
       } catch (e) {
         if (isBusy(e)) l.status = null;
       }
@@ -279,6 +313,8 @@ export default class Dashboard extends View {
 
   toggle(id, cx) {
     const open = toggleExpanded(this.saved.filter((c) => c.expanded).map((c) => c.id), id);
+    const l = this.live.get(id);
+    if (l) l.status = null; // read again at once, so the conversation is there
     this.mutate(cx, this.saved.map((c) => (c.id === id ? { ...c, expanded: open.includes(id) } : c)));
   }
 
@@ -314,11 +350,30 @@ export default class Dashboard extends View {
     this.status.set(id, { sending: true, error: null });
     cx.notify();
     cx.spawn(async (cx) => {
-      const res = await askUpdate({ ...card, title: this.titleOf(card) }, this.bodyPath(id), address, (terminal, prompt) => hc(["send", terminal, prompt]));
+      const res = await askUpdate({ ...card, title: this.titleOf(card) }, this.bodyPath(id), address, (terminal, text) => hc(sendArgs(terminal, text)));
       this.status.set(id, { sending: false, error: res.ok ? null : res.error });
       if (res.ok) {
         this.saved = markAsked(this.saved, id, Date.now());
         await this.queueSave(this.saved);
+      }
+      cx.notify();
+    });
+  }
+
+  // Enter in the box of pool slot i: send its text to the card's agent. The text stays on an error; a refusal shows in the meta line.
+  sendFrom(i, cx) {
+    const id = [...this.slots].find(([, j]) => j === i)?.[0];
+    if (!id || this.status.get(id)?.sending) return;
+    const address = this.bound.find((b) => b.card.id === id)?.agent.address ?? null;
+    this.status.set(id, { sending: true, error: null });
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const res = await sendMessage(address, this.pool[i].value(), (terminal, text) => hc(sendArgs(terminal, text)));
+      this.status.set(id, res.error == null ? { sending: false, error: null } : { sending: false, error: res.error });
+      if (res.ok) {
+        if (this.slots.get(id) === i) this.pool[i].set_value("");
+        const l = this.live.get(id);
+        if (l) l.status = null;
       }
       cx.notify();
     });
@@ -354,6 +409,22 @@ export default class Dashboard extends View {
       .child(tag(t, `Usage ${sum.usage == null ? "—" : `${Math.round(sum.usage)}%`}`, sum.usage >= 80 ? t.ansi1 : t.muted));
 
     // ---- agent card ----
+    // One div per line, monospace: an empty line is a space (no mod relies on \n inside a div).
+    const rowsOf = (text, size, color) => text.split("\n").map((ln) => div().text_size(size).text_color(color).font_family(font).child(ln === "" ? " " : ln));
+    const conversation = (id, chat) => {
+      const msgs = chat?.messages ?? [];
+      if (!msgs.length) return v_flex().flex_none().gap(2).children(rowsOf(chat?.tail ?? "", 11.5, t.dim));
+      const shown = msgs.slice(-SHOWN_MESSAGES);
+      return v_flex().id(`chat-${id}`).flex_none().gap(6)
+        .when(msgs.length > shown.length, (el) => el.child(div().text_size(11).text_color(t.dim).child(`${msgs.length - shown.length} earlier messages`)))
+        .children(shown.map((m) => m.role === "you"
+          ? v_flex().bg(t.background).rounded(s.r(7)).px(8).py(4).gap(2)
+            .child(div().text_size(11).text_color(t.muted).child("You"))
+            .children(rowsOf(m.text, 12, t.foreground))
+          : m.role === "tool"
+            ? div().truncate().text_size(11).text_color(t.dim).font_family(font).child(m.text)
+            : v_flex().children(rowsOf(m.text, 12, t.foreground))));
+    };
     const agentCard = (b, w) => {
       const c = byId.get(b.card.id) ?? b.card;
       const a = b.agent;
@@ -368,6 +439,8 @@ export default class Dashboard extends View {
       const diff = this.diffs.get(`${onOf(machine) ?? ""}\u0000${pane?.cwd}`)?.stat;
       const extra = this.extras.get(c.id);
       const hasExtra = typeof extra === "string" && extra.trim() !== "";
+      const answer = lastResponse(l.chat?.messages ?? []);
+      const slot = this.slots.get(c.id);
       const metaText = st.sending ? "Sending…" : st.error ? st.error
         : [STATE_LABEL[a.status] ?? a.status, span(a.since), open && c.askedAt ? `asked ${span(c.askedAt)} ago` : null].filter(Boolean).join(" · ");
       const tags = [];
@@ -382,7 +455,16 @@ export default class Dashboard extends View {
         .child(div().flex_none().truncate().text_size(11).text_color(st.error ? t.ansi1 : t.dim).child(metaText))
         .when(tags.length > 0, (el) => el.child(h_flex().flex_none().flex_wrap().gap(4).items_center().children(tags)))
         .when(Boolean(l.line), (el) => el.child(div().flex_none().truncate().text_size(11).text_color(t.dim).font_family(font).child(l.line)))
-        .when(hasExtra, (el) => el.child(div().flex_none().when(!open, (e) => e.max_h(96).overflow_hidden())
+        .when(!open && answer !== "", (el) => el.child(div().flex_none().max_h(96).overflow_hidden().children(rowsOf(answer, 11.5, t.foreground))))
+        .when(open, (el) => el.child(conversation(c.id, l.chat)))
+        .when(open, (el) => el.child(slot == null
+          ? div().flex_none().text_size(11).text_color(t.dim).child("Collapse another card to message this one")
+          : h_flex().id(`msg-${c.id}`).flex_none().h(s.field).px(8).items_center().rounded(s.r(7)).border_1()
+            .border_color(st.sending ? t.accent : t.input).bg(t.background)
+            .on_mouse_down("left", stop)
+            .on_key_down((e, cx) => { if (e.key === "escape") { this.pool[slot].set_value(""); this.pool[slot].blur(); cx.stop_propagation(); } })
+            .child(Input.new(this.pool[slot]).w_full().text_size(12.5).text_color(t.foreground))))
+        .when((open || answer === "") && hasExtra, (el) => el.child(div().flex_none().when(!open, (e) => e.max_h(96).overflow_hidden())
           .child(TextView.markdown(`md-${c.id}`, extra.slice(0, EXTRA_MAX)).text_size(12).text_color(t.foreground))))
         .when(open && !hasExtra, (el) => el.child(div().flex_none().text_size(12).text_color(t.dim).child(NO_ANSWER)))
         .when(open, (el) => el

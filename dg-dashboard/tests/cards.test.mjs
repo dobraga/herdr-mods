@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  newId, setRequest, markAsked, gridColumns, askPrompt, askUpdate,
+  newId, setRequest, markAsked, gridColumns, askPrompt, askUpdate, sendMessage, sendArgs,
   DEFAULT_REQUEST, WAITING, NO_AGENT,
   parseStore, serializeStore, bindCards, orderCards, layoutRows, toggleExpanded, labelOf, STATE_LABEL,
 } from "../mods/dg-dashboard/cards.js";
@@ -65,6 +65,25 @@ test("askUpdate: a null address is No agent and sends nothing; a failed start re
   assert.equal(called, false);
   const boom = async () => { throw new Error("hc not found"); };
   assert.deepEqual(await askUpdate(card1(), "/p", "t1", boom), { ok: false, error: "hc not found" });
+});
+
+test("sendMessage: sends the trimmed text once; blank text sends nothing", async () => {
+  const calls = [];
+  const send = async (...args) => { calls.push(args); return { code: 0 }; };
+  assert.deepEqual(await sendMessage("t1", "  hello  ", send), { ok: true });
+  assert.deepEqual(calls, [["t1", "hello"]]);
+  assert.deepEqual(await sendMessage("t1", "   ", send), { ok: false, error: null });
+  assert.equal(calls.length, 1);
+});
+
+test("sendMessage: a refusal is Agent is waiting for you; a null address is No agent", async () => {
+  assert.deepEqual(await sendMessage("t1", "hi", async () => ({ code: 1 })), { ok: false, error: WAITING });
+  assert.deepEqual(await sendMessage(null, "hi", async () => ({ code: 0 })), { ok: false, error: NO_AGENT });
+  assert.deepEqual(await sendMessage("t1", "hi", async () => { throw new Error("boom"); }), { ok: false, error: "boom" });
+});
+
+test("sendArgs: the text goes after -- so a leading dash is never a flag", () => {
+  assert.deepEqual(sendArgs("t1", "--force hello"), ["send", "t1", "--", "--force hello"]);
 });
 
 // ---- store v2 ----

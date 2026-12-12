@@ -1,5 +1,5 @@
 // The dashboard model, pure (tested with bun): the saved cards and how they follow the agents, their order, the
-// rows they are laid out in, the prompt that asks an agent for an update, and what a send's result means.
+// rows they are laid out in, the prompt that asks an agent for an update, the arguments of a send and what its result means.
 // main.js draws it, stores it and runs the send.
 //
 // Store (dashboard.json): { version: 2, cards: [{ id, space, spaceName, label, request, expanded, askedAt?, updatedAt }] }.
@@ -39,17 +39,25 @@ export const gridColumns = (width) => Math.min(MAX_COLUMNS, Math.max(1, Math.flo
 export const askPrompt = (card, path) =>
   `Dashboard card "${card.title}" (${card.id}): ${card.request}. Write the answer as short Markdown, at most ${BODY_LINES} lines, to ${path}, replacing the file. Reply "done" in chat.`;
 
-// Ask an agent for an update. `address` is the bound agent's terminal address (null: no live agent). `send(address, prompt)` is the
-// program call (main.js passes one that runs hc send, which types only into an agent that is not blocked); it resolves to {code, stdout, stderr}.
-// Returns {ok: true} or {ok: false, error}: no address is "No agent"; a refused send (non-zero exit) is "Agent is waiting for you",
-// unless the program could not start.
-export async function askUpdate(card, path, address, send) {
+// `hc send` arguments: the text goes after `--` so a text that starts with a dash is never read as a flag.
+export const sendArgs = (address, text) => ["send", address, "--", text];
+
+// Type free text into an agent's terminal. `address` is the bound agent's terminal address (null: no live agent). `send(address, text)`
+// is the program call (main.js passes one that runs hc send, which types only into an agent that is not blocked); it resolves to
+// {code, stdout, stderr}. Returns {ok: true} or {ok: false, error}: blank text sends nothing (error null); no address is "No agent";
+// a refused send (non-zero exit) is "Agent is waiting for you", unless the program could not start.
+export async function sendMessage(address, text, send) {
+  const body = String(text ?? "").trim();
+  if (!body) return { ok: false, error: null };
   if (!address) return { ok: false, error: NO_AGENT };
   let r;
-  try { r = await send(address, askPrompt(card, path)); } catch (e) { return { ok: false, error: String(e?.message ?? e).slice(0, 200) }; }
+  try { r = await send(address, body); } catch (e) { return { ok: false, error: String(e?.message ?? e).slice(0, 200) }; }
   if (r?.code === 0) return { ok: true };
   return { ok: false, error: WAITING };
 }
+
+// Ask an agent for an update: sendMessage with the card's prompt.
+export const askUpdate = (card, path, address, send) => sendMessage(address, askPrompt(card, path), send);
 
 // ---- Store v2 (D1, D2, D6): cards follow the agent by space and label, not by terminal address. ----
 
