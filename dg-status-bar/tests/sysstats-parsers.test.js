@@ -25,3 +25,12 @@ test("pollDelay backs off and is capped", () => {
   expect(pollDelay(3, 1000)).toBe(8000);
   expect(pollDelay(30, 1000)).toBe(300000);
 });
+
+test("applySettings survives null/array JSON and does not read null or '' as a 0 threshold", async () => {
+  const { applySettings, cfg } = await import("../mods/dg-status-bar/usage-settings.js");
+  for (const raw of ["null", "5", "[]", "{", ""]) { applySettings(raw); expect(cfg.warn).toBe(60); expect(cfg.critical).toBe(90); }
+  applySettings('{"warn":null,"critical":"","ctxWarn":null}');
+  expect([cfg.warn, cfg.critical, cfg.ctxWarn]).toEqual([60, 90, 60]);
+  applySettings('{"warn":50,"critical":80}');
+  expect([cfg.warn, cfg.critical]).toEqual([50, 80]);
+});

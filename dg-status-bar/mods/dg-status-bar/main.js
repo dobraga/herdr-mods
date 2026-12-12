@@ -109,6 +109,8 @@ async function fetchClaudeUsage(on) {
       return { error: "Claude OAuth token expired (run claude)", tier: oauth.subscriptionType ?? null };
     }
     const res = await fetch(CLAUDE_USAGE_URL, {
+      // a stalled connection must not leave `refreshing` set for ever (no refresh would run again)
+      ...(typeof AbortSignal?.timeout === "function" ? { signal: AbortSignal.timeout(15000) } : {}),
       headers: {
         Authorization: `Bearer ${oauth.accessToken}`,
         "anthropic-beta": "oauth-2025-04-20",

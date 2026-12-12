@@ -73,7 +73,11 @@ export default class TabsFolders extends View {
     if (this.moving) return;
     this.moving = true;
     const labeled = [];
-    const label = (list, tab) => Promise.all(list.map((t) => hc(["label", t, `herdr.tab=${tab}`])));
+    const label = async (list, tab) => {
+      const rs = await Promise.all(list.map((t) => hc(["label", t, `herdr.tab=${tab}`])));
+      const bad = rs.find((r) => r && r.code !== 0);
+      if (bad) throw new Error((bad.stderr || bad.stdout || "hc label failed").trim());
+    };
     try {
       for (let tries = 0; ; tries++) {
         const r = await rpc("doc.get", { name: "herdr-app" });
