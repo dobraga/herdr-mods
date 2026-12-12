@@ -18,7 +18,9 @@ import { highlight } from "./highlight.js";
 import { assignIds, availableVars, insertionFor, validateWorkflow, soleStep } from "./workflows.js";
 import { canvasModel, centerPct, edgesBetween, newDraft, normalizeParallel, keepLayer, insertAt, layerEnd, problemsByNode } from "./graph.js";
 import { DETECT_SCRIPT, parseRecords, detect } from "./detect.js";
-import { parseStore, needsBackup, serializeStore, newId, slug, tasksFor, upsert, remove, scheduled, isPinnedScript, togglePinScript } from "./store.js";
+import { parseStore, isCorrupt, needsBackup, serializeStore, newId, slug, tasksFor, upsert, remove, scheduled, isPinnedScript, togglePinScript } from "./store.js";
+
+const READ_FAILED = Symbol("read failed"); // a failed read is not an empty store
 
 const PRESETS = [
   ["Hourly", "0 * * * *"],
@@ -263,17 +265,20 @@ export default class Tasks extends View {
     const current = () => this.folder === folder && this.spaceId === space && this.on === on;
     try {
       const [storeText, gitRoot, scripts, settingsText] = await Promise.all([
-        on ? readOn(exec, on, `${TASKS_REL}/tasks.json`).catch(() => "") : readTextFile(this.cmdFile).catch(() => ""),
+        on ? readOn(exec, on, `${TASKS_REL}/tasks.json`).catch(() => READ_FAILED) : readTextFile(this.cmdFile).catch(() => ""),
         folder ? exec("git", ["rev-parse", "--show-toplevel"], { cwd: folder, on }).then((r) => (r.code === 0 ? r.stdout.trim() || null : null)).catch(() => null) : null,
         folder ? exec("sh", ["-c", DETECT_SCRIPT, "detect", folder], { on }).then((r) => detect(parseRecords(r.stdout))).catch(() => []) : [],
         on ? readOn(exec, on, `${TASKS_REL}/settings.json`).catch(() => "") : readTextFile(`${appHome()}/data/tasks/settings.json`).catch(() => ""),
       ]);
       try { this.settings = JSON.parse(settingsText || "{}"); } catch { this.settings = {}; }
-      const store = parseStore(storeText ?? "");
+      const unreadable = storeText === READ_FAILED || isCorrupt(storeText);
+      const store = parseStore(unreadable ? "" : storeText ?? "");
       if (!current()) { this.again = true; return; }
       this.store = store;
-      this.storeRaw = storeText ?? "";
-      this.storeOn = on;
+      this.storeRaw = unreadable ? "" : storeText ?? "";
+      // An unreadable or corrupt store is never saved over: storeOn stays unset, so saveStore refuses.
+      this.storeOn = unreadable ? null : on;
+      this.storeProblem = unreadable ? (storeText === READ_FAILED ? "Could not read the tasks file on this machine; nothing will be saved until it can." : "tasks.json is not valid JSON; it was left as it is and nothing will be saved over it. Fix or remove it.") : null;
       this.gitRoot = gitRoot;
       this.scripts = scripts;
       if (folder) this.cache.set(JSON.stringify([on, folder]), { gitRoot, scripts });
@@ -394,7 +399,7 @@ export default class Tasks extends View {
     cx.spawn(async (cx) => {
       try {
         this.store = mutate(this.store);
-        await this.saveStore();
+        if (!(await this.saveStore())) throw new Error(this.storeProblem || "The task list of this machine has not loaded yet; try again.");
         this.note = null;
       } catch (e) { this.note = String(e?.message ?? e); }
       await this.refresh(cx);
@@ -769,7 +774,7 @@ export default class Tasks extends View {
     return panel(t, { id: "tasks" }).text_color(t.foreground).text_size(13).track_focus(this.handle)
       .child(this.header(t, cx))
       .when(Boolean(this.list && !this.list.scheduler), (el) => el.child(this.banner(t, cx)))
-      .when(Boolean(this.error || this.note), (el) => el.child(div().px(14).py(6).text_size(12).text_color(t.ansi1).child(this.error || this.note)))
+      .when(Boolean(this.error || this.note || this.storeProblem), (el) => el.child(div().px(14).py(6).text_size(12).text_color(t.ansi1).child(this.error || this.note || this.storeProblem)))
       .child(div().id("tasks-body").flex_1().min_h(0).overflow_y_scrollbar().child(body));
   }
 
