@@ -84,7 +84,7 @@ export function assignIds(steps) {
   return out;
 }
 
-const ENV_MAX = 100 * 1024;
+const ENV_MAX = 32 * 1024; // each variable; the whole environment must stay under the OS limit (about 2 MB)
 
 /** The environment variable a command step reads a result from. */
 export const envName = (id, field) => `HERDR_${String(id).toUpperCase()}_${String(field).toUpperCase()}`;

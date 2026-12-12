@@ -158,11 +158,13 @@ export async function executeTask(rawTask: Task, ctx: ExecCtx = {}): Promise<Exe
     return { ...o };
   }, { from: ctx.from ? Math.max(0, steps.findIndex((s) => s.id === ctx.from)) : 0, seed: ctx.seed, approve: ctx.approve });
   const failed = res.steps.find((s: any) => s.status === "failed");
+  // A retry that keeps an earlier failed step (onFailure "continue") is still a failed run: say so instead of exit 0 with no error.
+  const keptFailed = !failed && res.status === "failed";
   return {
     status: res.status,
-    exit_code: failed?.result?.exit_code ?? 0,
+    exit_code: failed?.result?.exit_code ?? (keptFailed ? 1 : 0),
     seconds: seconds(),
-    error: failed ? (one ? failed.result?.error ?? (is(one, "prompt") ? "the agent failed" : undefined) : `step ${failed.id} failed${failed.result?.error ? `: ${failed.result.error}` : ""}`) : undefined,
+    error: keptFailed ? "a step that failed earlier (kept from the previous run) still counts as failed" : failed ? (one ? failed.result?.error ?? (is(one, "prompt") ? "the agent failed" : undefined) : `step ${failed.id} failed${failed.result?.error ? `: ${failed.result.error}` : ""}`) : undefined,
     // A one-step workflow shows that step's output (a prompt's answer); a longer one shows the step outline.
     tail: one ? tailOf(res.steps[0]?.result?.response || (res.steps[0]?.result ? outputTail(res.steps[0].result) : "")) : tailOf(res.steps.map((s: any) => `[${s.id}] ${s.status}${s.reason ? ` (${s.reason})` : ""}`).join("\n")),
     steps: res.steps.map((s: any) => ({

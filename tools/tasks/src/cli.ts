@@ -96,7 +96,10 @@ async function runNow(task: Task, o: { from?: string; retryOf?: string; approve?
     ...(approve ? { approve: from } : {}),
   });
   if (results) writeRunResults(p.runs, run_id, { results, worktree: res.worktree, branch: res.branch });
-  append(p.history, { run_id, task: task.id, name: task.name, ...res, ...(output ? { output_file: writeRunDocument(p.runs, run_id, output) } : {}) });
+  // An approval continues the waiting run under its own id: keep the document of the steps that ran before it.
+  let doc = output;
+  if (doc && approve) { try { doc = `${readFileSync(`${p.runs}/${run_id}.md`, "utf8").trimEnd()}\n\n---\n\n## After approval\n\n${doc}`; } catch {} }
+  append(p.history, { run_id, task: task.id, name: task.name, ...res, ...(doc ? { output_file: writeRunDocument(p.runs, run_id, doc) } : {}) });
   if (o.wait) json({ run_id, ...res });
   process.exit(res.status === "done" || res.status === "waiting" ? 0 : 1);
 }

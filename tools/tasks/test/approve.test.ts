@@ -96,3 +96,13 @@ test("an empty claim file is held while fresh", () => {
     const again = cli("run", "w", "--from", "s2", "--retry-of", run_id, "--approve", "--wait");
     expect(again.stderr).toContain("already being approved");
 });
+
+test("a retry that keeps a failed continue-step ends failed with an error and a non-zero exit", async () => {
+  const { executeTask } = await import("../src/exec.ts");
+  const task: any = { id: "t", name: "t", folder: process.cwd(), kind: "workflow", steps: [{ id: "s1", kind: "command", command: "exit 3", onFailure: "continue" }, { id: "s2", kind: "command", command: "true" }] };
+  const first = await executeTask(task, {});
+  const r = await executeTask(task, { from: "s2", seed: first.results });
+  expect(r.status).toBe("failed");
+  expect(r.exit_code).not.toBe(0);
+  expect(r.error).toBeTruthy();
+});

@@ -80,7 +80,7 @@ export function setPaused(file: string, id: string, paused: boolean): boolean {
 export interface OwnSpec { folder: string; tasks: any[] }
 
 /** Fields a mod owns and overwrites on every sync; everything else (schedule, paused, catchUpMinutes, ...) is the user's once the task exists. */
-export const MANAGED_FIELDS = ["name", "kind", "command", "prompt", "agent", "permission", "workspace", "steps"] as const;
+export const MANAGED_FIELDS = ["name", "kind", "command", "prompt", "agent", "permission", "workspace", "model", "effort", "cwd", "steps"] as const;
 
 /**
  * Pure: the store after a mod syncs the tasks it owns (ids starting `<owner>.`). Upserts spec.tasks under folders[spec.folder],
