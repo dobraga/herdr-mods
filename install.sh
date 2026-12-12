@@ -26,7 +26,7 @@ main() {
     esac
   done
   local named=${#names[@]}
-  [ "${#names[@]}" -gt 0 ] || mapfile -t names < <(list_mods)
+  if [ "${#names[@]}" -eq 0 ]; then while IFS= read -r n; do names+=("$n"); done < <(list_mods); fi # (mapfile needs bash 4; macOS has 3.2)
   if [ "$uninstall" -eq 1 ]; then uninstall_all "$named" "${names[@]}"; return 0; fi
 
   # Check every name first: an unknown one must not leave the others half installed.
@@ -117,18 +117,25 @@ own_tasks() {
     || echo "  $name: herdr-tasks own failed" >&2
 }
 
+# True when the symlink $1 points into this checkout: another clone's links are not ours to remove.
+ours() { [ -L "$1" ] && case "$(readlink "$1")" in "$root"/*) return 0 ;; esac; return 1; }
+
 uninstall_all() {
   local named="$1"; shift
+  local removed_tasks=0
   for name in "$@"; do
-    if [ -L "$home/mods/$name" ]; then
+    if ours "$home/mods/$name"; then
       rm "$home/mods/$name" && echo "  unlinked $name"
       own_tasks "$name" remove
+      [ "$name" = dg-tasks ] && removed_tasks=1
+    elif [ -L "$home/mods/$name" ]; then
+      echo "  kept $name: it links to another checkout ($(readlink "$home/mods/$name"))"
     fi
   done
   # The layouts go only on a full uninstall: naming some mods must not pull the layout from under the others.
   for lname in dg-workbench-layout dg-workbench-layout-rail dg-workbench-layout-panel; do
     [ "$named" -eq 0 ] || break
-    if [ -L "$home/layouts/$lname.json" ]; then
+    if ours "$home/layouts/$lname.json"; then
       rm "$home/layouts/$lname.json" && echo "  unlinked layout $lname"
     fi
   done
@@ -139,9 +146,9 @@ uninstall_all() {
     esac
   fi
   # The scheduler goes only when the tasks mod does
-  if printf '%s\n' "$@" | grep -qx dg-tasks && [ -x "$tasks_dir/bin/herdr-tasks" ] && command -v bun > /dev/null 2>&1; then
+  if [ "$removed_tasks" -eq 1 ] && [ -x "$tasks_dir/bin/herdr-tasks" ] && command -v bun > /dev/null 2>&1; then
     "$tasks_dir/bin/herdr-tasks" service uninstall || true
-    if [ -L "$HOME/.local/bin/herdr-tasks" ]; then rm "$HOME/.local/bin/herdr-tasks"; fi
+    if ours "$HOME/.local/bin/herdr-tasks"; then rm "$HOME/.local/bin/herdr-tasks"; fi
   fi
 }
 

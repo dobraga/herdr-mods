@@ -6,7 +6,12 @@ set -euo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 FH="${1:-/dev/shm/fh}"
 real_home="$HOME"
-case "$FH" in /dev/shm/*|/tmp/*) ;; *) echo "refusing to rm -rf $FH: the fake home must be under /dev/shm or /tmp" >&2; exit 1 ;; esac
+while [ "$FH" != "/" ] && [ "${FH%/}" != "$FH" ]; do FH="${FH%/}"; done # "/tmp/" and "/tmp//" are "/tmp"
+case "$FH" in
+  *..*) echo "refusing to rm -rf $FH: no .. in the path" >&2; exit 1 ;;
+  /dev/shm/?*|/tmp/?*) ;; # a folder under them, never /tmp or /dev/shm itself
+  *) echo "refusing to rm -rf $FH: the fake home must be a folder under /dev/shm or /tmp" >&2; exit 1 ;;
+esac
 rm -rf "$FH"
 mkdir -p "$FH/.config/herdr-app/layouts" "$FH/.config/herdr-app/mods" "$FH/.local/bin" "$FH/.local/share"
 
