@@ -25,15 +25,15 @@ export function prTotals(forgeState, profile = null) {
   return out;
 }
 
-// {attention, review, failingCi, changesRequested}. `attention` = the distinct PRs with any of the three, so a PR with failing CI and
+// {attention, total, review, failingCi, changesRequested}. `attention` = the distinct PRs with any of the three, so a PR with failing CI and
 // changes requested counts once. Without `forgeState.prs` it is the largest of the three totals (a lower bound that is above 0
 // exactly when any total is).
 export function prAttention(forgeState, profile = null) {
-  const { review, failingCi, changesRequested } = prTotals(forgeState, profile);
+  const { total, review, failingCi, changesRequested } = prTotals(forgeState, profile);
   let attention = Math.max(review, failingCi, changesRequested);
   if (Array.isArray(forgeState?.prs)) {
     const scoped = profile && forgeState.summaryByProfile?.[profile] ? forgeState.prs.filter((p) => p?.profileId === profile) : forgeState.prs;
     attention = scoped.filter((p) => (p?.isReviewRequested && !p?.isMine) || p?.ciState === "failure" || p?.reviewState === "changes_requested").length;
   }
-  return { attention, review, failingCi, changesRequested };
+  return { attention, total, review, failingCi, changesRequested };
 }

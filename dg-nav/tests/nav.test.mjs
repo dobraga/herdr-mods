@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   ITEMS, SIDE_IDS, PAGE_IDS, CAPS, panelOf, groupOf, initialState, parseCommand, reduce, layoutOps,
-  focusChanged, stateFromLayout, navView, sameView, tooltipOf, itemOf, inboxBadge, prsBadge, spacesBadge, usageCritical,
+  focusChanged, stateFromLayout, navView, sameView, tooltipOf, itemOf, inboxBadge, spacesBadge, usageCritical,
   SHAPES, shapeOf, itemsOf, STRIP_WIDTH, pagesOf, hiddenOf, visibleItems,
 } from "../mods/dg-nav/nav.js";
 
@@ -347,14 +347,6 @@ test("usageCritical: only a usage item at level critical", () => {
   assert.equal(usageCritical({ usage: [] }), false);
   assert.equal(usageCritical({ usage: [{ level: "warning" }] }), false);
   assert.equal(usageCritical({ usage: [{ level: "warning" }, { level: "critical" }] }), true);
-});
-
-test("prsBadge: prs.count.attention; missing or zero is no badge", () => {
-  assert.equal(prsBadge({ attention: 2 }), 2);
-  assert.equal(prsBadge({ attention: 0, review: 3 }), 0);
-  assert.equal(prsBadge(undefined), 0);
-  assert.equal(prsBadge(null), 0);
-  assert.equal(prsBadge({ attention: "2" }), 0);
 });
 
 test("spacesBadge: agents.attention.count unless the Spaces panel is on screen", () => {

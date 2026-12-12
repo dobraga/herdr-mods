@@ -16,7 +16,7 @@ A column drawn by look.js `panel(t, { id: "rail" })` (Frame and Surface from the
   - The shown page icon: foreground color and the bar.
 - **Badges** (absolute, top right of the cell). The pill is 14px high (`min_w(14).h(14).px(3)`), red (`ansi1`), corner `style().r(7)` (follows the Style page corners), 9.5px semibold `background` text, drawn when its count is above 0:
   - Spaces: `spacesBadge(shared("agents.attention"), state)` = `agents.attention.count`, 0 while `side` is `spaces`, the side bar is open and Terminals is shown.
-  - Git: `prsBadge(shared("prs.count"))` = `prs.count.attention`.
+  - Git: none (the open-PR count `prs.count.total` is the red pill on the PRs chip).
   - Inbox: `inboxBadge(shared("inbox.count"))` = `needsYou + alerts`.
   - Usage: a 7px red dot when any `status.signals.usage[].level` is `critical`.
 
@@ -67,7 +67,7 @@ State (`nav.js`) = `{side, git, page, pages, collapsed, focus}`. `side` is a sid
 Files in `mods/dg-nav/`:
 - `mod.json`: `{ "place": "none", "title": "Rail" }`.
 - `main.js`: the `Rail` view (default export): the icons and pins, the command loop (`close` resolved here), the 500 ms timer, `rail.state`.
-- `nav.js`: pure: `ITEMS` (`{id, label, kind: "side"|"page", key, icon}` in rail order: spaces, files, git, tasks, inbox, dashboard, usage, skills), `SIDE_IDS` (the side ids, not the rail items: `spaces`, `files`, `changes`, `prs`, `tasks`, `inbox`), `GIT_IDS`, `PAGE_IDS`, `itemOf`, `groupOf`, `CAPS`, `DEFAULT_WIDTH`, `SHAPES`, `pagesOf`, `shapeOf`, `itemsOf`, `hiddenOf`, `visibleItems`, `STRIP_WIDTH`, `panelOf`, `initialState`, `parseCommand`, `reduce`, `layoutOps`, `focusChanged`, `findNode`, `stateFromLayout`, `navView`, `sameView`, `tooltipOf`, `inboxBadge`, `prsBadge`, `spacesBadge`, `usageCritical`.
+- `nav.js`: pure: `ITEMS` (`{id, label, kind: "side"|"page", key, icon}` in rail order: spaces, files, git, tasks, inbox, dashboard, usage, skills), `SIDE_IDS` (the side ids, not the rail items: `spaces`, `files`, `changes`, `prs`, `tasks`, `inbox`), `GIT_IDS`, `PAGE_IDS`, `itemOf`, `groupOf`, `CAPS`, `DEFAULT_WIDTH`, `SHAPES`, `pagesOf`, `shapeOf`, `itemsOf`, `hiddenOf`, `visibleItems`, `STRIP_WIDTH`, `panelOf`, `initialState`, `parseCommand`, `reduce`, `layoutOps`, `focusChanged`, `findNode`, `stateFromLayout`, `navView`, `sameView`, `tooltipOf`, `inboxBadge`, `spacesBadge`, `usageCritical`.
 - `icons/dashboard.svg`, `icons/usage.svg`, `icons/skills.svg`.
 
 Tests (`bun test dg-nav/tests`): `nav.test.mjs` (the model: actions, Git and `view:git`, open and close of page tabs, layout commands, the Files/Changes tie, `rail.state` as `prev`, focus, badges and pins, tooltips) and `layout.test.mjs` (reads `setup/main-folders-rail.json`, the rail layout, `setup/main-folders.json`, the right-panel layout, and `setup/keys.json`; for the rail layout: root `rail`, `sidebar`, `work`; the rail 44 px pinned, `dg-nav`, `window_drag`; `sidebar` 280 px, min 220, max 480, resizable; `sidebar-body` children and mods; `brand` on `dg-workspace-chrome`; `work` children `tabs`, `views`, `status`, `tabs` 42 px on `dg-tabs` with `window_drag`; `views` children `terminals`, `dashboard`, `usage`, `skills`; `terminals` = `work-body` only; one `dg-changes`; no `nav`, `side`, `panel`, `sidebar-footer`; the `ctrl-space`, `ctrl-w` and `ctrl-shift-w` keys; the gallery copies). They read the layout as JSON, so they pass without the named mods installed.

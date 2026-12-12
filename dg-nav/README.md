@@ -56,7 +56,7 @@ See `layouts/dg-workbench-layout-rail.json` in [dg-workbench-layout](../dg-workb
 - **Marks:** the picked side icon (Git for Changes and PRs) has an accent bar on its left edge while the side bar is open and the terminals are shown, and a lighter color only while folded or under a page; the shown page's icon has the bar. Hover any icon for its name and key.
 - **Badges (pins):**
   - Spaces: a red count of the agents that need you (blocked, or finished and not looked at yet), from `agents.attention`. Hidden while the Spaces panel itself is on screen (picked, side bar open, terminals shown).
-  - Git: a red count of the PRs that need you (review requested, failing CI or changes requested, each PR once), from `prs.count`.
+  - Git: no badge; the PRs chip (in dg-prs and dg-changes) shows the open PR count (`prs.count.total`).
   - Inbox: a red count of the items that need you plus the alerts.
   - Usage: a red dot when a plan limit is critical.
 - **Side bar width:** drag its right edge, from 220 to 480 px. Herdr keeps the width, the picked panel and the fold in `layouts/.state` (seen across layout switches); the rail keeps Files apart from Changes and the last Git side in `localStorage` (`rail.state`). Pages are never restored: the rail starts on the terminals with no page tabs.
