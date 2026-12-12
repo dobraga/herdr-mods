@@ -59,7 +59,11 @@ export async function pruneWorktrees(baseDir: string): Promise<PruneReport> {
     try {
       const dirty = await git(wt.path, "status", "--porcelain");
       if (dirty) { report.kept.push({ path: wt.path, why: "has uncommitted changes" }); continue; }
-      const ahead = Number(await git(wt.path, "rev-list", "--count", `${wt.base}..HEAD`));
+      // Count the task's own branch as well as HEAD: after a `git switch --detach <base>` in the worktree, HEAD alone says "nothing ahead" and the branch (with its commits) would be deleted.
+      const ahead = Math.max(
+        Number(await git(wt.path, "rev-list", "--count", `${wt.base}..HEAD`)),
+        Number(await git(wt.repo, "rev-list", "--count", `${wt.base}..refs/heads/${wt.branch}`).catch(() => "0")),
+      );
       if (ahead > 0) { report.kept.push({ path: wt.path, why: `has ${ahead} commit(s) of its own` }); continue; }
       await git(wt.repo, "worktree", "remove", "--force", wt.path);
       await git(wt.repo, "branch", "-D", wt.branch).catch(() => {});

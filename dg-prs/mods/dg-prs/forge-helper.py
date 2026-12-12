@@ -2174,13 +2174,15 @@ def prepare_worktree(repo_path: str, branch: str) -> dict:
             )
             fetched = fetch_res.returncode == 0
             if fetched:
-                subprocess.run(
+                made = subprocess.run(
                     ["git", "-C", str(repo), "branch", "--", branch, "FETCH_HEAD"],
                     capture_output=True,
                     text=True,
                     timeout=5,
                     check=False,
                 )
+                if made.returncode != 0:
+                    return {"ok": False, "error": (made.stderr or made.stdout or "git branch failed").strip()}
 
         return {
             "ok": True,

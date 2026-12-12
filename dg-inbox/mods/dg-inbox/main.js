@@ -307,7 +307,7 @@ export default class Inbox extends View {
   async classify(a, message) {
     const pid = profileOf({ id: a.space }, shared("space-folders"));
     const c = classifierFor(this.settings, pid);
-    const file = `${this.dir}/tmp-${hash(message)}.txt`;
+    const file = `${this.dir}/tmp-${hash(message)}-${Math.random().toString(36).slice(2, 8)}.txt`; // two classifications of one message must not share (and delete) a file
     try {
       await fs.mkdir(this.dir, { recursive: true });
       await writeTextFile(file, classifyPrompt(message), null).catch(async () => { await exec("rm", ["-f", file]); await writeTextFile(file, classifyPrompt(message), null); });

@@ -92,3 +92,20 @@ test("two worktrees for the same task in the same second do not collide", async 
   expect(a.path).not.toBe(c.path);
   expect(c.branch).toBe("auto/same-20260810090000-2");
 });
+
+test("prune keeps a worktree whose branch has commits even when HEAD was moved back to the base", async () => {
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { execFileSync } = await import("node:child_process");
+  const { createWorktree, pruneWorktrees } = await import("../src/worktree.ts");
+  const r = mkdtempSync(join(tmpdir(), "pr-")), b = mkdtempSync(join(tmpdir(), "prb-"));
+  const g = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "user.email=a@a", "-c", "user.name=a", ...a], { cwd }).toString().trim();
+  g(r, "init", "-q", "."); g(r, "commit", "-q", "--allow-empty", "-m", "i");
+  const wt = await createWorktree(r, "t", b, new Date("2026-08-10T09:00:00Z"));
+  writeFileSync(join(wt.path, "f"), "x"); g(wt.path, "add", "f"); g(wt.path, "commit", "-q", "-m", "work");
+  g(wt.path, "switch", "-q", "--detach", wt.base);
+  const rep = await pruneWorktrees(b);
+  expect(rep.removed).toEqual([]);
+  expect(g(r, "branch", "--list", wt.branch)).toContain(wt.branch);
+});
