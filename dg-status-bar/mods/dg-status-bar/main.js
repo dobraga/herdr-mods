@@ -276,10 +276,10 @@ export default class WorkspaceStatusUsage extends View {
       ]) {
         if (!shared(`${k}.open`) || shared(`${k}.pinned`)) continue;
         const hoverKey = k === "usage" ? "usage.pillHovered" : k === "sys" ? "sys.pillHovered" : "media.hovered";
-        if (pillRect && cardRect) {
+        if (pillRect || cardRect) {
           try {
             const p = globalThis.window.mouse_position();
-            const inside = (r) => p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height;
+            const inside = (r) => r && p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height;
             if (!inside(pillRect) && !inside(cardRect)) {
               setShared(hoverKey, false);
               setShared(`${k}.cardHovered`, false);
@@ -455,7 +455,20 @@ export default class WorkspaceStatusUsage extends View {
     }
   }
 
+  // Only one status-bar card at a time: opening one closes the others, pinned or not.
+  closeOtherCards(keep) {
+    if (keep !== "usage" && shared("usage.open")) this.closeCard();
+    if (keep !== "sys" && shared("sys.open")) this.closeSysCard();
+    if (keep !== "media" && shared("media.open")) this.closeMediaCard();
+  }
+
+  openSysCard() {
+    this.closeOtherCards("sys");
+    setShared("sys.open", true);
+  }
+
   openMediaCard() {
+    this.closeOtherCards("media");
     setShared("media.open", true);
   }
 
@@ -544,6 +557,7 @@ export default class WorkspaceStatusUsage extends View {
   }
 
   openCard() {
+    this.closeOtherCards("usage");
     setShared("usage.open", true);
   }
 
@@ -671,7 +685,7 @@ export default class WorkspaceStatusUsage extends View {
       .on_mouse_move((e) => { this.sysPillRect = e.bounds; })
       .on_hover((hovered, cx) => {
         setShared("sys.pillHovered", hovered);
-        if (hovered) setShared("sys.open", true);
+        if (hovered) this.openSysCard();
         else if (!shared("sys.pinned")) {
           cx.timer.after(260, () => {
             if (!shared("sys.pillHovered") && !shared("sys.cardHovered") && !shared("sys.pinned")) this.closeSysCard();
@@ -680,8 +694,8 @@ export default class WorkspaceStatusUsage extends View {
       })
       .on_click(() => {
         if (!shared("sys.open")) {
+          this.openSysCard();
           setShared("sys.pinned", true);
-          setShared("sys.open", true);
         } else if (shared("sys.pinned")) this.closeSysCard();
         else setShared("sys.pinned", true);
       })
