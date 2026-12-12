@@ -2,7 +2,7 @@
 
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { exec as hostExec, theme, spaces, panes, run, notify, readTextFile, props } from "herdr";
+import { exec as hostExec, theme, spaces, panes, run, notify, readTextFile, props, focused } from "herdr";
 import { TASKS_REL } from "./scope.js";
 import { tasksOn, readOn } from "./machine-io.js";
 import { availableVars, insertionFor, validateWorkflow, soleStep, runsAlone, OPS, FIELD_WORDS, needsValue } from "./workflows.js";
@@ -75,14 +75,38 @@ export const editorMethods = {
       result: null, seq: 0, error: null, openId: null, menu: null, checked: false, saving: false,
     };
     this.preview(cx);
+    this.claimTab();
+    this.baseline = this.snapshot();
     cx.spawn(async (cx) => { await this.loadAgents(); cx.notify(); });
+  },
+
+  // The editor's own tab: the pane's tab when props carry the pane, else the tab that was focused when the editor opened
+  // (tab.new focuses the new tab), kept only while it holds a dg-tasks pane.
+  claimTab() {
+    const pane = props()?.pane;
+    const mine = pane ? panes().find((p) => p.pane === pane)?.tab : null;
+    if (mine) { this.tabId = mine; return; }
+    const tab = focused()?.tab;
+    if (tab && panes().filter((p) => p.tab === tab).length === 1) this.tabId = tab;
+  },
+
+  // Everything the person can change, as one string: compared with the baseline to know about unsaved changes.
+  snapshot() {
+    const f = this.form;
+    return JSON.stringify([f.name.value(), this.stepsOut(f), f.trigger, f.cron.value(), f.at.value(), f.catchUp, f.workspace]);
+  },
+
+  isDirty() {
+    return Boolean(this.form && this.baseline !== undefined && this.snapshot() !== this.baseline);
   },
 
   // Closes the editor's own tab. Without a tab id for this pane it says so and leaves the tab open.
   closeEditor() {
-    const me = panes().find((p) => p.pane === props().pane);
-    if (!me?.tab) { notify({ title: "Could not close this tab", body: "Close it by hand.", level: "warning" }); return; }
-    run("tab.close", { id: me.tab, confirmed: true });
+    if (!this.tabId) this.claimTab();
+    // The person just clicked in this tab, so it is the focused one; the editor is the only pane of its tab.
+    if (!this.tabId) { const tab = focused()?.tab; if (tab && panes().filter((p) => p.tab === tab).length === 1) this.tabId = tab; }
+    if (!this.tabId) { notify({ title: "Could not close this tab", body: "Close it by hand.", level: "warning" }); return; }
+    run("tab.close", { id: this.tabId, confirmed: true });
   },
 
   // One step of the editor. Every text state is made here, once, so switching the kind never makes state while rendering.
@@ -277,6 +301,7 @@ export const editorMethods = {
         // Saved: if the tab stays open (it could not close), a second Save updates this task instead of adding another.
         f.id = task.id;
         f.original = { ...task, folder: target };
+        this.baseline = this.snapshot();
         f.saving = false;
         this.closeEditor();
       } catch (e) {
@@ -410,6 +435,7 @@ export const editorMethods = {
       .when(count > 0, (el) => el.child(div().id("e-problems").flex_none().text_size(12).text_color(t.ansi1)
         .tooltip((problems.workflow ?? []).join("\n") || "Each problem is marked on its card")
         .child(count === 1 ? "1 problem" : `${count} problems`)))
+      .when(this.isDirty(), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child("Unsaved changes")))
       .child(this.button("e-cancel", "Cancel", t, () => this.closeEditor()))
       .child(this.button("e-save", f.saving ? "Saving…" : "Save", t, (cx) => this.save(cx), { solid: true }));
     // The canvas draws the editor's state as a task; the trigger card shows the time as typed.
