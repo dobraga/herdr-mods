@@ -23,7 +23,7 @@ export function ignoreFilter(list) {
 }
 
 function capFiles(list, ignore) {
-  return list.filter(ignoreFilter(ignore)).slice(0, MAX_FILES);
+  return [...new Set(list)].filter(ignoreFilter(ignore)).slice(0, MAX_FILES); // a conflicted file is listed once per stage
 }
 
 export function parseTokens(q) {
@@ -192,7 +192,10 @@ export function cleanPathInput(raw) {
   if (s.length >= 2 && ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'")))) {
     s = s.slice(1, -1).trim();
   }
-  if (s.startsWith("file://")) s = s.slice(7);
+  if (s.startsWith("file://")) {
+    s = s.slice(7);
+    try { s = decodeURIComponent(s); } catch {}
+  }
   return s;
 }
 

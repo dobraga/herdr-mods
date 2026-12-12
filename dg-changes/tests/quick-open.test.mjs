@@ -167,3 +167,9 @@ test("path helpers: cleanPathInput, isDirectPath, splitParent, shortDir", async 
   assert.equal(q.shortDir("/home/u/code", null, "/home/u"), "~/code");
   assert.equal(q.shortDir("/home/u", null, "/home/u"), "~");
 });
+
+test("cleanPathInput decodes a file:// URL", async () => {
+  const { cleanPathInput } = await import("../mods/dg-changes/quick-open.js");
+  assert.equal(cleanPathInput("file:///home/u/my%20dir/a.txt"), "/home/u/my dir/a.txt");
+  assert.equal(cleanPathInput("file:///100%/a.txt"), "/100%/a.txt");
+});

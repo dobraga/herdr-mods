@@ -189,7 +189,7 @@ function mdPrep(text) {
 
 // Splits markdown into blank-line separated blocks, keeping fenced code intact.
 function splitMdBlocks(text) {
-  text = mdPrep(text);
+  text = mdPrep(String(text).replace(/\r\n?/g, "\n")); // "." in the fence regex does not match \r
   const blocks = [];
   let cur = [];
   let fence = null;
@@ -198,7 +198,8 @@ function splitMdBlocks(text) {
     cur = [];
   };
   for (const line of text.split("\n")) {
-    const f = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+    let f = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+    if (f && !fence && f[1][0] === "`" && f[2].includes("`")) f = null; // "```js foo```" is an inline span, not a fence (no backtick in a backtick fence's info string)
     // A fence closes on the same character, at least as long as the opener, with nothing after it
     // (so a ```` block can hold ``` lines).
     const closes = f && fence && f[1][0] === fence[0] && f[1].length >= fence.length && f[2].trim() === "";
