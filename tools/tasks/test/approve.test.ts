@@ -62,3 +62,43 @@ describe("approve", () => {
     expect(history().length).toBe(count);
   });
 });
+
+describe("reject", () => {
+  test("reject ends a waiting run as cancelled", () => {
+    const { cli, history } = setup();
+    const run_id = JSON.parse(cli("run", "w", "--wait").stdout).run_id;
+    const r = cli("reject", run_id, "--step", "s2");
+    expect(r.status).toBe(0);
+    expect(r.stderr).toBe("");
+    expect(JSON.parse(r.stdout)).toEqual({ run_id, status: "cancelled" });
+    const last = history().at(-1);
+    expect(last.status).toBe("cancelled");
+    expect(last.reason).toBe("rejected at step s2");
+    expect(last.seen).toBe(true);
+    expect(last.steps.map((s: any) => `${s.id}:${s.status}:${s.reason ?? ""}`)).toEqual(["s1:done:", "s2:skipped:rejected", "s3:skipped:approval rejected"]);
+    const cur = JSON.parse(cli("history", "--task", "w").stdout);
+    expect(cur).toHaveLength(1);
+    expect(cur[0].status).toBe("cancelled");
+    const again = cli("run", "w", "--from", "s2", "--retry-of", run_id, "--approve", "--wait");
+    expect(again.status).toBe(1);
+    expect(again.stderr).toContain("is not waiting");
+  });
+
+  test("rejecting a run that is not waiting, or at another step, is refused", () => {
+    const { cli, history } = setup();
+    const run_id = JSON.parse(cli("run", "w", "--wait").stdout).run_id;
+    const count = history().length;
+    expect(cli("reject", run_id).stderr).toContain("reject needs --step");
+    const other = cli("reject", run_id, "--step", "s1");
+    expect(other.status).toBe(1);
+    expect(other.stderr).toContain(`run ${run_id} is not waiting at step s1`);
+    expect(cli("reject", "nope", "--step", "s2").stderr).toContain("run nope is not waiting");
+    expect(cli("reject").stderr).toContain("reject needs a run id");
+    expect(history().length).toBe(count);
+    expect(cli("reject", run_id, "--step", "s2").status).toBe(0);
+    expect(history().length).toBe(count + 1);
+    const second = cli("reject", run_id, "--step", "s2");
+    expect(second.status).toBe(1);
+    expect(second.stderr).toContain("is not waiting");
+  });
+});
