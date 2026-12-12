@@ -445,6 +445,13 @@ export default class Tasks extends View {
     this.act(cx, ["run", r.id, "--from", stepId, "--retry-of", run.run_id, "--approve"], () => notify({ title: "Approved", body: r.name, level: "info" }));
   }
 
+  // End a run that waits at an approval step (`herdr-tasks reject`): it becomes "cancelled" and the steps after it do not run.
+  reject(r, run, stepId, cx) {
+    if (this.isRunning(r.id)) return;
+    this.note = null;
+    this.act(cx, ["reject", run.run_id, "--step", stepId], () => notify({ title: "Rejected", body: r.name, level: "info" }));
+  }
+
   // A detected script runs as a one-off one-step workflow through the daemon, so it follows the machine and shows in History.
   runScript(s, cx) {
     const key = `script:${s.source}:${s.name}`;
@@ -1228,11 +1235,13 @@ export default class Tasks extends View {
       if (n.reason) el.child(div().truncate().text_size(11).text_color(t.dim).child(n.reason));
       if (n.type === "approval") {
         const waiting = n.status === "waiting" && lastRun;
-        const pill = h_flex().id(`approve-${n.stepId}`).h(24).px(8).items_center().justify_center().rounded(7).text_size(12).font_medium();
-        el.child(h_flex().child(waiting
-          ? pill.bg(t.foreground).text_color(t.background).cursor_pointer().hover((s) => s.opacity(0.85))
+        const pill = (id) => h_flex().id(id).h(24).px(8).items_center().justify_center().rounded(7).text_size(12).font_medium();
+        el.child(h_flex().gap(6).child(waiting
+          ? pill(`approve-${n.stepId}`).bg(t.foreground).text_color(t.background).cursor_pointer().hover((s) => s.opacity(0.85))
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => this.approve(r, lastRun, n.stepId, cx)).child("Approve")
-          : pill.bg(t.raised).text_color(t.dim).tooltip("Waits here when the workflow reaches this step").child("Approve")));
+          : pill(`approve-${n.stepId}`).bg(t.raised).text_color(t.dim).tooltip("Waits here when the workflow reaches this step").child("Approve"))
+          .when(Boolean(waiting), (row) => row.child(pill(`reject-${n.stepId}`).bg(t.raised).text_color(t.foreground).cursor_pointer().hover((s) => s.opacity(0.85))
+            .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => this.reject(r, lastRun, n.stepId, cx)).child("Reject"))));
       }
       if (ed) el.cursor_pointer().hover((s) => s.border_color(bad ? t.ansi1 : t.accent)).on_click((_e, cx) => { ed.f.selected = n.key; ed.f.openId = null; cx.notify(); });
       return el;
@@ -1426,7 +1435,7 @@ export default class Tasks extends View {
       if (this.stepKind(e) === "prompt") what.child(label("INPUT")).child(area(e.input));
     } else {
       what.child(label("MESSAGE")).child(input(e.message))
-        .child(div().text_size(11).text_color(t.dim).child("The workflow stops here and waits, with no timeout, until someone presses Approve; then the same run goes on."));
+        .child(div().text_size(11).text_color(t.dim).child("The workflow stops here and waits, with no timeout, until someone presses Approve (the same run goes on) or Reject (the run ends as cancelled)."));
     }
     // Earlier results: a template for a prompt, an environment variable for a command (never text in a shell command).
     const target = e.kind === "prompt" ? ["prompt", e.prompt] : e.kind === "command" ? ["command", e.command] : e.kind === "task" && this.stepKind(e) === "prompt" ? ["prompt", e.input] : null;

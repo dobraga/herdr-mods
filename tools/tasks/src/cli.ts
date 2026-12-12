@@ -6,6 +6,7 @@
 //   herdr-tasks history --json [--task id] [--limit n]
 //   herdr-tasks run <task-id> [--wait|--foreground]    run a task now (detached unless --wait or --foreground)
 //   herdr-tasks run <id> --from <step> --retry-of <run> [--approve]   resume at a step; with --approve the step is an approval step and the waiting run continues under its own run id
+//   herdr-tasks reject <run-id> --step <step>   end a run waiting at that approval step: it becomes "cancelled" and the steps after it do not run
 //   herdr-tasks run-inline '<json>' [--wait]   run a one-off workflow {id, name, folder, steps} now and record it in history (detached unless --wait)
 //   herdr-tasks pause|resume <task-id> | --all     pause one task, or every task (a global flag the daemon honours)
 //   herdr-tasks worktrees prune           remove clean worktrees that never got commits of their own
@@ -21,7 +22,7 @@ import { spawn } from "node:child_process";
 import { runDaemon, lockHolder, writeRunDocument, writeRunResults, readRunResults, loadState } from "./daemon.ts";
 import { executeTask } from "./exec.ts";
 import { migrateTask, validateWorkflow } from "./workflows.js";
-import { append, latest, markSeen, newRunId } from "./history.ts";
+import { append, latest, markSeen, newRunId, rejection } from "./history.ts";
 import { cronProblem, nextRuns } from "./cron.ts";
 import { nextRun } from "./schedule.ts";
 import { paths } from "./paths.ts";
@@ -167,6 +168,16 @@ async function main() {
       return;
     }
 
+    case "reject": {
+      // Reject: a run waiting at an approval step ends there as "cancelled". Nothing runs, so it answers at once.
+      const runId = sub ?? die("reject needs a run id and --step <approval step>");
+      const step = opt("--step") ?? die("reject needs --step <approval step>");
+      const rec = rejection(latest(p.history).find((r) => r.run_id === runId), runId, step);
+      if (typeof rec === "string") die(rec);
+      append(p.history, rec);
+      json({ run_id: runId, status: "cancelled" });
+      return;
+    }
     case "run-inline": {
       // A one-off workflow that is not saved (a detected script): same run as `run`, recorded under the given id.
       let raw: any;
@@ -257,7 +268,7 @@ async function main() {
     }
 
     default:
-      console.log("usage: herdr-tasks daemon|ls|history|run|run-inline|pause|resume|worktrees|import-automations|own|seen|next|service|ask|version (see the header of src/cli.ts)");
+      console.log("usage: herdr-tasks daemon|ls|history|run|run-inline|reject|pause|resume|worktrees|import-automations|own|seen|next|service|ask|version (see the header of src/cli.ts)");
       process.exit(cmd ? 2 : 0);
   }
 }

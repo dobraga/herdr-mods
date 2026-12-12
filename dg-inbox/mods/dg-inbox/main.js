@@ -1,7 +1,7 @@
 // Inbox: one ranked list of what needs you. Agents (live), PR alerts (`forge.notifs`, produced by workspace-status-usage), task runs (herdr-tasks) and
 // ask cards: what an agent is waiting on, answered here straight into its terminal (`hc keys` / `hc send`).
 //
-// It is a read layer over the other mods, except for answering an agent and approving a task run that waits at an approval step. It runs nothing on open; the only model call is the
+// It is a read layer over the other mods, except for answering an agent and approving or rejecting a task run that waits at an approval step. It runs nothing on open; the only model call is the
 // optional plain-text question classifier (settings: Inbox), through `herdr-tasks ask` with the agent/model chosen per space profile.
 // The skills source reads ~/.local/state/skill-learning/nudges/*.json and <~/.claude/skills resolved>/.maintenance.log (never writes them).
 // Files: ~/.config/herdr-app/data/inbox/{settings.json,state.json,decisions/<space>.md}. Logic lives in items.js and asks.js (tested in Node).
@@ -35,7 +35,7 @@ export default class Inbox extends View {
     this.state = parseState("");
     this.runs = [];
     this.runsOn = null;
-    this.approving = new Map(); // approval key (`approve-<run id>-<step id>`) -> { state: "sending" | "sent" | "failed", error?, at? } for the Approve buttons
+    this.approving = new Map(); // approval key (`approve-<run id>-<step id>`) -> { state: "sending" | "sent" | "failed", answer?, error?, at? } for the Approve and Reject buttons
     this.lastSel = shared("space-folders.machine");
     this.skills = []; // rows from the skills source (items.js skillItems)
     this.skillKeys = null; // null until the first read, so a restart does not toast old rows
@@ -384,28 +384,39 @@ export default class Inbox extends View {
 
   async must(r) { if (r.code !== 0) throw new Error((r.stderr || r.stdout || "terminal command failed").trim()); }
 
-  // ---- approving a task run ----
+  // ---- approving or rejecting a task run ----
 
   // Approve continues a run that waits at an approval step, on the machine its history was read from (as `seenRun` does).
-  // The CLI detaches, so the history can still say "waiting" for a moment: a fresh "sent" mark hides the card (see items()).
   approve(item, cx) {
     const d = item.data;
+    this.decide(item, ["run", d.task, "--from", d.stepId, "--retry-of", d.runId, "--approve"], "Approved", cx);
+  }
+
+  // Reject ends it there (`herdr-tasks reject`): the run becomes "cancelled" and the steps after the approval do not run.
+  reject(item, cx) {
+    const d = item.data;
+    this.decide(item, ["reject", d.runId, "--step", d.stepId], "Rejected", cx);
+  }
+
+  // One CLI call for Approve or Reject. Approve's CLI detaches, so the history can still say "waiting" for a moment:
+  // a fresh "sent" mark hides the card (see items()). `answer` goes to ANSWERED and names the busy button.
+  decide(item, args, answer, cx) {
+    const d = item.data;
     if (!d.stepId || this.approving.get(item.key)?.state === "sending") return;
-    this.approving.set(item.key, { state: "sending" });
+    this.approving.set(item.key, { state: "sending", answer });
     cx.notify();
     cx.spawn(async (cx) => {
-      const args = ["run", d.task, "--from", d.stepId, "--retry-of", d.runId, "--approve"];
       try {
         await this.must(this.runsOn ? await tasksOn(exec, this.runsOn, args) : await exec(this.bin, args));
         this.approving.set(item.key, { state: "sent", at: Date.now() });
-        this.state.answered = [...this.state.answered, { at: Date.now(), agent: "herdr-tasks", space: d.name, question: d.message ?? "Approval", answer: "Approved" }].slice(-100);
+        this.state.answered = [...this.state.answered, { at: Date.now(), agent: "herdr-tasks", space: d.name, question: d.message ?? "Approval", answer }].slice(-100);
         this.saveState();
         cx.notify();
         await this.sleep(1500);
       } catch (e) {
         this.approving.set(item.key, { state: "failed", error: String(e?.message ?? e).slice(0, 200) });
       }
-      await this.loadRuns(); // a run approved elsewhere no longer waits: its card goes
+      await this.loadRuns(); // a run approved or rejected elsewhere no longer waits: its card goes
       cx.notify();
     });
   }
@@ -603,7 +614,7 @@ export default class Inbox extends View {
       return cardRow(t, i.key, { hover: false }).items_start().child(tile(t, WC + "terminal.svg", toneColor(i.tone))).child(col);
     };
 
-    // A task run waiting at an approval step (items.js): Approve continues it. No Reject: herdr-tasks has none; Dismiss only hides the card.
+    // A task run waiting at an approval step (items.js): Approve continues it, Reject ends it as cancelled; Dismiss only hides the card.
     const approvalCard = (i) => {
       const d = i.data;
       const a = this.approving.get(i.key);
@@ -619,7 +630,9 @@ export default class Inbox extends View {
         .when(Boolean(d.stepId), (el) => el.child(div().child(`step ${d.stepId}`))));
       col.child(div().text_size(12).text_color(t.foreground).child(i.body));
       if (a?.error) col.child(div().text_size(11.5).text_color(t.ansi1).child(a.error));
-      if (d.stepId) col.child(h_flex().mt(2).gap(6).child(button(t, `${i.key}-approve`, busy ? "Approving…" : "Approve", (x) => this.approve(i, x), { kind: "primary", off: busy })));
+      if (d.stepId) col.child(h_flex().mt(2).gap(6)
+        .child(button(t, `${i.key}-approve`, busy && a.answer === "Approved" ? "Approving…" : "Approve", (x) => this.approve(i, x), { kind: "primary", off: busy }))
+        .child(button(t, `${i.key}-reject`, busy && a.answer === "Rejected" ? "Rejecting…" : "Reject", (x) => this.reject(i, x), { off: busy })));
       return cardRow(t, i.key, { hover: false }).items_start().child(tile(t, WC + "clock.svg", toneColor(i.tone))).child(col);
     };
 

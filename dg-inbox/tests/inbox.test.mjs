@@ -416,3 +416,15 @@ test("parseStopped: an error word inside the agent's prose is not a stop", () =>
   assert.equal(parseStopped("● The retry code treats Overloaded responses as transient\n"), null);
   assert.equal(parseStopped("  ⎿  Invalid API key · Please run /login\n").loggedOut, true);
 });
+
+test("items: a rejected run is a read task row, not an approval", () => {
+  const rejected = { ...waiting, status: "cancelled", reason: "rejected at step s2", seen: true, steps: [{ id: "s1", status: "done" }, { id: "s2", status: "skipped", reason: "rejected", message: "Ship it?" }, { id: "s3", status: "skipped", reason: "approval rejected" }] };
+  const items = apItems({ runs: [rejected] });
+  assert.equal(items.some((i) => i.key.startsWith("approve-")), false);
+  const r = items.find((i) => i.key === "task-r9");
+  assert.equal(r.section, 2); assert.equal(r.read, true); assert.equal(r.title, "Deploy cancelled"); assert.equal(r.body, "rejected at step s2");
+  assert.equal(needsYouCount(items), 0);
+  const m = new Map([["approve-r9-s2", { state: "sent", at: Date.now() }]]);
+  pruneMarks([rejected], m);
+  assert.equal(m.size, 0);
+});
