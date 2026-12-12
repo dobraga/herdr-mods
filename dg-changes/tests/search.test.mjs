@@ -144,3 +144,8 @@ test("integration: rg", { skip: !hasRg && "rg not on PATH" }, () => {
   assert.equal(nm.status, 1);
   assert.deepEqual(parseOutput(nm.stdout, "rg").matches, []);
 });
+
+test("highlightRanges offsets survive characters whose lower case changes length", async () => {
+  const { highlightRanges } = await import("../mods/dg-changes/search.js");
+  assert.deepEqual(highlightRanges({ text: "İİ foo bar", query: "foo" }), [[3, 6]]);
+});
