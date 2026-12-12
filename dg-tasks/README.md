@@ -10,7 +10,7 @@ Tasks follows the active space and shows the scripts it finds in that folder (np
 
 1. Run `./install.sh dg-tasks` from a clone of this repo (needs [bun](https://bun.sh) for the scheduler).
 2. Put the mod in a layout slot (see Install) and restart Herdr.
-3. Open a space in a project folder: its scripts show under SCRIPTS. Press `▶` on one to run it, or `+` to make your own workflow.
+3. Open a space in a project folder: its scripts show under SCRIPTS. Press `▶` on one to open a tab running it, or `+` to make your own workflow.
 
 ## Install
 
@@ -45,7 +45,7 @@ The mod ships with `"place": "none"`, so it is not placed anywhere by default. A
 - **Steps:** a step can run after the step above or alongside it (up to 3 side by side; side-by-side prompt steps share one worktree). Later steps can use earlier results.
 - **Approve or Reject:** an approval step stops the run as "waiting for approval" until you press Approve or Reject on its card; Approve lets the same run go on, Reject ends it as cancelled and the steps after it do not run.
 - **Alerts and conditions:** an alert step shows a message at level info or warn when the run ends (a toast, the run's Inbox row and its card). A condition step checks an earlier step's exit code or output and runs either its Yes steps or its No steps, drawn as two lanes under its card.
-- **`▶`:** runs a workflow through `herdr-tasks` in the background (Running… and History, like a scheduled run). A detected script runs the same way, as a one-step workflow; its terminal icon still runs it in a new tab.
+- **`▶`:** runs a workflow through `herdr-tasks` in the background (Running… and History, like a scheduled run). A detected script's `▶` opens a new tab named after it that runs it in its folder (not in History).
 - **Clock button / trigger:** run manually, on a schedule (presets or a cron expression, with a live "Next:" preview) or once at a time (`YYYY-MM-DD HH:MM`), with a catch-up option for missed runs.
 - **Star:** pins a task or script to the top.
 - **Detail view:** Run (▾ on a one-command workflow: "Run in new tab"), Schedule, Pause/Resume, Pin, Edit, Delete (asks for a second click), the workflow canvas with each step's last status, plus the last 30 runs. A failed workflow of several steps offers "Retry from <step>".
