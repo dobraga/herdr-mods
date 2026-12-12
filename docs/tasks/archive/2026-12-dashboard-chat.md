@@ -1,6 +1,6 @@
 # Plan: Dashboard cards show the conversation and send messages
 
-Status: draft, waiting for approval.
+Status: superseded by plan-dashboard-chat-ui (2026-12-12): implemented in e6f0d07, checks V1-V4 passed there (planner run); its manual checks moved to plan-dashboard-chat-ui.
 
 ## Goal
 
@@ -158,14 +158,16 @@ Validated by build/tests only, NOT tested live. The person checks:
 
 ## Todo
 
-- [ ] T1 Chat parser, dash-safe send, conversation and composer, docs (V1, V2, V3, V4)
-- [ ] Manual 1 Conversation and last answer
-- [ ] Manual 2 Send with Enter
-- [ ] Manual 3 Waiting agent gets nothing
-- [ ] Manual 4 Leading dash sent as text
-- [ ] Manual 5 Other agents and the pool limit
+- [x] T1 Chat parser, dash-safe send, conversation and composer, docs (V1, V2, V3, V4)
+- [-] Manual 1 Conversation and last answer (superseded by plan-dashboard-chat-ui)
+- [-] Manual 2 Send with Enter (superseded by plan-dashboard-chat-ui)
+- [-] Manual 3 Waiting agent gets nothing (superseded by plan-dashboard-chat-ui)
+- [-] Manual 4 Leading dash sent as text (superseded by plan-dashboard-chat-ui)
+- [-] Manual 5 Other agents and the pool limit (superseded by plan-dashboard-chat-ui)
 
 ## As built
+
+Superseded by plan-dashboard-chat-ui: the cards view is replaced by a chat layout; archived without a live check.
 
 ## Baseline
 ```text

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseChat, lastResponse } from "../mods/dg-dashboard/chat.js";
+import { parseChat, lastResponse, chatItems } from "../mods/dg-dashboard/chat.js";
 
 const R = "─".repeat(40);
 const screen = (lines) => lines.join("\n");
@@ -45,4 +45,17 @@ test("lastResponse: the last agent message; none gives empty", () => {
   assert.equal(lastResponse([{ role: "agent", text: "a" }, { role: "you", text: "b" }, { role: "agent", text: "c" }, { role: "tool", text: "d" }]), "c");
   assert.equal(lastResponse([{ role: "you", text: "x" }]), "");
   assert.equal(lastResponse(undefined), "");
+});
+
+test("chatItems: consecutive tool messages become one group; you and agent messages stay apart", () => {
+  const items = chatItems([
+    { role: "you", text: "go" }, { role: "tool", text: "Read(a)" }, { role: "tool", text: "Edit(b)" },
+    { role: "agent", text: "done" }, { role: "tool", text: "Bash(c)" },
+  ]);
+  assert.deepEqual(items, [
+    { kind: "you", text: "go" }, { kind: "tools", lines: ["Read(a)", "Edit(b)"] },
+    { kind: "agent", text: "done" }, { kind: "tools", lines: ["Bash(c)"] },
+  ]);
+  assert.deepEqual(chatItems(undefined), []);
+  assert.deepEqual(chatItems("x"), []);
 });

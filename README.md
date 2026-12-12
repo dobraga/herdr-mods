@@ -26,7 +26,7 @@ Each mod is a top-level folder with a `README.md` (everything it does), a `RECIP
 | [`dg-tabs`](dg-tabs/README.md) | The top tab bar |
 | [`dg-nav`](dg-nav/README.md) | The icon rail: side items (Spaces, Files, Git, Tasks, Inbox) pick the side bar's panel, and page items (Dashboard, Usage, Skills) open as page tabs in the tab bar |
 | [`dg-usage`](dg-usage/README.md) | A full page of plan limits and Claude Code token use and cost, by day, space, session, model or skill |
-| [`dg-dashboard`](dg-dashboard/README.md) | A page of cards, one per agent, with its own status report and an Ask update button |
+| [`dg-dashboard`](dg-dashboard/README.md) | A chat view of your agents: projects on the left, each agent's conversation and a message box on the right |
 | [`dg-new-tab`](dg-new-tab/README.md) · [`dg-new-menu`](dg-new-menu/README.md) | The new-tab dialog and the "+" menu |
 | [`dg-status-bar`](dg-status-bar/README.md) | Bottom bar: branch, PR and CI, agents, usage, load |
 | [`dg-workspace-chrome`](dg-workspace-chrome/README.md) | The strip at the top of the sidebar and its Settings footer |
@@ -69,7 +69,7 @@ The commit history in `dg-changes` is adapted from the `git-panel` package of [h
 
 ### Dashboard
 
-**A card per agent, with its own report.** `dg-dashboard` shows one card for each agent you follow, with the last answer it wrote. **Ask update** types a request into the agent's terminal and the card updates when the agent answers. [More](dg-dashboard/README.md)
+**Your agents as a chat.** `dg-dashboard` lists your projects on the left, each with its agents, the last answer, the time in its current state and a count of unread answers. Click one to read the agent's conversation as bubbles and to message it; a message is typed into the agent's terminal, except when the agent is waiting for you. [More](dg-dashboard/README.md)
 
 ### Usage and skills
 
@@ -104,6 +104,7 @@ cd ~/src/herdr-mods
 ./install.sh dg-inbox dg-prs # only some mods
 ./install.sh --no-tasks      # every mod, without the scheduler
 ./install.sh --setup         # also the layout and, if you have none, its keys.json
+./install.sh --check         # list mods not linked and dead links
 ./install.sh --uninstall     # remove the links and the scheduler service
 ```
 

@@ -62,3 +62,18 @@ export function lastResponse(messages) {
   for (let i = list.length - 1; i >= 0; i--) if (list[i]?.role === "agent") return list[i].text;
   return "";
 }
+
+// Messages to thread items: `you` and `agent` messages stay apart; consecutive `tool` messages merge into one
+// `{kind: "tools", lines}` group. A non-array gives [].
+export function chatItems(messages) {
+  const items = [];
+  if (!Array.isArray(messages)) return items;
+  for (const m of messages) {
+    if (m?.role === "tool") {
+      const last = items[items.length - 1];
+      if (last?.kind === "tools") last.lines.push(m.text);
+      else items.push({ kind: "tools", lines: [m.text] });
+    } else if (m?.role === "you" || m?.role === "agent") items.push({ kind: m.role, text: m.text });
+  }
+  return items;
+}

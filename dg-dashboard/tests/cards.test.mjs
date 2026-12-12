@@ -1,70 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  newId, setRequest, markAsked, gridColumns, askPrompt, askUpdate, sendMessage, sendArgs,
-  DEFAULT_REQUEST, WAITING, NO_AGENT,
-  parseStore, serializeStore, bindCards, orderCards, layoutRows, toggleExpanded, labelOf, STATE_LABEL,
+  newId, sendMessage, sendArgs, WAITING, NO_AGENT,
+  parseStore, serializeStore, bindCards, orderCards, labelOf, STATE_LABEL,
+  groupProjects, unreadCount, markSeen, seenKey,
 } from "../mods/dg-dashboard/cards.js";
 
 const NOW = 1_700_000_000_000;
-const card1 = () => ({ id: "c-1", space: "sp1", spaceName: "space 1", label: "tab", request: DEFAULT_REQUEST, expanded: false, updatedAt: NOW });
+const card1 = () => ({ id: "c-1", space: "sp1", spaceName: "space 1", label: "tab", seen: null, updatedAt: NOW });
 const three = () => ["c-1", "c-2", "c-3"].map((id) => ({ ...card1(), id }));
 const ids = (cards) => cards.map((c) => c.id);
 
-test("setRequest and markAsked touch one card and leave the input alone", () => {
-  const cards = three();
-  const [a, , c] = ids(cards);
-  const r = setRequest(cards, a, "  Status of the migration?  ", NOW + 9);
-  assert.equal(r[0].request, "Status of the migration?");
-  assert.equal(r[0].updatedAt, NOW + 9);
-  assert.equal(setRequest(cards, a, "   "), cards, "a blank request is ignored");
-  const asked = markAsked(cards, c, NOW + 7);
-  assert.equal(asked[2].askedAt, NOW + 7);
-  assert.equal(cards[2].askedAt, undefined);
-});
-
 test("newId: bumps the time until the id is free", () => {
   assert.equal(newId([{ id: `c-${NOW.toString(36)}` }], NOW), `c-${(NOW + 1).toString(36)}`);
-});
-
-test("gridColumns: floor(width / 320) clamped to 1..4", () => {
-  assert.equal(gridColumns(300), 1);
-  assert.equal(gridColumns(700), 2);
-  assert.equal(gridColumns(1400), 4);
-  assert.equal(gridColumns(0), 1);
-  assert.equal(gridColumns(5000), 4);
-  assert.equal(gridColumns(undefined), 1);
-});
-
-test("askPrompt holds the title, id, request and path, word for word", () => {
-  const card = { ...card1(), title: "agent 1", request: "Report progress" };
-  const path = "/home/u/.config/herdr-app/data/dashboard/cards/c-1.md";
-  assert.equal(askPrompt(card, path),
-    `Dashboard card "agent 1" (${card.id}): Report progress. Write the answer as short Markdown, at most 12 lines, to ${path}, replacing the file. Reply "done" in chat.`);
-});
-
-test("askUpdate: sends (address, prompt) once, never with a force flag; ok on exit 0", async () => {
-  const card = card1();
-  const calls = [];
-  const send = async (...args) => { calls.push(args); return { code: 0, stdout: "", stderr: "" }; };
-  const r = await askUpdate(card, "/tmp/x.md", "t1", send);
-  assert.deepEqual(r, { ok: true });
-  assert.deepEqual(calls, [["t1", askPrompt(card, "/tmp/x.md")]], "exactly two arguments: no flag added");
-});
-
-test("askUpdate: a refusal (blocked agent) is Agent is waiting for you", async () => {
-  const send = async () => ({ code: 1, stdout: "", stderr: "status_mismatch: blocked" });
-  assert.deepEqual(await askUpdate(card1(), "/p", "t1", send), { ok: false, error: WAITING });
-});
-
-test("askUpdate: a null address is No agent and sends nothing; a failed start reports its message", async () => {
-  let called = false;
-  const send = async () => { called = true; return { code: 0 }; };
-  assert.deepEqual(await askUpdate(card1(), "/p", null, send), { ok: false, error: NO_AGENT });
-  assert.equal(NO_AGENT, "No agent");
-  assert.equal(called, false);
-  const boom = async () => { throw new Error("hc not found"); };
-  assert.deepEqual(await askUpdate(card1(), "/p", "t1", boom), { ok: false, error: "hc not found" });
 });
 
 test("sendMessage: sends the trimmed text once; blank text sends nothing", async () => {
@@ -88,7 +36,7 @@ test("sendArgs: the text goes after -- so a leading dash is never a flag", () =>
 
 // ---- store v2 ----
 const ag = (n, extra = {}) => ({ address: `t${n}`, space: "sp1", space_name: "alpha", tab_name: `tab${n}`, pane_name: null, status: "idle", since: NOW - n * 1000, ...extra });
-const saved = (id, label, extra = {}) => ({ id, space: "sp1", spaceName: "alpha", label, request: DEFAULT_REQUEST, expanded: false, updatedAt: NOW - 5000, ...extra });
+const saved = (id, label, extra = {}) => ({ id, space: "sp1", spaceName: "alpha", label, seen: null, updatedAt: NOW - 5000, ...extra });
 
 test("bindCards: an agent restarted in a new terminal keeps its card", () => {
   const cards = [saved("c-1", "tab1")];
@@ -118,7 +66,7 @@ test("bindCards: an agent with no card gets one; the store keeps at most 200", (
   assert.equal(r.saved.length, 2);
   assert.equal(r.changed, true);
   assert.notEqual(r.bound[0].card.id, r.bound[1].card.id);
-  assert.deepEqual([r.bound[0].card.space, r.bound[0].card.spaceName, r.bound[0].card.label, r.bound[0].card.expanded], ["sp1", "alpha", "tab1", false]);
+  assert.deepEqual([r.bound[0].card.space, r.bound[0].card.spaceName, r.bound[0].card.label, r.bound[0].card.seen], ["sp1", "alpha", "tab1", null]);
   const many = Array.from({ length: 200 }, (_, i) => saved(`u-${i}`, `gone${i}`, { space: "sp9", updatedAt: NOW - 100000 + i }));
   const big = bindCards(many, [ag(1)], NOW);
   assert.equal(big.saved.length, 200);
@@ -139,7 +87,7 @@ test("parseStore: a version 1 store migrates", () => {
   const v1 = JSON.stringify({ version: 1, cards: [{ id: "c-1", space: "sp1", terminal: "t1", title: "x", request: "Report", cols: 2, rows: 2, askedAt: 5, updatedAt: 9 }, { id: "c-1" }, null] });
   const r = parseStore(v1);
   assert.equal(r.version, 2);
-  assert.deepEqual(r.cards, [{ id: "c-1", space: "sp1", spaceName: "", label: "", request: "Report", expanded: false, updatedAt: 9, askedAt: 5 }]);
+  assert.deepEqual(r.cards, [{ id: "c-1", space: "sp1", spaceName: "", label: "", seen: null, updatedAt: 9 }]);
   assert.deepEqual(parseStore("{oops"), { version: 2, cards: [] });
   assert.deepEqual(parseStore(null).cards, []);
   const again = parseStore(serializeStore(r.cards));
@@ -147,24 +95,63 @@ test("parseStore: a version 1 store migrates", () => {
   assert.equal(JSON.parse(serializeStore([])).version, 2);
 });
 
-test("layoutRows: an expanded card takes a row of its own", () => {
-  assert.deepEqual(layoutRows(["a", "b", "c", "d", "e"], 2, ["c"]), [["a", "b"], ["c"], ["d", "e"]]);
-  assert.deepEqual(layoutRows(["a", "b", "c"], 2, ["a"]), [["a"], ["b", "c"]]);
-  assert.deepEqual(layoutRows(["a", "b", "c"], 0, []), [["a"], ["b"], ["c"]]);
-  assert.deepEqual(layoutRows([], 3, []), []);
-});
-
-test("toggleExpanded: adds an id, removes it again and returns a new array", () => {
-  const a = ["x"];
-  const b = toggleExpanded(a, "y");
-  assert.deepEqual(b, ["x", "y"]);
-  assert.notEqual(a, b);
-  assert.deepEqual(toggleExpanded(b, "x"), ["y"]);
-  assert.deepEqual(a, ["x"]);
-});
-
 test("labelOf: pane name, else tab name, else empty", () => {
   assert.equal(labelOf({ pane_name: "p", tab_name: "t" }), "p");
   assert.equal(labelOf({ pane_name: null, tab_name: "t" }), "t");
   assert.equal(labelOf({}), "");
+});
+
+test("parseStore: request, expanded and askedAt are dropped; seen is kept", () => {
+  const old = { id: "c-1", space: "sp1", spaceName: "a", label: "t", request: "R", expanded: true, askedAt: 5, seen: "hello", updatedAt: 9 };
+  assert.deepEqual(parseStore(JSON.stringify({ version: 2, cards: [old, { ...old, id: "c-2", seen: 7 }] })).cards, [
+    { id: "c-1", space: "sp1", spaceName: "a", label: "t", seen: "hello", updatedAt: 9 },
+    { id: "c-2", space: "sp1", spaceName: "a", label: "t", seen: null, updatedAt: 9 },
+  ]);
+});
+
+// ---- projects and unread ----
+test("groupProjects: one project per space in urgency order; its agents in urgency order", () => {
+  const b = (id, space, spaceName, status, since) => ({ card: { id, space, spaceName, label: id }, agent: { status, since } });
+  const ordered = orderCards([b("a1", "s1", "alpha", "idle", 100), b("b1", "s2", "beta", "blocked", 50), b("a2", "s1", "alpha", "working", 70)]);
+  const out = groupProjects(ordered);
+  assert.deepEqual(out.map((p) => [p.space, p.name, p.agents.map((x) => x.card.id)]), [["s2", "beta", ["b1"]], ["s1", "alpha", ["a2", "a1"]]]);
+  assert.equal(out[1].latest.card.id, "a1", "the largest since");
+  const tie = groupProjects([b("x", "s", "n", "idle", 5), b("y", "s", "n", "idle", 5)]);
+  assert.equal(tie[0].latest.card.id, "x", "a tie gives the first");
+  const none = groupProjects([b("x", "s", "n", "idle", undefined), b("y", "s", "n", "idle", NaN)]);
+  assert.equal(none[0].latest.card.id, "x", "no finite since gives the first");
+  const mixed = groupProjects([b("x", "s", "n", "idle", undefined), b("y", "s", "n", "idle", 3)]);
+  assert.equal(mixed[0].latest.card.id, "y");
+  assert.equal(groupProjects([b("x", "sp9", "", "idle", 1)])[0].name, "sp9", "an empty space name falls back to the id");
+  assert.deepEqual(groupProjects([]), []);
+});
+
+test("unreadCount: agent messages after the seen one; null seen is 0; empty seen counts all; a seen text no longer on screen is 1", () => {
+  const three = [{ role: "agent", text: "one" }, { role: "you", text: "q" }, { role: "agent", text: "two" }, { role: "tool", text: "Read(x)" }, { role: "agent", text: "three" }];
+  assert.equal(unreadCount(three, null), 0);
+  assert.equal(unreadCount(three, undefined), 0);
+  assert.equal(unreadCount(three, ""), 3);
+  assert.equal(unreadCount([{ role: "agent", text: "a" }, { role: "agent", text: "b" }], ""), 2);
+  assert.equal(unreadCount(three, "three"), 0);
+  assert.equal(unreadCount(three, "one"), 2);
+  assert.equal(unreadCount(three, "two"), 1);
+  assert.equal(unreadCount(three, "gone"), 1, "a seen text not on screen counts 1");
+  assert.equal(unreadCount(three, "thr"), 0, "a prefix of a message counts as seen");
+  assert.equal(unreadCount([{ role: "you", text: "x" }, { role: "tool", text: "y" }], ""), 0);
+  assert.equal(unreadCount([], "x"), 0);
+  assert.equal(unreadCount(undefined, ""), 0);
+  const long = "x".repeat(300);
+  assert.equal(unreadCount([{ role: "agent", text: long }], seenKey(long)), 0, "a stored 200 characters match the long message");
+});
+
+test("markSeen: keeps the first 200 characters, leaves the other cards and updatedAt alone", () => {
+  const cards = [{ id: "a", seen: null, updatedAt: 1 }, { id: "b", seen: "keep", updatedAt: 2 }];
+  const out = markSeen(cards, "a", "y".repeat(300));
+  assert.equal(out[0].seen, "y".repeat(200));
+  assert.equal(out[0].updatedAt, 1);
+  assert.equal(out[1], cards[1]);
+  assert.notEqual(out, cards);
+  assert.equal(markSeen(out, "a", "y".repeat(300)), out, "the same text gives the same array");
+  assert.equal(markSeen(cards, "nope", "t"), cards);
+  assert.equal(markSeen(cards, "a", undefined).at(0).seen, "");
 });

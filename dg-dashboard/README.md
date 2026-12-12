@@ -1,14 +1,14 @@
 # Dashboard
 
-A live page of cards, one per running agent, most urgent first, with a summary strip and side cards for what else needs you.
+A chat view of your agents: projects on the left, the selected agent's conversation and a message box on the right, with a summary strip of what needs you.
 
-Dashboard is the `dashboard` view of [dg-nav](../dg-nav). It opens as a page tab in the tab bar, from the Dashboard rail icon or `ctrl-space 6`; × or `ctrl-w` closes it. Each card follows one agent: its state and how long it has been in it, its branch, its pull request, the size of its uncommitted diff, the last line of its screen and the agent's last answer (else a short Markdown answer the agent wrote). Expanded, it shows the conversation and a message box. Nothing is added by hand: start an agent and its card appears.
+Dashboard is the `dashboard` view of [dg-nav](../dg-nav). It opens as a page tab in the tab bar, from the Dashboard rail icon or `ctrl-space 6`; × or `ctrl-w` closes it. Each project is a Herdr space with a running agent; its row shows the last answer, how long the agent has been in its current state and a count of unread answers. Click a project (or one of its agents) to read its conversation, with your messages and the agent's answers as bubbles, and to type a reply. Nothing is added by hand: start an agent and its row appears.
 
 ## Quick start
 
 1. Install the mod (see below) and use a layout whose `views` stack has a `dashboard` child holding `dg-dashboard` (`dg-workbench-layout` has it).
 2. Start one or two agents, then open Dashboard from the rail (or `ctrl-space 6`).
-3. Click a card's chevron to expand it, then **Ask update**. When the agent replies "done", its answer shows on the card.
+3. Click a project, type a message and press Enter. The agent gets it, and its answer shows in the thread.
 
 ## Install
 
@@ -35,23 +35,21 @@ Dashboard has `"place": "none"`: a layout places it, as the `dashboard` child of
 
 ## Usage
 
-- Cards are ordered by urgency: Blocked, Waiting (finished while you were away), Working, Idle; within a state the longest wait first. Rows have 1 to 4 columns, one per 320 px of width.
+- The sidebar lists **projects** by urgency: Blocked, Waiting (finished while you were away), Working, Idle, by the project's most urgent agent; within a state the longest wait first. A project row shows an avatar letter, the project name, the time in the current state of its latest agent, a one-line preview (the last answer, else the last screen line, else the state) and a badge with its unread count. A project with two or more agents lists them below it, one indented row each. The selected row is highlighted. The open thread is not remembered across restarts: the most urgent agent opens.
+- The **thread** shows the conversation read from the agent's screen: your messages on the right, the agent's answers on the left as selectable Markdown (Claude Code draws Markdown in the terminal, so lists and code may look plain), and consecutive tool calls folded into one `▸ N tool calls` line that a click opens and closes. It opens on the newest message and follows it while you are at the end. An agent that is not Claude Code shows its screen lines. The header holds the state, the branch, `#number` of the pull request (green, red or yellow by its checks) and `+added −deleted · files` of the folder's uncommitted diff.
+- **Unread** counts the agent's answers after the last one you saw on that thread. Opening a thread marks its answers seen; the mark is saved per agent in `dashboard.json`, so counts survive a restart. It compares answer texts: two identical answers in a row count once, and a seen answer that scrolled out of the last 300 lines counts as 1.
 - The **strip** under the header counts agents per state, failing tasks, task runs waiting for your approval, pull requests that need you, Inbox items that need you, and the highest of the Claude 5h and 7d usage. "—" means the number is not available (never 0): the other mod is not running, its data is old, or it belongs to another machine.
-- **Side cards** follow the agent cards: Inbox (what needs you), Tasks (failing, waiting and running), Pull requests (needing you) and Usage. A side card with no data is hidden. They are read-only.
-- On a card: the chevron expands it to a row of its own (saved per card), showing the conversation read from the agent's screen, a message box, the full Markdown answer, the request and **Ask update**. Collapsed, a card shows the agent's last answer (else the Markdown answer), cut at about 96 px.
-- The tag row shows the branch, `#number` of the pull request (green, red or yellow by its checks) and `+added −deleted · files` of the folder's uncommitted diff.
+- Type in the message box and press Enter (or click **Send**): the text is sent with `hc send`, never forced. A waiting agent (a question or a permission dialog) gets nothing typed and the thread says "Agent is waiting for you": answer it in its terminal. Esc clears the box. Each thread keeps its own draft. A text that starts with a dash, such as `--force hello`, is sent as text.
 - A card follows its agent by space and label (pane name, else tab name). An agent restarted in a new terminal keeps its card; a new agent adopts the card of its space whose agent is gone. A card whose agent is not running is hidden, not deleted (at most 200 are kept).
-- Click the request line (expanded cards) to edit it in the strip at the bottom; Enter or **Save** keeps it, Esc cancels.
-- **Ask update** sends the request with `hc send`. It never forces the send: when the agent is waiting for you (a question or a permission dialog), nothing is typed and the card says "Agent is waiting for you". Answer the agent, then ask again.
-- Type in an expanded card's message box and press Enter: the text is sent with `hc send`, never forced (a waiting agent gets nothing typed and the card says "Agent is waiting for you"). Esc clears the box. At most 8 cards have a box at once; the others say to collapse another card.
-- The screen, the diff and the cards folder are read only while Dashboard is the shown view.
+- The screen, the diff and the store are read only while Dashboard is the shown view. The open thread's screen is read every 2 s while it changes, the others every 10 s.
+- An older version wrote a `cards/` folder of Markdown answers next to `dashboard.json`. Nothing reads it now; you can delete it.
 
 ## Requirements
 
 - `hc` (herdr-core), which Herdr uses for its terminals.
-- Agents that can write a file when asked (Claude Code, Codex, pi and the like).
-- Files: `~/.config/herdr-app/data/dashboard/dashboard.json` (the cards; the old `cards.json` is read once, to migrate, and never written again) and `~/.config/herdr-app/data/dashboard/cards/<id>.md` (each card's answer, written by the agent).
-- `git` in the agents' folders. Other mods fill the strip and the side cards (dg-status-bar for pull requests and usage, dg-prs, dg-inbox, dg-agents, dg-tasks); a missing one shows "—" or hides its card.
+- Claude Code agents for the conversation view; other agents (Codex, pi and the like) show their screen lines.
+- Files: `~/.config/herdr-app/data/dashboard/dashboard.json` (the cards and their seen marks; the old `cards.json` is read once, to migrate, and never written again).
+- `git` in the agents' folders. Other mods fill the strip (dg-status-bar for pull requests and usage, dg-prs, dg-inbox, dg-tasks); a missing one shows "—".
 - Works without dg-nav (it then counts as always shown).
 
 See [RECIPE.md](RECIPE.md) for how it is built.

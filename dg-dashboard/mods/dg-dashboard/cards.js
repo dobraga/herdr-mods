@@ -1,16 +1,11 @@
-// The dashboard model, pure (tested with bun): the saved cards and how they follow the agents, their order, the
-// rows they are laid out in, the prompt that asks an agent for an update, the arguments of a send and what its result means.
+// The dashboard model, pure (tested with bun): the saved cards and how they follow the agents, their order, the projects
+// they are grouped in, which answers are unread, the arguments of a send and what its result means.
 // main.js draws it, stores it and runs the send.
 //
-// Store (dashboard.json): { version: 2, cards: [{ id, space, spaceName, label, request, expanded, askedAt?, updatedAt }] }.
+// Store (dashboard.json): { version: 2, cards: [{ id, space, spaceName, label, seen, updatedAt }] }.
 // A card follows its agent by space and label (D1), not by terminal address; `hc` takes the agent's address, which
 // main.js reads from the bound agent.
 
-export const MIN_CARD_PX = 320; // estimated minimum card width
-export const MAX_COLUMNS = 4;
-export const BODY_LINES = 12;
-export const DEFAULT_REQUEST = "Summarize what you are working on and what is left";
-export const NO_ANSWER = "No answer yet";
 export const WAITING = "Agent is waiting for you";
 export const NO_AGENT = "No agent";
 
@@ -23,21 +18,6 @@ export function newId(cards, now) {
   while (taken.has(`c-${t.toString(36)}`)) t += 1;
   return `c-${t.toString(36)}`;
 }
-
-const touch = (cards, id, now, patch) => cards.map((c) => (c.id === id ? { ...c, ...patch, updatedAt: now } : c));
-
-export function setRequest(cards, id, request, now = Date.now()) {
-  const text = String(request ?? "").trim();
-  if (!text) return cards;
-  return touch(cards, id, now, { request: text });
-}
-
-export const markAsked = (cards, id, now) => touch(cards, id, now, { askedAt: now });
-
-export const gridColumns = (width) => Math.min(MAX_COLUMNS, Math.max(1, Math.floor((Number(width) || 0) / MIN_CARD_PX)));
-
-export const askPrompt = (card, path) =>
-  `Dashboard card "${card.title}" (${card.id}): ${card.request}. Write the answer as short Markdown, at most ${BODY_LINES} lines, to ${path}, replacing the file. Reply "done" in chat.`;
 
 // `hc send` arguments: the text goes after `--` so a text that starts with a dash is never read as a flag.
 export const sendArgs = (address, text) => ["send", address, "--", text];
@@ -56,9 +36,6 @@ export async function sendMessage(address, text, send) {
   return { ok: false, error: WAITING };
 }
 
-// Ask an agent for an update: sendMessage with the card's prompt.
-export const askUpdate = (card, path, address, send) => sendMessage(address, askPrompt(card, path), send);
-
 // ---- Store v2 (D1, D2, D6): cards follow the agent by space and label, not by terminal address. ----
 
 export const STORE_VERSION = 2;
@@ -73,16 +50,14 @@ function cleanSaved(c) {
     space: str(c.space),
     spaceName: str(c.spaceName),
     label: str(c.label),
-    request: str(c.request) || DEFAULT_REQUEST,
-    expanded: c.expanded === true,
+    seen: typeof c.seen === "string" ? c.seen : null,
     updatedAt: Number.isFinite(c.updatedAt) ? c.updatedAt : 0,
   };
-  if (Number.isFinite(c.askedAt)) out.askedAt = c.askedAt;
   return out;
 }
 
-// Any text to `{version: 2, cards}`: a v2 store, or a v1 one migrated (id, space, request and askedAt kept;
-// label empty so the first agent of the space adopts it). Bad text gives no cards.
+// Any text to `{version: 2, cards}`: a v2 store, or a v1 one migrated (id and space kept; label empty so the first
+// agent of the space adopts it). Fields a card no longer has (request, expanded, askedAt) are dropped. Bad text gives no cards.
 export function parseStore(text) {
   let data;
   try { data = JSON.parse(text ?? ""); } catch { return { version: STORE_VERSION, cards: [] }; }
@@ -127,7 +102,7 @@ export function bindCards(saved, agents, now) {
   });
   list.forEach((a, i) => {
     if (pairs.has(i)) return;
-    const c = { id: newId(cards, now), space: str(a.space), spaceName: str(a.space_name), label: labelOf(a), request: DEFAULT_REQUEST, expanded: false, updatedAt: now };
+    const c = { id: newId(cards, now), space: str(a.space), spaceName: str(a.space_name), label: labelOf(a), seen: null, updatedAt: now };
     cards.push(c);
     used.add(c.id);
     pairs.set(i, c);
@@ -159,20 +134,42 @@ export function orderCards(bound) {
   return [...bound].sort((x, y) => rank(x) - rank(y) || (since(x) === since(y) ? 0 : since(x) < since(y) ? -1 : 1) || name(x).localeCompare(name(y)));
 }
 
-// Card ids into rows of `columns`; an expanded card takes a row of its own.
-export function layoutRows(ids, columns, expanded = []) {
-  const n = Math.max(1, columns | 0);
-  const rows = [];
-  let row = [];
-  const flush = () => { if (row.length) rows.push(row); row = []; };
-  for (const id of ids) {
-    if (expanded.includes(id)) { flush(); rows.push([id]); continue; }
-    row.push(id);
-    if (row.length === n) flush();
+// Projects (D2): one per space, in the order each space first appears in `bound` (urgency order). `name` is the space name,
+// else its id; `agents` are its pairs in input order; `latest` is the pair with the largest finite `since` (the first on a tie).
+export function groupProjects(bound) {
+  const by = new Map();
+  for (const b of bound ?? []) {
+    const space = str(b.card.space);
+    let p = by.get(space);
+    if (!p) by.set(space, (p = { space, name: b.card.spaceName || space, agents: [], latest: b }));
+    p.agents.push(b);
+    const since = b.agent?.since;
+    const best = p.latest.agent?.since;
+    if (Number.isFinite(since) && !(Number.isFinite(best) && best >= since)) p.latest = b;
   }
-  flush();
-  return rows;
+  return [...by.values()];
 }
 
-// Adds the id, or removes it when present; always a new array.
-export const toggleExpanded = (expanded, id) => (expanded.includes(id) ? expanded.filter((x) => x !== id) : [...expanded, id]);
+// Unread (D4): `seen` is the first 200 characters of the last agent message the person saw on a card.
+export const SEEN_CHARS = 200;
+export const seenKey = (t) => String(t ?? "").slice(0, SEEN_CHARS);
+
+// Agent messages after the seen one. A null `seen` (no baseline yet) is 0; an empty one counts them all; a seen text
+// that is only the start of a message (taken while it streamed) matches it; one that is no longer on screen counts 1.
+export function unreadCount(messages, seen) {
+  if (seen == null) return 0;
+  const keys = (Array.isArray(messages) ? messages : []).filter((m) => m?.role === "agent").map((m) => seenKey(m.text));
+  if (!keys.length) return 0;
+  if (seen === "") return keys.length;
+  const key = seenKey(seen);
+  for (let i = keys.length - 1; i >= 0; i--) if (keys[i] === key || keys[i].startsWith(key)) return keys.length - 1 - i;
+  return 1;
+}
+
+// Stores the first 200 characters of `text` as the card's `seen`; the same array when it already is; `updatedAt` is left alone.
+export function markSeen(cards, id, text) {
+  const key = seenKey(text);
+  const card = cards.find((c) => c.id === id);
+  if (!card || card.seen === key) return cards;
+  return cards.map((c) => (c.id === id ? { ...c, seen: key } : c));
+}
