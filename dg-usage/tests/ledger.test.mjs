@@ -112,7 +112,7 @@ test("an empty or missing ledger gives empty views", () => {
 test("dailyBars: 30 days oldest first, tokens without cache reads", () => {
   const bars = dailyBars(LEDGER, NOW);
   expect(bars).toHaveLength(30);
-  expect(bars[29]).toEqual({ date: D0, tokens: 30, cost: 0.5 });
+  expect(bars[29]).toEqual({ date: D0, tokens: 30, cost: 0.5, partial: true });
   expect(bars[20]).toEqual({ date: D9, tokens: 160, cost: 1.0 });
   expect(bars[0].cost).toBe(null);
 });
