@@ -66,6 +66,15 @@ export default class Inbox extends View {
       const changed = this.publishCount();
       if (changed) cx.notify();
     });
+    // Tasks republishes `tasks.runs` the moment a run ends (its folder watch); pick it up now instead of at the 30 s poll.
+    cx.timer.every(1000, async (cx) => {
+      const at = shared("tasks.runs")?.at ?? null;
+      if (at === this.runsAt) return;
+      this.runsAt = at;
+      if (at === null) return;
+      await this.loadRuns();
+      cx.notify();
+    });
   }
 
   // inbox.count = {needsYou, alerts}: shared only when it changed. True when it or the alert cards changed.
