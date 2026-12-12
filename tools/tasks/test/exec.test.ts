@@ -241,6 +241,11 @@ describe("approval steps", () => {
     expect(second.output).toContain("b after a");
   });
 
+  test("a waiting run keeps the approval message on its step", async () => {
+    const first = await executeTask(wf());
+    expect(first.steps?.[1]).toMatchObject({ id: "s2", status: "waiting", message: "go on?" });
+  });
+
   test("a nested workflow with an approval step is refused", async () => {
     const inner = wf();
     const outer = { id: "o", name: "outer", kind: "workflow", folder: dir(), steps: [{ id: "s1", kind: "task", ref: "w" }] } as unknown as Task;

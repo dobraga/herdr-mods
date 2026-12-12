@@ -77,6 +77,20 @@ export function profilesOfFolder(folder, spaces, sf) {
   return near.length ? near.map((s) => profileOf(s, sf)) : null;
 }
 
+/** The step a waiting run stopped at, and the approval step's message, from the run's step records (null when it has none). */
+export function waitingStep(run) {
+  const s = (Array.isArray(run?.steps) ? run.steps : []).find((x) => x?.status === "waiting");
+  return { stepId: typeof s?.id === "string" ? s.id : null, message: str(s?.message, "") || null };
+}
+
+const approvalKey = (r) => `approve-${r.run_id}-${waitingStep(r).stepId}`;
+
+/** True while an Approve went through less than 60 s ago and the history has not caught up yet. */
+export function sentApproval(run, marks, now) { const a = marks.get(approvalKey(run)); return run.status === "waiting" && a?.state === "sent" && now - a.at < 60_000; }
+
+/** Drops the approval marks whose run no longer waits. */
+export function pruneMarks(runs, marks) { const live = new Set(runs.filter((r) => r.status === "waiting").map(approvalKey)); for (const k of [...marks.keys()]) if (!live.has(k)) marks.delete(k); }
+
 const toMs = (v) => (typeof v === "number" ? v : Date.parse(v) || 0);
 
 // Sections as in cc-inbox: 0 needs you now, 1 review, 2 new for you.
@@ -110,6 +124,14 @@ export function buildItems({ agents = [], notifs = [], runs = [], asks = [], ski
   if (s.sources.tasks) {
     for (const r of runs) {
       if (r.status === "running" || r.status === "skipped") continue;
+      // A run waiting at an approval step is an ask: NEEDS YOU NOW until it is approved or dismissed, seen or not.
+      if (r.status === "waiting") {
+        const { stepId, message } = waitingStep(r);
+        // Only the task's newest run counts: an earlier entry of the same task (history is newest first) supersedes this waiting one.
+        if (runs.slice(0, runs.indexOf(r)).some((x) => x.task === r.task)) continue;
+        out.push({ key: `approve-${r.run_id}-${stepId}`, group: "asks", section: 0, kind: "APPROVE", tone: "blocked", title: r.name ?? r.task, body: message ?? "Waiting for approval", time: toMs(r.at), profiles: folderProfiles(r.task), data: { runId: r.run_id, task: r.task, name: r.name ?? r.task, stepId, message } });
+        continue;
+      }
       const bad = r.status === "failed" || r.status === "missed";
       out.push({ key: `task-${r.run_id}`, group: "tasks", section: bad ? 0 : 2, kind: "TASK", tone: bad ? "error" : "done", title: `${r.name ?? r.task} ${r.status}`, body: r.error || r.reason || "", time: toMs(r.at), read: Boolean(r.seen), profiles: folderProfiles(r.task), data: { runId: r.run_id, task: r.task, status: r.status, outputFile: r.output_file } });
     }

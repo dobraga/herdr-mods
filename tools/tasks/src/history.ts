@@ -31,7 +31,7 @@ export interface Run {
   /** Last lines of output, for the detail view. */
   tail?: string;
   /** One entry per step. */
-  steps?: { id: string; status: string; exit_code?: number; tail?: string; reason?: string }[];
+  steps?: { id: string; status: string; exit_code?: number; tail?: string; reason?: string; message?: string }[];
   seen?: boolean;
   /** Process that is running this record, so a run whose process vanished can be closed. */
   pid?: number;

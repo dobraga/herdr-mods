@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parseDialog, lastMessage, parseStopped, parseClassifier, answerPlan, composeAnswers, decisionLine, dialogId, hash, classifyPrompt } from "../mods/dg-inbox/asks.js";
-import { autoSeenItems, profilesOfFolder, inProfile, hiddenElsewhere, profileOf, classifierFor, buildItems, rank, normalizeSettings, pruneState, emptyState, parseState, needsYouCount, DEFAULT_SETTINGS } from "../mods/dg-inbox/items.js";
+import { autoSeenItems, profilesOfFolder, inProfile, hiddenElsewhere, profileOf, classifierFor, buildItems, rank, normalizeSettings, pruneState, emptyState, parseState, needsYouCount, DEFAULT_SETTINGS, waitingStep, sentApproval, pruneMarks } from "../mods/dg-inbox/items.js";
 
 const PERMISSION = `
 ● Bash(rm -rf build)
@@ -333,4 +333,61 @@ test("with the Agents tab open, finished agents are auto-seen too; blocked ones 
   assert.deepEqual(autoSeenItems(items, null, { agentsTab: true }).map((i) => i.key), ["ag-t2-6"]);
   assert.equal(normalizeSettings({ autoSeenSeconds: 7 }).autoSeenSeconds, 5);
   assert.equal(normalizeSettings({ autoSeenSeconds: 10 }).autoSeenSeconds, 10);
+});
+
+const waiting = { run_id: "r9", task: "deploy", name: "Deploy", status: "waiting", at: "2026-12-10T10:00:00Z", steps: [{ id: "s1", status: "done" }, { id: "s2", status: "waiting", reason: "waiting for approval", message: "Ship it?" }, { id: "s3", status: "skipped", reason: "waiting for approval" }] };
+const apItems = (over = {}) => buildItems({ runs: [waiting], settings: S, state: emptyState(), ...over });
+
+test("items: a waiting run is an approval ask with its step and message", () => {
+  const items = apItems();
+  const a = items.find((i) => i.key === "approve-r9-s2");
+  assert.equal(a.group, "asks"); assert.equal(a.section, 0); assert.equal(a.kind, "APPROVE"); assert.equal(a.body, "Ship it?");
+  assert.equal(a.data.stepId, "s2"); assert.equal(a.data.task, "deploy");
+  assert.ok(!items.some((i) => i.key === "task-r9"));
+  assert.deepEqual(waitingStep(waiting), { stepId: "s2", message: "Ship it?" });
+});
+
+test("items: an approval stays shown and counted when seen; dismiss hides it", () => {
+  const seen = emptyState(); seen.seen["approve-r9-s2"] = 1;
+  const items = apItems({ state: seen });
+  assert.equal(rank(items, {}).length, 1);
+  assert.equal(needsYouCount(items), 1);
+  assert.ok(!autoSeenItems(items).some((i) => i.key === "approve-r9-s2"));
+  const dis = emptyState(); dis.dismissed["approve-r9-s2"] = Date.parse("2026-12-10T10:00:00Z");
+  const hidden = apItems({ state: dis });
+  assert.equal(rank(hidden, {}).length, 0);
+  assert.equal(needsYouCount(hidden), 0);
+});
+
+test("items: an approval follows the profiles of its task folder", () => {
+  const items = apItems({ folderProfiles: () => ["work"] });
+  assert.equal(needsYouCount(items, "work"), 1);
+  assert.equal(needsYouCount(items, "personal"), 0);
+  assert.equal(needsYouCount(items), 1);
+  assert.equal(needsYouCount(apItems({ folderProfiles: () => null }), "personal"), 1);
+});
+
+test("items: a waiting run with no waiting step has no step id", () => {
+  const a = apItems({ runs: [{ run_id: "r9", task: "deploy", status: "waiting", at: "2026-12-10T10:00:00Z" }] })[0];
+  assert.equal(a.data.stepId, null); assert.equal(a.body, "Waiting for approval");
+});
+
+test("items: approvals come from the tasks source", () => {
+  const off = normalizeSettings({ sources: { tasks: false } });
+  assert.ok(!apItems({ settings: off }).some((i) => i.key === "approve-r9-s2"));
+});
+
+test("items: a superseded waiting run gives no approval card", () => {
+  const newer = { run_id: "r10", task: "deploy", name: "Deploy", status: "done", at: "2026-12-11T10:00:00Z" };
+  assert.ok(!apItems({ runs: [newer, waiting] }).some((i) => i.key.startsWith("approve-")));
+});
+
+test("sentApproval and pruneMarks", () => {
+  const now = 1_000_000;
+  const marks = new Map([["approve-r9-s2", { state: "sent", at: now - 1000 }]]);
+  assert.equal(sentApproval(waiting, marks, now), true);
+  assert.equal(sentApproval(waiting, marks, now + 60_000), false);
+  assert.equal(sentApproval(waiting, new Map([["approve-r9-s3", { state: "sent", at: now }]]), now), false);
+  pruneMarks([{ ...waiting, status: "done" }], marks);
+  assert.equal(marks.size, 0);
 });

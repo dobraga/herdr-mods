@@ -37,6 +37,7 @@ Clicks and keys:
 - Machine: rows follow the chosen machine (`space-folders.machine`): agents and asks by address prefix; task runs (`herdr-tasks`), skill nudges and the maintenance log are read on that machine through `machine-io.js`; PR alerts are filtered by their `machine`. The classifier, toasts and `state.json` stay on this computer.
 
 Timers: agents scanned every 400ms (a terminal is read only when its `status:seq` changed); settings reloaded every 15s; task runs every 30s; re-render every 60s for ages; auto-seen check every 1s.
+- **Task approvals**: a run of `herdr-tasks history` with status `waiting` is an ask card (kind APPROVE, key `approve-<run id>-<step id>`, profile from its task's folder like other task runs). Approve runs `herdr-tasks run <task> --from <step> --retry-of <run> --approve` on the run's machine; there is no Reject (herdr-tasks has none), so Dismiss only hides the card. The card shows the approval step's message when the run recorded one.
 
 ## Built from
 

@@ -225,7 +225,7 @@ export async function runWorkflow(steps, execStep, hooks = {}) {
           records[i] = { id: step.id, status: "done", result };
         } else {
           waiting = true;
-          records[i] = { id: step.id, status: "waiting", reason: "waiting for approval" };
+          records[i] = { id: step.id, status: "waiting", reason: "waiting for approval", ...(String(step.message ?? "").trim() ? { message: String(step.message).trim() } : {}) };
         }
         continue;
       }

@@ -165,7 +165,7 @@ export async function executeTask(rawTask: Task, ctx: ExecCtx = {}): Promise<Exe
     // A one-step workflow shows that step's output (a prompt's answer); a longer one shows the step outline.
     tail: one ? tailOf(res.steps[0]?.result?.response || (res.steps[0]?.result ? outputTail(res.steps[0].result) : "")) : tailOf(res.steps.map((s: any) => `[${s.id}] ${s.status}${s.reason ? ` (${s.reason})` : ""}`).join("\n")),
     steps: res.steps.map((s: any) => ({
-      id: s.id, status: s.status, exit_code: s.result?.exit_code, reason: s.reason,
+      id: s.id, status: s.status, exit_code: s.result?.exit_code, reason: s.reason, message: s.message,
       tail: s.result ? tailOf(s.result.response || outputTail(s.result)) : undefined,
     })),
     ...(wt ? { worktree: wt.path, branch: wt.branch } : {}),
