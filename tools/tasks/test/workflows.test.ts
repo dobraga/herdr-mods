@@ -321,3 +321,8 @@ describe("retry keeps a failed step's failure", () => {
     expect(r.status).toBe("failed");
   });
 });
+
+import { envFor as _envFor } from "../src/workflows.js";
+test("envFor drops NUL bytes so later commands can still start", () => {
+  expect(_envFor({ s1: { stdout: "a\0b\n" } }).HERDR_S1_STDOUT).toBe("ab");
+});
