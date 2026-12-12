@@ -41,7 +41,8 @@ export const effectiveCatchUp = (own: number | undefined, settingsDefault: numbe
 export function catchUpMs(t: SchedTask): number {
   const m = t.catchUpMinutes;
   if (m === undefined || m === 0) return DEFAULT_CATCH_UP_MINUTES * 60_000;
-  return m < 0 ? 0 : m * 60_000;
+  // "Only on time" still allows a grace of a few daemon ticks (30 s): an occurrence is practically never seen at exactly :00.000.
+  return m < 0 ? 90_000 : m * 60_000;
 }
 
 /** The most recent occurrence at or before `now`, how many earlier ones were skipped on the way, or null if none is due. */
@@ -77,7 +78,7 @@ function planAt(t: SchedTask, atIso: string, res: Plan, now: Date, opts: { pause
   if (opts.paused) { res.decisions.push({ kind: "paused", id: t.id, at, count: 1 }); return; }
   const lateMs = now.getTime() - at.getTime();
   if (lateMs > catchUpMs(t)) {
-    const window = catchUpMs(t) === 0 ? "catch-up disabled" : `past the ${catchUpMs(t) / 60_000}m catch-up window`;
+    const window = (t.catchUpMinutes ?? 0) < 0 ? "catch-up disabled" : `past the ${catchUpMs(t) / 60_000}m catch-up window`;
     res.decisions.push({ kind: "missed", id: t.id, at, count: 1, reason: `due ${Math.round(lateMs / 60_000)}m ago, ${window}` });
     return;
   }
@@ -116,7 +117,7 @@ export function plan(tasks: SchedTask[], state: State, now: Date, opts: { paused
     const lateMs = now.getTime() - d.occ.getTime();
     if (lateMs > catchUpMs(t)) {
       const mins = Math.round(lateMs / 60_000);
-      const window = catchUpMs(t) === 0 ? "catch-up disabled" : `past the ${catchUpMs(t) / 60_000}m catch-up window`;
+      const window = (t.catchUpMinutes ?? 0) < 0 ? "catch-up disabled" : `past the ${catchUpMs(t) / 60_000}m catch-up window`;
       res.decisions.push({ kind: "missed", id: t.id, at: d.occ, count: 1, reason: `due ${mins}m ago, ${window}` });
       continue;
     }

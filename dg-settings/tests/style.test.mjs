@@ -61,3 +61,10 @@ test("cleanStyle keeps navHidden", () => {
   assert.deepEqual(cleanStyle({ navHidden: ["git"], corners: "round" }), { corners: "round", navHidden: ["git"] });
   assert.deepEqual(cleanStyle({ navHidden: [] }), {});
 });
+
+test("STYLE_KEYS lists exactly the keys cleanStyle can produce", async () => {
+  const { cleanStyle, STYLE_KEYS } = await import("../mods/dg-settings/style.js");
+  const full = cleanStyle({ corners: "round", density: "compact", header: "none", frame: "none", surface: "flat", navHidden: ["inbox"], extra: 1 });
+  for (const k of Object.keys(full)) assert.ok(STYLE_KEYS.includes(k), k);
+  assert.ok(!STYLE_KEYS.includes("extra"));
+});

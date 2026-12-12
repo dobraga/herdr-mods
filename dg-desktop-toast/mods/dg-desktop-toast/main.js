@@ -5,11 +5,10 @@
 
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
+import { notifyArgs } from "./model.js";
 import { props, closeOverlay, run, theme, exec, home, window as appWindow } from "herdr";
 
 const DOT = { error: "blocked", warning: "working", success: "done", info: "accent" };
-const URGENCY = { error: "critical", warning: "normal", success: "normal", info: "low" };
-const EXPIRE_MS = { error: 0, warning: 8000, success: 5000, info: 4000 };
 const BADGE = { error: "Atenção", warning: "Aviso", success: "Pronto" };
 
 export default class DesktopToast extends View {
@@ -17,23 +16,8 @@ export default class DesktopToast extends View {
     if (appWindow()?.active) return;
 
     const data = p ?? props() ?? {};
-    const title = (data.title ?? "").trim();
-    const body = (data.body ?? "").trim();
-    if (!title && !body) return;
-
-    const level = data.level ?? "info";
-    const urgency = URGENCY[level] ?? "normal";
-    const expire = EXPIRE_MS[level] ?? 5000;
-    const icon = `${home()}/.local/share/herdr-app/herdr-app.svg`;
-
-    const args = [
-      "--app-name=Herdr",
-      `--urgency=${urgency}`,
-      `--icon=${icon}`,
-    ];
-    if (expire > 0) args.push(`--expire-time=${expire}`);
-    args.push(title || "Herdr");
-    if (body) args.push(body);
+    const args = notifyArgs(data, home());
+    if (!args) return;
 
     cx.spawn(async () => {
       try {

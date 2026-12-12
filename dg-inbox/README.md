@@ -9,7 +9,7 @@ Inbox is a side panel that gathers blocked and finished agents, pull-request ale
 ## Quick start
 
 1. Install the mod (see below) and make sure your layout has the side bar's `sidebar-body` stack described under Install.
-2. Open Herdr and click the Inbox icon in the rail (`dg-nav`, Ctrl+Space 6). With nothing pending it shows `Nothing needs you.`
+2. Open Herdr and click the Inbox icon in the rail (`dg-nav`, Ctrl+Space 5). With nothing pending it shows `Nothing needs you.`
 3. When an agent blocks on a prompt, an `APPROVAL`, `QUESTION` or `DECISION` card appears. Click an option to answer it.
 
 ## Install
@@ -41,7 +41,7 @@ The `dg-nav` rail lists it as the Inbox icon and shows the badge (rows that need
 
 - Filter chips: `All`, `Asks`, `Agents`, `PRs`, `Tasks`, `Skills`, each with a count. A chip is hidden when its source is turned off in settings.
 - Rows are grouped as `NEEDS YOU NOW`, `REVIEW` and `NEW FOR YOU`, newest first.
-- With the machine dropdown in dg-spaces, agents, asks, task runs, skill nudges and PR alerts all show for the chosen machine only.
+- With the machine switch in dg-spaces (chips or dropdown), agents, asks, task runs, skill nudges and PR alerts all show for the chosen machine only.
 - Alert cards sit under an `ALERTS` header: the first three, then `+N more`. Click one to open Usage or focus the agent; × asks `dg-agents` to dismiss it (`dg-agents` owns the dismissals).
 - Click a row to open it (focus the agent, show the PR or the task) and mark it seen.
 - `Seen` marks one row, `Mark all seen` marks all, `Dismiss` hides a row, `Show seen` / `Hide seen` toggles seen rows.
@@ -52,7 +52,7 @@ The `dg-nav` rail lists it as the Inbox icon and shows the badge (rows that need
 - Settings (sources, notify, auto-seen, plain-text detection, retention days) live in `~/.config/herdr-app/data/inbox/settings.json`. The `dg-settings` mod has an Inbox section that edits it.
 - Seen, dismissed and answered marks are stored in `~/.config/herdr-app/data/inbox/state.json`. Answers are also logged under `decisions/<space>.md` (when `decisionsLog` is on).
 - Skills source (`sources.skills`, on by default, polled every 30 s): rows in REVIEW from the skill-maintenance hooks. `EVOLVE` for each nudge marker (`<folder> · <tool>`, "N tool calls, M corrections since the last review: run /skill-evolve"), and `SKILLS` for a weekly check with skills ready to archive, an auto-archive, or failing doctor checks. Only the latest weekly check yields rows, and skills a later archive or pin already dealt with leave its "ready to archive" list (no names left, no row). Rows older than `retentionDays` are dropped. A click opens the Skills view (`dg-skills`) on its Maintenance section. Each new row raises a toast unless `notify` is `off`, never on the first read after start. Inbox only reads `~/.local/state/skill-learning/nudges/*.json` and `<~/.claude/skills resolved>/.maintenance.log`; it never writes them.
-- Task runs waiting at an approval step show as cards in Needs you now, with Approve (no Reject: Dismiss only hides the card).
+- Task runs waiting at an approval step show as cards in Needs you now, with Approve and Reject (Reject ends the run as cancelled; Dismiss only hides the card).
 
 ## Requirements
 

@@ -7,7 +7,7 @@
 #   ./install.sh --setup         also link our layouts (dg-workbench-layout, the right panel; dg-workbench-layout-rail, the left rail) and their keys, the setup the mods are built for
 #   ./install.sh --uninstall     remove the links (and the herdr-tasks login service)
 #
-# Mods are symlinked, so `git pull` here updates them. HERDR_APP_HOME picks another Herdr home.
+# Mods are symlinked, so `git pull` here updates them. HERDR_APP_HOME picks another Herdr home for the mods (the scheduler store stays in ~/.config/herdr-app/data/tasks unless HERDR_TASKS_DATA is set).
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -25,9 +25,14 @@ main() {
       *) names+=("$arg") ;;
     esac
   done
-  [ "${#names[@]}" -gt 0 ] || mapfile -t names < <(list_mods)
-  if [ "$uninstall" -eq 1 ]; then uninstall_all "${names[@]}"; return 0; fi
+  local named=${#names[@]}
+  if [ "${#names[@]}" -eq 0 ]; then while IFS= read -r n; do names+=("$n"); done < <(list_mods); fi # (mapfile needs bash 4; macOS has 3.2)
+  if [ "$uninstall" -eq 1 ]; then uninstall_all "$named" "${names[@]}"; return 0; fi
 
+  # Check every name first: an unknown one must not leave the others half installed.
+  for name in "${names[@]}"; do
+    [ -f "$root/$name/mods/$name/mod.json" ] || { echo "no such mod: $name" >&2; exit 1; }
+  done
   for name in "${names[@]}"; do link_mod "$name"; done
   if [ "$want_tasks" -eq 1 ] && printf '%s\n' "${names[@]}" | grep -qx dg-tasks; then install_tasks; fi
   if [ "$want_tasks" -eq 1 ]; then for name in "${names[@]}"; do own_tasks "$name" add; done; fi
@@ -79,7 +84,7 @@ install_setup() {
       "$root/dg-workbench-layout/"*) rm "$old" && echo "  removed old link dg-workbench-layout-panel.json; the right panel is now dg-workbench-layout" ;;
     esac
   fi
-  if [ ! -e "$home/keys.json" ]; then
+  if [ ! -e "$home/keys.json" ] && [ ! -L "$home/keys.json" ]; then
     ln -s "$root/dg-workbench-layout/keys.json" "$home/keys.json"
     echo "  linked keys.json"
   else
@@ -94,6 +99,7 @@ install_tasks() {
     return 0
   fi
   mkdir -p "$HOME/.local/bin" "$HOME/.local/state/herdr/tasks"
+  if [ -e "$HOME/.local/bin/herdr-tasks" ] && [ ! -L "$HOME/.local/bin/herdr-tasks" ]; then mv "$HOME/.local/bin/herdr-tasks" "$HOME/.local/bin/herdr-tasks.bak.$(date +%Y%m%d%H%M%S)" && echo "  kept your existing herdr-tasks as herdr-tasks.bak.*"; fi
   ln -sf "$tasks_dir/bin/herdr-tasks" "$HOME/.local/bin/herdr-tasks"
   HERDR_TASKS_BIN="$tasks_dir/bin/herdr-tasks" "$tasks_dir/bin/herdr-tasks" service install \
     || echo "  herdr-tasks: service install failed; start it by hand with: herdr-tasks daemon" >&2
@@ -111,22 +117,38 @@ own_tasks() {
     || echo "  $name: herdr-tasks own failed" >&2
 }
 
+# True when the symlink $1 points into this checkout: another clone's links are not ours to remove.
+ours() { [ -L "$1" ] && case "$(readlink "$1")" in "$root"/*) return 0 ;; esac; return 1; }
+
 uninstall_all() {
+  local named="$1"; shift
+  local removed_tasks=0
   for name in "$@"; do
-    if [ -L "$home/mods/$name" ]; then
+    if ours "$home/mods/$name"; then
       rm "$home/mods/$name" && echo "  unlinked $name"
       own_tasks "$name" remove
+      [ "$name" = dg-tasks ] && removed_tasks=1
+    elif [ -L "$home/mods/$name" ]; then
+      echo "  kept $name: it links to another checkout ($(readlink "$home/mods/$name"))"
     fi
   done
+  # The layouts go only on a full uninstall: naming some mods must not pull the layout from under the others.
   for lname in dg-workbench-layout dg-workbench-layout-rail dg-workbench-layout-panel; do
-    if [ -L "$home/layouts/$lname.json" ]; then
+    [ "$named" -eq 0 ] || break
+    if ours "$home/layouts/$lname.json"; then
       rm "$home/layouts/$lname.json" && echo "  unlinked layout $lname"
     fi
   done
+  # keys.json is ours only while it still points into this repo; a full uninstall drops that link.
+  if [ "$named" -eq 0 ] && [ -L "$home/keys.json" ]; then
+    case "$(readlink "$home/keys.json")" in
+      "$root/dg-workbench-layout/"*) rm "$home/keys.json" && echo "  unlinked keys.json" ;;
+    esac
+  fi
   # The scheduler goes only when the tasks mod does
-  if printf '%s\n' "$@" | grep -qx dg-tasks && [ -x "$tasks_dir/bin/herdr-tasks" ] && command -v bun > /dev/null 2>&1; then
+  if [ "$removed_tasks" -eq 1 ] && [ -x "$tasks_dir/bin/herdr-tasks" ] && command -v bun > /dev/null 2>&1; then
     "$tasks_dir/bin/herdr-tasks" service uninstall || true
-    if [ -L "$HOME/.local/bin/herdr-tasks" ]; then rm "$HOME/.local/bin/herdr-tasks"; fi
+    if ours "$HOME/.local/bin/herdr-tasks"; then rm "$HOME/.local/bin/herdr-tasks"; fi
   fi
 }
 

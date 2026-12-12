@@ -194,3 +194,8 @@ describe("at trigger", () => {
     expect(only(plan([t], state({ o: "2026-08-10 14:00" }), at("2026-08-10 15:10"), { paused: true })).kind).toBe("paused");
   });
 });
+
+test("catch-up -1 (only on time) still runs an occurrence seen one tick late", () => {
+  const p = plan([{ id: "a", cron: "* * * * *", catchUpMinutes: -1 } as any], { last: { a: "2026-01-01T12:00:00Z" } } as any, new Date("2026-01-01T12:01:00.001Z"));
+  expect(JSON.stringify(p)).not.toContain("missed");
+});

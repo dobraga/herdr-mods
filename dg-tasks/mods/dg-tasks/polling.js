@@ -5,7 +5,7 @@ import { exec as hostExec, home, spaces, panes, focused, notify, shared, setShar
 import { taskVisible, TASKS_REL, tasksNote } from "./scope.js";
 import { tasksOn, readOn, writeOn } from "./machine-io.js";
 import { DETECT_SCRIPT, parseRecords, detect } from "./detect.js";
-import { parseStore, needsBackup, serializeStore } from "./store.js";
+import { parseStore, isCorrupt, needsBackup, serializeStore } from "./store.js";
 import { limited, isBusy } from "./exec-limit.js";
 
 const exec = limited(hostExec, { max: 3 });
@@ -40,6 +40,7 @@ function groupVariants(models) {
 const EFFORT_FALLBACK = ["low", "medium", "high", "xhigh", "max"];
 
 const BACKUP = "tasks.json.pre-workflows";
+const READ_FAILED = Symbol("read failed"); // a failed read is not an empty store
 
 function location() {
   const space = spaces().find((s) => s.active), live = focused();
@@ -66,7 +67,13 @@ export const pollingMethods = {
     cx.spawn(async (cx) => { try { await this.loadAgents(); } catch {} cx.notify(); });
     cx.timer.every(30000, (cx) => this.refresh(cx));
     // Do not wait for the next render to notice a space switch: look every second (cheap, local data only).
-    if (!this.editor) cx.timer.every(1000, (cx) => { if (this.syncContext()) { cx.notify(); this.refresh(cx); } });
+    // The same tick picks up a poke from the Inbox (it approved or rejected a run): re-read the history at once.
+    if (!this.editor) cx.timer.every(1000, (cx) => {
+      const poke = shared("tasks.poke") ?? null;
+      const poked = poke !== this.poke;
+      this.poke = poke;
+      if (this.syncContext()) { cx.notify(); this.refresh(cx); } else if (poked && poke !== null) this.refresh(cx);
+    });
   },
 
   async locate() {
@@ -90,7 +97,7 @@ export const pollingMethods = {
     if (loc.space === this.spaceId && loc.cwd === this.folder && loc.on === this.on) return false;
     this.spaceId = loc.space;
     this.folder = loc.cwd;
-    if (this.on !== loc.on) { this.agentList = null; this.agentsAt = 0; this.models = {}; this.efforts = {}; this.variants = {}; }
+    if (this.on !== loc.on) { this.agentList = null; this.agentsAt = 0; this.models = {}; this.efforts = {}; this.variants = {}; this.known = null; /* another machine's runs are not new: seed, do not toast */ }
     this.on = loc.on;
     const cached = this.cache.get(JSON.stringify([loc.on, loc.cwd]));
     this.gitRoot = cached?.gitRoot ?? null;
@@ -127,17 +134,20 @@ export const pollingMethods = {
     const current = () => this.folder === folder && this.spaceId === space && this.on === on;
     try {
       const [storeText, gitRoot, scripts, settingsText] = await Promise.all([
-        on ? readOn(exec, on, `${TASKS_REL}/tasks.json`).catch(() => "") : readTextFile(this.cmdFile).catch(() => ""),
+        on ? readOn(exec, on, `${TASKS_REL}/tasks.json`).catch(() => READ_FAILED) : readTextFile(this.cmdFile).catch(() => ""),
         folder ? exec("git", ["rev-parse", "--show-toplevel"], { cwd: folder, on }).then((r) => (r.code === 0 ? r.stdout.trim() || null : null)).catch(() => null) : null,
         folder ? exec("sh", ["-c", DETECT_SCRIPT, "detect", folder], { on }).then((r) => detect(parseRecords(r.stdout))).catch(() => []) : [],
         on ? readOn(exec, on, `${TASKS_REL}/settings.json`).catch(() => "") : readTextFile(`${appHome()}/data/tasks/settings.json`).catch(() => ""),
       ]);
       try { this.settings = JSON.parse(settingsText || "{}"); } catch { this.settings = {}; }
-      const store = parseStore(storeText ?? "");
+      const unreadable = storeText === READ_FAILED || isCorrupt(storeText);
+      const store = parseStore(unreadable ? "" : storeText ?? "");
       if (!current()) { this.again = true; return; }
       this.store = store;
-      this.storeRaw = storeText ?? "";
-      this.storeOn = on;
+      this.storeRaw = unreadable ? "" : storeText ?? "";
+      // An unreadable or corrupt store is never saved over: storeOn stays unset, so saveStore refuses.
+      this.storeOn = unreadable ? undefined : on; // (the local machine is `on === null`, so "unset" must be undefined)
+      this.storeProblem = unreadable ? (storeText === READ_FAILED ? "Could not read the tasks file on this machine; nothing will be saved until it can." : "tasks.json is not valid JSON; it was left as it is and nothing will be saved over it. Fix or remove it.") : null;
       this.gitRoot = gitRoot;
       this.scripts = scripts;
       if (folder) this.cache.set(JSON.stringify([on, folder]), { gitRoot, scripts });
@@ -150,7 +160,7 @@ export const pollingMethods = {
           this.list = JSON.parse(ls);
           this.runs = JSON.parse(hist);
           this.error = null;
-          setShared("tasks.runs", { at: Date.now(), on: this.on ?? null, runs: this.runs, tasks: (this.list?.tasks ?? []).map((t) => ({ id: t.id, folder: t.folder })) });
+          setShared("tasks.runs", { at: Date.now(), on: this.on ?? null, runs: this.runs, tasks: Array.isArray(this.list?.tasks) ? this.list.tasks.map((t) => ({ id: t.id, folder: t.folder })) : null });
           this.announce();
         } catch (e) {
           if (!current()) { this.again = true; return; }
@@ -228,7 +238,7 @@ export const pollingMethods = {
     cx.spawn(async (cx) => {
       try {
         this.store = mutate(this.store);
-        await this.saveStore();
+        if (!(await this.saveStore())) throw new Error(this.storeProblem || "The task list of this machine has not loaded yet; try again.");
         this.note = null;
       } catch (e) { this.note = String(e?.message ?? e); }
       await this.refresh(cx);

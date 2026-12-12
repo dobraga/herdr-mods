@@ -13,7 +13,10 @@ export function wrapDiffRow(row, cols) {
     let rest = tok.text;
     while (rest.length) {
       if (used >= cols) { lines.push([]); used = 0; }
-      const part = rest.slice(0, cols - used);
+      let part = rest.slice(0, cols - used);
+      // Never cut an astral character (emoji) between its two UTF-16 halves.
+      const last = part.charCodeAt(part.length - 1);
+      if (part.length < rest.length && last >= 0xd800 && last <= 0xdbff) part = part.length > 1 ? part.slice(0, -1) : rest.slice(0, 2);
       lines[lines.length - 1].push({ kind: tok.kind, text: part, marked: !!tok.marked });
       used += part.length;
       rest = rest.slice(part.length);

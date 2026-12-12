@@ -37,8 +37,8 @@ Clicks and keys:
 - Machine: rows follow the chosen machine (`space-folders.machine`): agents and asks by address prefix; task runs (`herdr-tasks`), skill nudges and the maintenance log are read on that machine through `machine-io.js`; PR alerts are filtered by their `machine`. The classifier, toasts and `state.json` stay on this computer.
 
 Timers: agents scanned every 400ms (a terminal is read only when its `status:seq` changed); settings reloaded every 15s; task runs every 30s (or from `tasks.runs`, below); re-render every 60s for ages; auto-seen check every 1s.
-- **Task runs source** (`shared-runs.js`, `runsFromShared`): the Inbox reads `shared("tasks.runs")` that dg-tasks publishes (its runs and task folders, with `at` and `on`). It is used when `at` is at most 45 s old and `on` equals this Inbox's machine (`space-folders.machine`); otherwise, or after the Inbox's own write (approve, seen), it polls `herdr-tasks history --limit 100` and `ls` itself. The Inbox never publishes `tasks.runs`.
-- **Task approvals**: a run of `herdr-tasks history` with status `waiting` is an ask card (kind APPROVE, key `approve-<run id>-<step id>`, profile from its task's folder like other task runs). Approve runs `herdr-tasks run <task> --from <step> --retry-of <run> --approve` on the run's machine; there is no Reject (herdr-tasks has none), so Dismiss only hides the card. The card shows the approval step's message when the run recorded one.
+- **Task runs source** (`shared-runs.js`, `runsFromShared`): the Inbox reads `shared("tasks.runs")` that dg-tasks publishes (its runs and task folders, with `at` and `on`). It is used when `at` is at most 45 s old and `on` equals this Inbox's machine (`space-folders.machine`); otherwise, or after the Inbox's own write (approve, reject, seen), it polls `herdr-tasks history --limit 100` and `ls` itself. The Inbox never publishes `tasks.runs`; after Approve or Reject it sets `tasks.poke` so the Tasks panel re-reads (and republishes) its history at once.
+- **Task approvals**: a run of `herdr-tasks history` with status `waiting` is an ask card (kind APPROVE, key `approve-<run id>-<step id>`, profile from its task's folder like other task runs). Approve runs `herdr-tasks run <task> --from <step> --retry-of <run> --approve` on the run's machine; Reject runs `herdr-tasks reject <run> --step <step>`, which ends the run as `cancelled` (the steps after it do not run; the run then shows as a read task row). Dismiss only hides the card. The card shows the approval step's message when the run recorded one.
 
 ## Built from
 
@@ -106,7 +106,7 @@ Skills source (items.js `skillItems`, loaded by `loadSkills` every 30 s and once
 ## Done when
 
 - `herdr-app check mods/dg-inbox` passes.
-- With the other mods present, the Inbox row of the nav opens the list with the five chips and `Nothing needs you.` when idle.
+- With the other mods present, the Inbox row of the nav opens the list with the six chips and `Nothing needs you.` when idle.
 - A Claude Code permission prompt in a blocked agent shows an `APPROVAL` card with numbered buttons; clicking one presses that number in the terminal and the card disappears.
 - A finished agent shows a `DONE` row; clicking it focuses that terminal and marks it seen.
 - `Dismiss` hides a row; `Show seen` reveals seen rows.

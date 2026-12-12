@@ -43,3 +43,9 @@ test("trailing slash and whitespace are stripped", () => {
 test(".git is still hidden by the default list", () => {
   assert.equal(hiddenBy({})(".git"), true);
 });
+
+test("a literal ? in an ignore entry is not a regex quantifier", () => {
+  const hidden = hiddenBy({ ignoreEverywhere: true, quickOpenIgnore: ["*.py?"] });
+  assert.equal(hidden("x.py"), false);
+  assert.equal(hidden("x.py?"), true);
+});

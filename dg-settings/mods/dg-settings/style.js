@@ -31,6 +31,8 @@ export function toggleNavHidden(list, id) {
   return cleanNavHidden(cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]);
 }
 
+export const STYLE_KEYS = ["corners", "density", "header", "frame", "surface", "navHidden"];
+
 // Keeps only the valid corners, density, header, frame and surface of a raw style object (and the hidden nav items).
 export function cleanStyle(raw) {
   const out = {};

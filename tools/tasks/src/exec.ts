@@ -5,7 +5,7 @@ import { isAbsolute, join } from "node:path";
 import { runWorkflow, assignIds, textOf, migrateTask, soleStep } from "./workflows.js";
 import { runCommand, runPrompt, type Outcome } from "./runner.ts";
 import type { Run } from "./history.ts";
-import { createWorktree } from "./worktree.ts";
+import { createWorktree, rootIn } from "./worktree.ts";
 import { paths } from "./paths.ts";
 import { HEADLESS } from "./agents.ts";
 import type { Step, Task } from "./tasks.ts";
@@ -81,7 +81,7 @@ export function resolveSteps(task: Task, steps: Step[], ctx: ExecCtx): Step[] | 
     const base = { id: st.id, when: st.when, onFailure: st.onFailure, parallel: st.parallel };
     const one = soleStep(t) as Step | null;
     // A referenced one-step workflow runs in place as its step; any other nests as a workflow.
-    if (is(one, "command")) out.push({ ...base, kind: "command", command: one.command, cwd: t.folder === task.folder ? one.cwd : join(t.folder, one.cwd ?? "") } as Step);
+    if (is(one, "command")) out.push({ ...base, kind: "command", command: one.command, cwd: t.folder === task.folder ? one.cwd : (one.cwd && isAbsolute(one.cwd) ? one.cwd : join(t.folder, one.cwd ?? "")) } as Step);
     else if (is(one, "prompt")) out.push({ ...base, kind: "prompt", prompt: [one.prompt, st.input].filter((x) => x && String(x).trim()).join("\n\n"), agent: one.agent, model: one.model, effort: one.effort, permission: one.permission ?? t.permission ?? "read-only" } as Step);
     else {
       if (chain.length >= MAX_NESTING) return `step ${st.id}: workflows are nested too deeply (limit ${MAX_NESTING})`;
@@ -129,9 +129,9 @@ export async function executeTask(rawTask: Task, ctx: ExecCtx = {}): Promise<Exe
   // A new worktree per run for tasks that ask for one and have a prompt step (prompts are the ones that edit).
   let root = task.folder;
   let wt: { path: string; branch: string } | undefined;
-  if (ctx.reuse && existsSync(ctx.reuse.path)) { wt = ctx.reuse; root = wt.path; }
+  if (ctx.reuse && existsSync(ctx.reuse.path)) { wt = ctx.reuse; root = rootIn(wt.path, task.folder); }
   else if (task.workspace === "worktree" && steps.some((s) => is(s, "prompt"))) {
-    try { wt = await createWorktree(task.folder, task.name, ctx.worktrees ?? join(task.folder, ".git", "herdr-worktrees"), ctx.now?.()); root = wt.path; }
+    try { const made = await createWorktree(task.folder, task.name, ctx.worktrees ?? join(task.folder, ".git", "herdr-worktrees"), ctx.now?.()); wt = made; root = rootIn(made.path, task.folder, made.repo); }
     catch (e) { return { status: "failed", exit_code: 1, seconds: seconds(), error: e instanceof Error ? e.message : String(e) }; }
   }
   // An agent whose read-only mode is not trustworthy may only be asked for it inside a throwaway worktree.
@@ -139,6 +139,7 @@ export async function executeTask(rawTask: Task, ctx: ExecCtx = {}): Promise<Exe
     const refusal = readOnlyRefusal(task, steps);
     if (refusal) return { status: "failed", exit_code: 1, seconds: seconds(), error: refusal };
   }
+  if (ctx.from && !steps.some((s) => s.id === ctx.from)) return { status: "failed", exit_code: 1, seconds: seconds(), error: `unknown step "${ctx.from}"` };
   // Filled by step index, because steps in one layer finish in any order.
   const docSteps: ({ step: Step; input: string; output: string; status: string } | undefined)[] = [];
   const res = await runWorkflow(steps, async (step: Step, text: string, stepEnv: Record<string, string>) => {
@@ -157,11 +158,13 @@ export async function executeTask(rawTask: Task, ctx: ExecCtx = {}): Promise<Exe
     return { ...o };
   }, { from: ctx.from ? Math.max(0, steps.findIndex((s) => s.id === ctx.from)) : 0, seed: ctx.seed, approve: ctx.approve });
   const failed = res.steps.find((s: any) => s.status === "failed");
+  // A retry that keeps an earlier failed step (onFailure "continue") is still a failed run: say so instead of exit 0 with no error.
+  const keptFailed = !failed && res.status === "failed";
   return {
     status: res.status,
-    exit_code: failed?.result?.exit_code ?? 0,
+    exit_code: failed?.result?.exit_code ?? (keptFailed ? 1 : 0),
     seconds: seconds(),
-    error: failed ? (one ? failed.result?.error ?? (is(one, "prompt") ? "the agent failed" : undefined) : `step ${failed.id} failed${failed.result?.error ? `: ${failed.result.error}` : ""}`) : undefined,
+    error: keptFailed ? "a step that failed earlier (kept from the previous run) still counts as failed" : failed ? (one ? failed.result?.error ?? (is(one, "prompt") ? "the agent failed" : undefined) : `step ${failed.id} failed${failed.result?.error ? `: ${failed.result.error}` : ""}`) : undefined,
     // A one-step workflow shows that step's output (a prompt's answer); a longer one shows the step outline.
     tail: one ? tailOf(res.steps[0]?.result?.response || (res.steps[0]?.result ? outputTail(res.steps[0].result) : "")) : tailOf(res.steps.map((s: any) => `[${s.id}] ${s.status}${s.reason ? ` (${s.reason})` : ""}`).join("\n")),
     steps: res.steps.map((s: any) => ({

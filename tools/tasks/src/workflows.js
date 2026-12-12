@@ -61,7 +61,7 @@ export function migrateTask(task) {
     return { ...rest, kind: "workflow", steps: [{ id: "s1", kind: "prompt", prompt, agent, ...(model ? { model } : {}), ...(effort ? { effort } : {}), permission: permission ?? "read-only" }] };
   }
   if (task.kind === "set" || task.kind === "workflow") {
-    return { ...task, kind: "workflow", steps: (task.steps ?? []).map((s) => (s?.kind === "set" ? { ...s, kind: "workflow" } : s)) };
+    return { ...task, kind: "workflow", steps: (Array.isArray(task.steps) ? task.steps : []).map((s) => (s?.kind === "set" ? { ...s, kind: "workflow" } : s)) };
   }
   return task;
 }
@@ -84,7 +84,7 @@ export function assignIds(steps) {
   return out;
 }
 
-const ENV_MAX = 100 * 1024;
+const ENV_MAX = 32 * 1024; // each variable; the whole environment must stay under the OS limit (about 2 MB)
 
 /** The environment variable a command step reads a result from. */
 export const envName = (id, field) => `HERDR_${String(id).toUpperCase()}_${String(field).toUpperCase()}`;
@@ -95,7 +95,7 @@ export function envFor(results) {
   for (const [id, r] of Object.entries(results)) {
     for (const [field, v] of Object.entries(r ?? {})) {
       if (v === undefined || v === null || typeof v === "object") continue;
-      const text = String(v).replace(/\s+$/, "");
+      const text = String(v).replace(/\0/g, "").replace(/\s+$/, ""); // a NUL byte makes the whole env invalid and every later command fail to start
       env[envName(id, field)] = text.length > ENV_MAX ? text.slice(-ENV_MAX) : text;
     }
   }
@@ -202,6 +202,7 @@ export async function runWorkflow(steps, execStep, hooks = {}) {
         const kept = hooks.seed?.[step.id];
         if (kept) results[step.id] = kept;
         records[i] = { id: step.id, status: kept && !kept.failed ? "done" : "skipped", reason: "kept from the previous run", result: kept, kept: true };
+        if (kept?.failed) anyFailed = true;
       }
       continue;
     }
@@ -215,7 +216,7 @@ export async function runWorkflow(steps, execStep, hooks = {}) {
       const when = step.when ?? "always";
       if (when !== "always") {
         if (!before.length || before.some((r) => r?.status !== "done")) { records[i] = { id: step.id, status: "skipped", reason: "previous step did not succeed" }; continue; }
-        const out = before.map((r) => r.result?.stdout ?? r.result?.response ?? "").join("\n");
+        const out = before.map((r) => (r.result?.response || r.result?.stdout) ?? "").join("\n"); // a prompt step's stdout is raw JSON, always non-empty: its answer decides
         if (when === "prev_output" && !String(out).trim()) { records[i] = { id: step.id, status: "skipped", reason: "previous step produced no output" }; continue; }
       }
       if (step.kind === "approval") {

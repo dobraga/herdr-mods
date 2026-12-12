@@ -83,3 +83,8 @@ test("joinPath uses the root's separator and strips trailing ones", () => {
   expect(joinPath("C:\\w\\a", "b")).toBe("C:\\w\\a\\b");
   expect(joinPath(undefined, "b")).toBe("b");
 });
+
+test("marksFrom marks merge conflicts U, including AA and AU", () => {
+  const m = marksFrom("AA both\0AU x\0UD y\0?? z\0", "/r", 10);
+  expect(Object.values(m)).toEqual(["U", "U", "U", "A"]);
+});

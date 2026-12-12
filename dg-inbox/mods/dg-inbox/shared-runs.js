@@ -5,5 +5,7 @@ export function runsFromShared(value, on, now, maxAge = 45000) {
   if (!value || typeof value !== "object" || !Array.isArray(value.runs) || typeof value.at !== "number") return null;
   if (!(now - value.at <= maxAge)) return null;
   if ((value.on ?? null) !== (on ?? null)) return null;
-  return { runs: value.runs.slice(0, 100), taskFolder: new Map((Array.isArray(value.tasks) ? value.tasks : []).map((t) => [t.id, t.folder])) };
+  const tasks = Array.isArray(value.tasks) ? value.tasks : null;
+  // taskIds as in the polling path: the known task ids (a waiting run of a deleted task is an orphan), null when unknown.
+  return { runs: value.runs.slice(0, 100), taskFolder: new Map((tasks ?? []).map((t) => [t.id, t.folder])), taskIds: tasks ? new Set(tasks.map((t) => t.id)) : null };
 }

@@ -75,6 +75,7 @@ export default class Tasks extends View {
     this.cache = new Map(); // folder -> { gitRoot, scripts }
     this.handle = cx.focus_handle();
     this.stateDir = `${home()}/.local/state/herdr/tasks`;
+    this.poke = shared("tasks.poke") ?? null; // last poke from the Inbox seen (see startPolling)
     this.cmdFile = `${appHome()}/data/tasks/tasks.json`;
     if (this.editor) { this.folder = this.editor.folder ?? null; this.on = this.editor.on ?? null; }
     this.startPolling(cx);
@@ -151,6 +152,13 @@ export default class Tasks extends View {
     this.act(cx, ["run", r.id, "--from", stepId, "--retry-of", run.run_id, "--approve"], () => notify({ title: "Approved", body: r.name, level: "info" }));
   }
 
+  // End a run that waits at an approval step (`herdr-tasks reject`): it becomes "cancelled" and the steps after it do not run.
+  reject(r, run, stepId, cx) {
+    if (this.isRunning(r.id)) return;
+    this.note = null;
+    this.act(cx, ["reject", run.run_id, "--step", stepId], () => notify({ title: "Rejected", body: r.name, level: "info" }));
+  }
+
   openRunFile(run, cx) {
     if (!run?.output_file) { this.note = "This run saved no output."; return void cx.notify(); }
     const i = run.output_file.lastIndexOf("/");
@@ -184,7 +192,7 @@ export default class Tasks extends View {
     return panel(t, { id: "tasks" }).text_color(t.foreground).text_size(13).track_focus(this.handle)
       .child(this.header(t, cx))
       .when(Boolean(this.list && !this.list.scheduler), (el) => el.child(this.banner(t, cx)))
-      .when(Boolean(this.error || this.note), (el) => el.child(div().px(14).py(6).text_size(12).text_color(t.ansi1).child(this.error || this.note)))
+      .when(Boolean(this.error || this.note || this.storeProblem), (el) => el.child(div().px(14).py(6).text_size(12).text_color(t.ansi1).child(this.error || this.note || this.storeProblem)))
       .child(div().id("tasks-body").flex_1().min_h(0).overflow_y_scrollbar().child(body));
   }
 

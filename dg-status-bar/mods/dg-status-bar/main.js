@@ -109,6 +109,8 @@ async function fetchClaudeUsage(on) {
       return { error: "Claude OAuth token expired (run claude)", tier: oauth.subscriptionType ?? null };
     }
     const res = await fetch(CLAUDE_USAGE_URL, {
+      // a stalled connection must not leave `refreshing` set for ever (no refresh would run again)
+      ...(typeof AbortSignal?.timeout === "function" ? { signal: AbortSignal.timeout(15000) } : {}),
       headers: {
         Authorization: `Bearer ${oauth.accessToken}`,
         "anthropic-beta": "oauth-2025-04-20",
@@ -293,8 +295,19 @@ export default class WorkspaceStatusUsage extends View {
     });
     cx.timer.every(180000, (cx) => this.refresh(cx));
     cx.timer.every(3000, (cx) => {
+      if (window()?.active === false) return; // the context bar is not looked at while another app is in front
+      const live = new Set(terminals().map((t) => t.address));
+      for (const k of Object.keys(this.ctxByTerm)) if (!live.has(k)) delete this.ctxByTerm[k];
+      for (const k of Object.keys(this.ocCtxNext)) if (!live.has(k)) delete this.ocCtxNext[k];
       const info = this.focusedAgentInfo();
-      if (info) this.readContext(info, cx);
+      if (!info) return;
+      // A remote machine is read through a program start per poll: every 10 s is enough.
+      if (info.term?.includes("/")) {
+        const now = Date.now();
+        if ((this.remoteCtxNext ?? 0) > now) return;
+        this.remoteCtxNext = now + 10000;
+      }
+      this.readContext(info, cx);
     });
   }
 

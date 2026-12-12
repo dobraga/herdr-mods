@@ -112,7 +112,7 @@ test("an empty or missing ledger gives empty views", () => {
 test("dailyBars: 30 days oldest first, tokens without cache reads", () => {
   const bars = dailyBars(LEDGER, NOW);
   expect(bars).toHaveLength(30);
-  expect(bars[29]).toEqual({ date: D0, tokens: 30, cost: 0.5 });
+  expect(bars[29]).toEqual({ date: D0, tokens: 30, cost: 0.5, partial: true });
   expect(bars[20]).toEqual({ date: D9, tokens: 160, cost: 1.0 });
   expect(bars[0].cost).toBe(null);
 });
@@ -128,4 +128,24 @@ test("naProviders, fmtTokens, fmtCost", () => {
   expect(naProviders(LEDGER)).toEqual([{ provider: "codex", label: "Codex", reason: "no data on this machine" }]);
   expect([950, 12_345, 310_000, 1_234_567, 48e6, 2.5e9].map(fmtTokens)).toEqual(["950", "12.3K", "310K", "1.2M", "48M", "2.5B"]);
   expect([31.4, 0.004, 0, null].map(fmtCost)).toEqual(["~$31.40", "<$0.01", "~$0.00", "n/a"]);
+});
+
+test("fmtTokens rounds into the next unit", () => {
+  expect(fmtTokens(999999)).toBe("1M");
+  expect(fmtTokens(999999999)).toBe("1B");
+  expect(fmtTokens(999.6)).toBe("1K");
+  expect(fmtTokens(12345)).toBe("12.3K");
+});
+
+test("groupBy session keeps the partial marker of a session with unpriced days", () => {
+  const v = { sessions: { s1: { provider: "claude", cwd: "/x", byDay: { "2026-12-01": { in: 10, out: 5, cacheRead: 0, cacheWrite: 0, cost: 1.5 }, "2026-12-02": { in: 1000000, out: 0, cacheRead: 0, cacheWrite: 0, cost: null } } } }, days: {}, skills: {} };
+  const f = filterPeriod(v, "all", new Date("2026-12-03T12:00:00"));
+  const g = groupBy(f, "session");
+  expect(g[0].partial ?? g[0].row?.partial).toBe(true);
+});
+
+test("dailyBars keeps the partial marker of a day with an unpriced model", () => {
+  const v = { days: { "2026-12-01": { a: { in: 1, out: 0, cacheRead: 0, cacheWrite: 0, cost: 1 }, b: { in: 5, out: 0, cacheRead: 0, cacheWrite: 0, cost: null } } } };
+  const bar = dailyBars(v, new Date("2026-12-01T12:00:00"), 1)[0];
+  expect(bar.partial).toBe(true);
 });

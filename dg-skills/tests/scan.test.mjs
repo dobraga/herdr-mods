@@ -175,3 +175,23 @@ test("SCAN_SCRIPT: presence is command -v or ~/.local/bin, shared always allowed
   assert.match(SCAN_SCRIPT, /shared\) ;;/);
   assert.ok(buildSpecs("/p").every((s) => ["claude", "agy", "codex", "gemini", "shared"].includes(s.tool)));
 });
+
+test("MCP args: separate-arg secrets, KEY=VAL and bearer headers are redacted; CRLF frontmatter parses", async () => {
+  const { describeServer, parseFrontmatter } = await import("../mods/dg-skills/scan.js");
+  const t = describeServer("x", { command: "npx", args: ["srv", "--api-key", "hunter2hunter2", "-e", "API_TOKEN=abc123secret", "--header", "Authorization: Bearer abcdef"] }).target;
+  for (const leak of ["hunter2hunter2", "abc123secret", "abcdef"]) assert.ok(!t.includes(leak), leak);
+  assert.deepEqual(parseFrontmatter("---\r\nname: my-skill\r\ndescription: does things\r\n---\r\nbody", "f"), { name: "my-skill", description: "does things" });
+});
+
+test("parseCodexToml: stdio and http servers, env keys without values, unrelated sections ignored", async () => {
+  const { parseCodexToml } = await import("../mods/dg-skills/scan.js");
+  const r = parseCodexToml('[mcp_servers.foo]\ncommand = "npx"\nargs = ["-y", "pkg"]\n[mcp_servers.foo.env]\nTOKEN = "s3cr3t"\n[other]\nx = 1\n[mcp_servers."bar baz"]\nurl = "http://h"\n');
+  assert.deepEqual(r.map((s) => [s.name, s.transport, s.target, s.envKeys]), [["foo", "stdio", "npx -y pkg", ["TOKEN"]], ["bar baz", "http", "http://h", []]]);
+  assert.ok(!JSON.stringify(r).includes("s3cr3t"));
+});
+
+test("parseCodexToml: trailing comments after headers and values", async () => {
+  const { parseCodexToml } = await import("../mods/dg-skills/scan.js");
+  const r = parseCodexToml('[mcp_servers.a] # my server\ncommand = "x" # c\nargs = ["#not", "y"]\n');
+  assert.deepEqual(r.map((s) => [s.name, s.target]), [["a", "x #not y"]]);
+});

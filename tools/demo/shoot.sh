@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Take every mod's preview from the demo window (run.sh + populate.sh): put the window in the mod's state, shoot, crop.
+# Take the previews of the mods listed in `all` below (not every mod has one) from the demo window (run.sh + populate.sh): put the window in the mod's state, shoot, crop.
 # Usage: tools/demo/shoot.sh [mod...]   (default: all). Full-window shots go to $OUT for review before you trust them.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -46,7 +46,7 @@ for mod in "${mods[@]}"; do
       view terminals; snap "$mod" ;;
     dg-file-view)
       act tab.new --name README.md --mod dg-file-view --props \
-        "{\"slotId\":\"demo-$(date +%s)\",\"kind\":\"file\",\"path\":\"README.md\",\"root\":\"$FH/acme-api\",\"name\":\"README.md\",\"preview\":false,\"updatedAt\":$(date +%s%3N)}"
+        "{\"slotId\":\"demo-$(date +%s)\",\"kind\":\"file\",\"path\":\"README.md\",\"root\":\"$FH/acme-api\",\"name\":\"README.md\",\"preview\":false,\"updatedAt\":$(python3 -c "import time; print(int(time.time() * 1000))")}"
       sleep 2; snap "$mod"; act tab.close ;;
     dg-new-tab | dg-settings)
       act mod.open --name "$mod"

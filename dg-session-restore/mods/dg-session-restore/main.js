@@ -55,7 +55,11 @@ export default class SessionRestore extends View {
     try {
       this.onDisk = (await readTextFile(this.file)) ?? null;
       const o = this.onDisk ? JSON.parse(this.onDisk) : null;
-      if (o && o.version === 1 && o.sessions && typeof o.sessions === "object") this.snapshot = o;
+      if (o && o.version === 1 && o.sessions && typeof o.sessions === "object") {
+        // A hand-damaged entry (not an object, no sessionId or cwd) would be reported as a lost session that cannot resume: drop it.
+        for (const [k, e] of Object.entries(o.sessions)) if (!e || typeof e.sessionId !== "string" || typeof e.cwd !== "string") delete o.sessions[k];
+        this.snapshot = o;
+      }
     } catch {
       // absent or unreadable: start empty
     }
@@ -158,7 +162,7 @@ export default class SessionRestore extends View {
     }
     if (!this.autoResume) return; // off: the card still offers Resume all, nothing is typed on its own
     const fresh = this.visible().filter((l) => !this.tried.has(l.address + l.sessionId));
-    if (fresh.length) {
+    if (fresh.length && !this.acting) { // resumeAll returns at once while something else acts: do not mark them tried then
       for (const l of fresh) this.tried.add(l.address + l.sessionId);
       await this.resumeAll(cx); // auto-resume, no prompt; failures stay on the card
     }
@@ -438,8 +442,8 @@ export default class SessionRestore extends View {
       card.child(div().text_size(11.5).text_color(t.muted).child(l.where || l.address));
     }
     card.child(h_flex().gap(6).justify_end()
-      .child(btn("sr-dismiss", "Dismiss", (c) => void this.dismiss(c), false))
-      .child(btn("sr-resume", "Resume all", (c) => void this.resumeAll(c), true)));
+      .child(btn("sr-dismiss", "Dismiss", (c) => void c.spawn((c2) => this.dismiss(c2)), false))
+      .child(btn("sr-resume", "Resume all", (c) => void c.spawn((c2) => this.resumeAll(c2)), true)));
     return div().p(12).child(card);
   }
 }

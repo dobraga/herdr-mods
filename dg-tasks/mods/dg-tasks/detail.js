@@ -178,11 +178,13 @@ export const detailMethods = {
       if (n.reason) el.child(div().truncate().text_size(11).text_color(t.dim).child(n.reason));
       if (n.type === "approval") {
         const waiting = n.status === "waiting" && lastRun;
-        const pill = h_flex().id(`approve-${n.stepId}`).h(s.control).px(8).items_center().justify_center().rounded(s.r(7)).text_size(12).font_medium();
-        el.child(h_flex().child(waiting
-          ? pill.bg(t.foreground).text_color(t.background).cursor_pointer().hover((s) => s.opacity(0.85))
+        const pill = (id) => h_flex().id(id).h(s.control).px(8).items_center().justify_center().rounded(s.r(7)).text_size(12).font_medium();
+        el.child(h_flex().gap(6).child(waiting
+          ? pill(`approve-${n.stepId}`).bg(t.foreground).text_color(t.background).cursor_pointer().hover((s) => s.opacity(0.85))
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => this.approve(r, lastRun, n.stepId, cx)).child("Approve")
-          : pill.bg(t.raised).text_color(t.dim).tooltip("Waits here when the workflow reaches this step").child("Approve")));
+          : pill(`approve-${n.stepId}`).bg(t.raised).text_color(t.dim).tooltip("Waits here when the workflow reaches this step").child("Approve"))
+          .when(Boolean(waiting), (row) => row.child(pill(`reject-${n.stepId}`).bg(t.raised).text_color(t.foreground).cursor_pointer().hover((s) => s.opacity(0.85))
+            .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => this.reject(r, lastRun, n.stepId, cx)).child("Reject"))));
       }
       if (ed) el.cursor_pointer().hover((s) => s.border_color(bad ? t.ansi1 : t.accent)).on_click((_e, cx) => { ed.f.selected = n.key; ed.f.openId = null; cx.notify(); });
       return el;

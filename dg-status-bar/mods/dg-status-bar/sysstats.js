@@ -91,7 +91,8 @@ export function parseDf(text) {
 export function parseNvidiaSmi(text) {
   const f = (text ?? "").trim().split("\n")[0]?.split(",").map((x) => Number(x.trim()));
   if (!f || f.length < 3 || !Number.isFinite(f[0])) return null;
-  return { util: clampPct(f[0]), memUsed: f[1] * 2 ** 20, memTotal: f[2] * 2 ** 20, temp: Number.isFinite(f[3]) ? f[3] : null };
+  const mem = Number.isFinite(f[1]) && Number.isFinite(f[2]); // "[N/A]" on some GPUs
+  return { util: clampPct(f[0]), memUsed: mem ? f[1] * 2 ** 20 : null, memTotal: mem ? f[2] * 2 ** 20 : null, temp: Number.isFinite(f[3]) ? f[3] : null };
 }
 
 export async function sh(exec, cmd, args, timeout = 4000) {
@@ -242,7 +243,7 @@ export async function readDetail({ mac, exec, readTextFile }) {
     sh(exec, "ps", mac ? ["-Aceo", "pid,pcpu,rss,comm"] : ["-eo", "pid,pcpu,rss,comm"]),
     readDiskBytes({ mac, exec }),
     sh(exec, "getconf", ["_NPROCESSORS_ONLN"]),
-    sh(exec, "uptime", []),
+    sh(exec, "env", ["LC_ALL=C", "uptime"]), // C locale: "0,52" would parse as 0 and 52
   ]);
   let mem = null;
   let swap = null;

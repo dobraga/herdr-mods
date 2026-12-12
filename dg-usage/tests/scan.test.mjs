@@ -141,3 +141,22 @@ test("providers: without their data the reason says so; --providers limits the s
   expect(l.days).toEqual({});
   expect(scan(["--providers", "claude"]).providers).toEqual({ claude: { status: "ok" } });
 });
+
+test("NaN / Infinity token counts in a log line do not make the ledger invalid JSON", () => {
+  appendFileSync(S1(), "\n" + assistant("m-nan", "2026-12-02T10:00:00Z", { input_tokens: "NaN", output_tokens: 5 }).replace('"NaN"', "NaN") + "\n");
+  const l = scan(); // scan() JSON.parses stdout: a bare NaN would throw
+  expect(JSON.stringify(l)).not.toContain("NaN");
+});
+
+test("a skill's cost is priced when its slash command opens the session", () => {
+  const f = join(dir, "projects/-tmp-demo/s9.jsonl");
+  const lines = [
+    { type: "user", uuid: "c1", sessionId: "s9", timestamp: "2026-12-02T09:00:00Z", message: { role: "user", content: "<command-name>/foo</command-name>" } },
+    { type: "user", uuid: "b1", parentUuid: "c1", isMeta: true, sessionId: "s9", timestamp: "2026-12-02T09:00:01Z", message: { role: "user", content: "x".repeat(4000) } },
+    { type: "assistant", sessionId: "s9", timestamp: "2026-12-02T09:00:02Z", cwd: "/tmp/demo", message: { id: "m9", model: "claude-opus-5-5", role: "assistant", content: [], usage: { input_tokens: 10, output_tokens: 5 } } },
+  ];
+  writeFileSync(f, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  const sk = scan().skills.foo;
+  expect(sk.tokensEst).toBe(1000); // 4000 chars ~ 1000 tokens
+  expect(sk.costEst).toBeGreaterThan(0);
+});

@@ -59,7 +59,7 @@ The mod's `place` is `none`, so the layout has to mount it. Add a block to your 
 ## Requirements
 
 - `git` on the PATH of the machine the space runs on (also `find`, to discover repos). Works on remote machines too. The Files tab also runs `sh` (or `powershell` on Windows) to list folders.
-- [`dg-file-view`](../file-view) in this repo, to render the diffs. Without it a click opens a tab that never renders.
+- [`dg-file-view`](../dg-file-view) in this repo, to render the diffs. Without it a click opens a tab that never renders.
 - [`dg-files`](../dg-files) in this repo, installed under that name, for the Files tab's icons, chevrons and folder/file icons. Without it those images are missing; the tree still lists and opens files.
 - Optional: `dg-status-bar` (publishes the PR state) and `dg-prs` (target of the PR chip click, needs `dg-nav` and a layout whose side bar has a `prs` panel). Opening a file always shows Terminals through `dg-nav.view:terminals`, so the diff or file tab is in view even when a page is open. With the rail, the Files and Changes icons pick the panel's mode: Files shows the Files and Search chips, Changes shows the Changes and History chips (the chip row wraps in a narrow side bar); without `dg-nav` all four chips show.
 - It runs `git` in your repos and talks to their remotes with your own git credentials (fetch, pull, push). Discard is destructive and only guarded by the two-click confirm.

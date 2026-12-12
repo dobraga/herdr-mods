@@ -40,7 +40,7 @@ The header draws the top part of the Spaces card and the footer the Surface colo
 
 ## Built from
 
-Files: `main.js` (55 lines), `mod.json` (`{ "place": "none" }`). The mod ships no icons of its own.
+Files: `main.js` (68 lines), `look.js` (the shared look helpers), `mod.json` (`{ "place": "none" }`). The mod ships no icons of its own.
 
 - Place: `none`. The layout hosts it by name, once as the header block and once with `props: { footer: true }` as the footer block. The sidebar region must have node id `sidebar`.
 - Imports: `View, div, svg` from `gpui-kit`; `h_flex, v_flex` from `gpui-base`; `theme, run, props, window, shared, setShared, updates, layout, spaces, checking` from `herdr`; `WC, header, iconButton, style` from `./look.js`.

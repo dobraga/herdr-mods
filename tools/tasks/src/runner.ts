@@ -28,12 +28,17 @@ const DEFAULT_TIMEOUT = 60 * 60_000;
 export const humanDuration = (ms: number) => (ms < 60_000 ? `${Math.round(ms / 1000)} seconds` : `${Math.round(ms / 60_000)} minutes`);
 const DEFAULT_MAX = 256 * 1024;
 
-async function collect(stream: ReadableStream<Uint8Array> | null | undefined, max: number): Promise<string> {
+/** Reads a stream to its end, or until `halt` resolves (the process ended but a background child still holds the pipe). */
+async function collect(stream: ReadableStream<Uint8Array> | null | undefined, max: number, halt: Promise<void>): Promise<string> {
   if (!stream) return "";
   const dec = new TextDecoder();
+  const reader = stream.getReader();
   let text = "";
-  for await (const chunk of stream) {
-    text += dec.decode(chunk, { stream: true });
+  for (;;) {
+    const r = await Promise.race([reader.read(), halt.then(() => null)]);
+    if (r === null) { reader.cancel().catch(() => {}); break; }
+    if (r.done) break;
+    text += dec.decode(r.value, { stream: true });
     if (text.length > max * 2) text = text.slice(-max); // bounded memory; the end is what matters
   }
   text += dec.decode();
@@ -58,7 +63,10 @@ export async function runArgv(argv: string[], opts: RunOpts): Promise<Outcome> {
     killGroup("SIGTERM");
     setTimeout(() => killGroup("SIGKILL"), 5000).unref?.();
   }, opts.timeoutMs ?? DEFAULT_TIMEOUT);
-  const [stdout, stderr] = await Promise.all([collect(proc.stdout as ReadableStream<Uint8Array>, max), collect(proc.stderr as ReadableStream<Uint8Array>, max)]);
+  // Once the process itself has exited, its output pipes get a short grace period: a child it left running in the
+  // background keeps them open, and must not make a finished command look hung (or timed out).
+  const halt = proc.exited.then(() => new Promise<void>((r) => setTimeout(r, 300)));
+  const [stdout, stderr] = await Promise.all([collect(proc.stdout as ReadableStream<Uint8Array>, max, halt), collect(proc.stderr as ReadableStream<Uint8Array>, max, halt)]);
   const code = await proc.exited;
   clearTimeout(timer);
   const exit_code = timedOut ? 124 : code;

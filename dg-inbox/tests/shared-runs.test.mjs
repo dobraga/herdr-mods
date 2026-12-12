@@ -9,6 +9,7 @@ test("runsFromShared: fresh runs of the same machine are used", () => {
   const got = runsFromShared(fresh, null, now);
   assert.deepEqual(got.runs, [{ id: "r1" }]);
   assert.equal(got.taskFolder.get("t1"), "/f");
+  assert.deepEqual([...got.taskIds], ["t1"]);
   assert.deepEqual(runsFromShared({ ...fresh, on: "box" }, "box", now).runs, [{ id: "r1" }]);
 });
 
@@ -24,6 +25,7 @@ test("runsFromShared: stale, missing, broken or another machine gives null", () 
 test("runsFromShared: missing tasks gives an empty folder map", () => {
   const got = runsFromShared({ at: now, on: null, runs: [] }, null, now);
   assert.equal(got.taskFolder.size, 0);
+  assert.equal(got.taskIds, null); // unknown task list: no waiting run is hidden as an orphan
 });
 
 test("runsFromShared: keeps the first 100 runs", () => {

@@ -135,7 +135,7 @@ V21: ! rg -q 'if \(location\(\)\.on\) return|this\.local\b' dg-skills/mods/dg-sk
 V22: bun test dg-agents/tests/machine.test.mjs
 V23: herdr-app check dg-agents/mods/dg-agents
 V24: rg -q 'nativeOn\(' dg-agents/mods/dg-agents/main.js && rg -q 'readOn\(' dg-agents/mods/dg-agents/main.js && rg -q 'machine-io' dg-agents/RECIPE.md
-V25: git diff --quiet cab3318 -- dg-prs/mods/dg-prs/forge-helper.py dg-prs/mods/dg-prs/detail-view.js
+V25: git diff --quiet b3f4df6 -- dg-prs/mods/dg-prs/forge-helper.py dg-prs/mods/dg-prs/detail-view.js
 ```
 
 ## Diagram

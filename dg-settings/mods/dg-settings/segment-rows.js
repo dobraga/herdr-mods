@@ -30,7 +30,8 @@ export function readSetting(d, v) {
   if (d.kind === "toggle") return typeof v === "boolean" ? v : undefined;
   if (d.kind === "choice") return (d.options ?? []).some((o) => o.value === v) ? v : undefined;
   if (d.kind === "stepper") {
-    if (v === null || v === "" || !Number.isFinite(Number(v))) return undefined;
+    // Only a number or a decimal string: Number(" "), Number([]), Number(true) and Number("0x10") are not settings.
+    if (!(typeof v === "number" || (typeof v === "string" && /^\s*-?\d+(\.\d+)?\s*$/.test(v))) || !Number.isFinite(Number(v))) return undefined;
     return Number(v);
   }
   return undefined;
@@ -44,7 +45,7 @@ export function applySaved(p, segs, base) {
   const obj = p && typeof p === "object" && !Array.isArray(p) ? p : {};
   const next = { ...base };
   for (const s of segs ?? []) {
-    if (obj[s.key] === false) next[s.key] = false;
+    if (typeof obj[s.key] === "boolean") next[s.key] = obj[s.key];
     for (const d of s.settings ?? []) {
       const v = readSetting(d, obj[d.key]);
       if (v !== undefined) next[d.key] = v;

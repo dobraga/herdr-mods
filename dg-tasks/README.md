@@ -43,7 +43,7 @@ The mod ships with `"place": "none"`, so it is not placed anywhere by default. A
 - **Filters:** All, Scripts, Workflows, Scheduled.
 - **`+` and Edit:** open the workflow editor in its own tab: the canvas on the left (click a card to edit it, `+` to add a step: Command, Prompt, Saved task, Script or Approval), the selected card's fields on the right, and Cancel / Save on top. A new workflow starts with a trigger and one empty step. Save checks everything first and marks each problem on its card, then closes the tab.
 - **Steps:** a step can run after the step above or alongside it (up to 3 side by side; side-by-side prompt steps share one worktree). Later steps can use earlier results.
-- **Approve:** an approval step stops the run as "waiting for approval" until you press Approve on its card; the same run then goes on.
+- **Approve or Reject:** an approval step stops the run as "waiting for approval" until you press Approve or Reject on its card; Approve lets the same run go on, Reject ends it as cancelled and the steps after it do not run.
 - **`▶`:** runs a workflow through `herdr-tasks` in the background (Running… and History, like a scheduled run). A detected script's `▶` opens a new tab named after it that runs it in its folder (not in History).
 - **Clock button / trigger:** run manually, on a schedule (presets or a cron expression, with a live "Next:" preview) or once at a time (`YYYY-MM-DD HH:MM`), with a catch-up option for missed runs.
 - **Star:** pins a task or script to the top.

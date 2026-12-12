@@ -32,7 +32,7 @@ A small centered dialog that opens when you want a new tab. It lists "Terminal" 
 
 ## Built from
 
-- Files: `mod.json`, `main.js`, and `icons/shell.svg` (the Terminal row's icon). Agent icons come from `knownAgents()`, not from this folder.
+- Files: `mod.json`, `main.js`, `model.js` (the choices, tested). The Terminal row's `icons/shell.svg` comes from Herdr's own icons folder, not from this mod; agent icons come from `knownAgents()`.
 - `mod.json`: `{ "place": "none", "title": "New tab", "focusable": true, "overlay": { "kind": "dialog", "width": 300 } }`. `place: none` means it is never docked; it only exists as an overlay. No `props` roles are declared; at runtime it reads `props().overlay` only to close itself.
 - Imports: `View, div, svg, image` from `gpui-kit`; `h_flex, v_flex` from `gpui-base`; from `herdr`: `theme, spaces, focused, terminals, knownAgents, run, closeOverlay, props, shared, setShared`.
 - Herdr calls: `focused()`, `terminals()`, `spaces()` (to find the space and cwd), `knownAgents()` (installed agents with `key`, `name`, `icon`, `tint`, `installed`, `agent`, `run`), `closeOverlay(props().overlay)`, `run("tab.new", { space, folder, name, argv })`.
@@ -46,7 +46,7 @@ A small centered dialog that opens when you want a new tab. It lists "Terminal" 
 
 - It does not open itself. Without a key binding or another mod opening the overlay, nothing shows it.
 - The folder passed to `tab.new` is the focused terminal's cwd; if nothing is focused it falls back to the active space's folder, and if that is missing no folder is passed.
-- `icons/shell.svg` must exist in the mod folder; the Terminal row's icon is empty without it. Tinting only works with a monochrome SVG that takes the current text color.
+- `icons/shell.svg` is read from Herdr's own icons folder (`~/.config/herdr-app/icons/`); the Terminal row's icon is empty without it. Tinting only works with a monochrome SVG that takes the current text color.
 - Letter shortcuts depend on the installed agents: two agents starting with the same letter leave the second without a letter. Number keys only cover the first 9 rows.
 - Needs a Herdr version that provides `knownAgents()`, `closeOverlay()`, `shared`/`setShared` and the `tab.new` command with `argv` and `name`.
 - Cosmetic sibling relation: `dg-new-menu` is a similar launcher in a popup with its own cache key (`new-menu-custom.agents`); the two do not share state.

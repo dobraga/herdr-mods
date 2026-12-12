@@ -19,7 +19,7 @@ function setup() {
   delete env.HERDR_TASKS_DATA;
   const cli = (...args: string[]) => spawnSync("bun", [CLI, ...args], { env, encoding: "utf8" });
   const history = () => readFileSync(join(home, ".local/state/herdr/tasks/history.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
-  return { cli, history };
+  return { cli, history, home };
 }
 
 describe("approve", () => {
@@ -60,5 +60,89 @@ describe("approve", () => {
     expect(cli("run", "w", "--from", "s1", "--retry-of", run_id, "--approve").stderr).toContain("is not an approval step");
     expect(cli("run", "w", "--approve").stderr).toContain("--approve needs --from");
     expect(history().length).toBe(count);
+  });
+
+  test("a second approval while one holds the claim is refused; a dead claim is taken over", () => {
+    const { cli, history, home } = setup();
+    const run_id = JSON.parse(cli("run", "w", "--wait").stdout).run_id;
+    const runs = join(home, ".local/state/herdr/tasks/runs");
+    mkdirSync(runs, { recursive: true });
+    const claim = join(runs, `${run_id}.s2.approve`);
+    writeFileSync(claim, String(process.pid)); // this test process is alive
+    const count = history().length;
+    const again = cli("run", "w", "--from", "s2", "--retry-of", run_id, "--approve", "--wait");
+    expect(again.status).toBe(1);
+    expect(again.stderr).toContain("already being approved");
+    expect(history().length).toBe(count);
+    writeFileSync(claim, "999999999"); // no such process
+    expect(cli("run", "w", "--from", "s2", "--retry-of", run_id, "--approve", "--wait").status).toBe(0);
+  });
+});
+
+test("retry from an unknown step fails instead of rerunning everything", async () => {
+  const { executeTask } = await import("../src/exec.ts");
+  const r = await executeTask({ id: "x", name: "x", folder: "/tmp", schedule: null, steps: [{ id: "a", kind: "command", command: "echo hi" }] } as any, { from: "zzz", seed: {} });
+  expect(r.status).toBe("failed");
+  expect(r.error).toContain("unknown step");
+
+});
+
+test("an empty claim file is held while fresh", () => {
+    const { cli, home } = setup();
+    const run_id = JSON.parse(cli("run", "w", "--wait").stdout).run_id;
+    const runs = join(home, ".local/state/herdr/tasks/runs");
+    mkdirSync(runs, { recursive: true });
+    writeFileSync(join(runs, `${run_id}.s2.approve`), "");
+    const again = cli("run", "w", "--from", "s2", "--retry-of", run_id, "--approve", "--wait");
+    expect(again.stderr).toContain("already being approved");
+});
+
+test("a retry that keeps a failed continue-step ends failed with an error and a non-zero exit", async () => {
+  const { executeTask } = await import("../src/exec.ts");
+  const task: any = { id: "t", name: "t", folder: process.cwd(), kind: "workflow", steps: [{ id: "s1", kind: "command", command: "exit 3", onFailure: "continue" }, { id: "s2", kind: "command", command: "true" }] };
+  const first = await executeTask(task, {});
+  const r = await executeTask(task, { from: "s2", seed: first.results });
+  expect(r.status).toBe("failed");
+  expect(r.exit_code).not.toBe(0);
+  expect(r.error).toBeTruthy();
+});
+
+describe("reject", () => {
+  test("reject ends a waiting run as cancelled", () => {
+    const { cli, history } = setup();
+    const run_id = JSON.parse(cli("run", "w", "--wait").stdout).run_id;
+    const r = cli("reject", run_id, "--step", "s2");
+    expect(r.status).toBe(0);
+    expect(r.stderr).toBe("");
+    expect(JSON.parse(r.stdout)).toEqual({ run_id, status: "cancelled" });
+    const last = history().at(-1);
+    expect(last.status).toBe("cancelled");
+    expect(last.reason).toBe("rejected at step s2");
+    expect(last.seen).toBe(true);
+    expect(last.steps.map((s: any) => `${s.id}:${s.status}:${s.reason ?? ""}`)).toEqual(["s1:done:", "s2:skipped:rejected", "s3:skipped:approval rejected"]);
+    const cur = JSON.parse(cli("history", "--task", "w").stdout);
+    expect(cur).toHaveLength(1);
+    expect(cur[0].status).toBe("cancelled");
+    const again = cli("run", "w", "--from", "s2", "--retry-of", run_id, "--approve", "--wait");
+    expect(again.status).toBe(1);
+    expect(again.stderr).toContain("is not waiting");
+  });
+
+  test("rejecting a run that is not waiting, or at another step, is refused", () => {
+    const { cli, history } = setup();
+    const run_id = JSON.parse(cli("run", "w", "--wait").stdout).run_id;
+    const count = history().length;
+    expect(cli("reject", run_id).stderr).toContain("reject needs --step");
+    const other = cli("reject", run_id, "--step", "s1");
+    expect(other.status).toBe(1);
+    expect(other.stderr).toContain(`run ${run_id} is not waiting at step s1`);
+    expect(cli("reject", "nope", "--step", "s2").stderr).toContain("run nope is not waiting");
+    expect(cli("reject").stderr).toContain("reject needs a run id");
+    expect(history().length).toBe(count);
+    expect(cli("reject", run_id, "--step", "s2").status).toBe(0);
+    expect(history().length).toBe(count + 1);
+    const second = cli("reject", run_id, "--step", "s2");
+    expect(second.status).toBe(1);
+    expect(second.stderr).toContain("is not waiting");
   });
 });

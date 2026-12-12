@@ -8,9 +8,11 @@ export const cfg = { style: "ring", warn: 60, critical: 90, showReset: false, sh
 export function applySettings(raw) {
   let p = {};
   try { p = JSON.parse(raw || "{}"); } catch { /* keep defaults */ }
+  if (!p || typeof p !== "object" || Array.isArray(p)) p = {}; // "null", "5", "[]" are valid JSON but not settings
+  const num = (v) => (typeof v === "number" || (typeof v === "string" && /^\s*-?\d+(\.\d+)?\s*$/.test(v)) ? Number(v) : NaN); // Number(null) and Number("") are 0: not a threshold
   cfg.style = ["ring", "bar", "text"].includes(p.style) ? p.style : "ring";
-  const warn = Number(p.warn);
-  const crit = Number(p.critical);
+  const warn = num(p.warn);
+  const crit = num(p.critical);
   cfg.showReset = p.showReset === true;
   cfg.showPace = p.showPace !== false;
   cfg.colorMode = p.colorMode === "threshold" ? "threshold" : "pace";
@@ -19,8 +21,8 @@ export function applySettings(raw) {
   cfg.sysInterval = [2, 3, 5, 10].includes(Number(p.sysInterval)) ? Number(p.sysInterval) : 3;
   cfg.diskInterval = [5, 10, 30, 60].includes(Number(p.diskInterval)) ? Number(p.diskInterval) : 10;
   cfg.diskTop = [3, 5, 10].includes(Number(p.diskTop)) ? Number(p.diskTop) : 3;
-  const cw = Number(p.ctxWarn);
-  const cc = Number(p.ctxCritical);
+  const cw = num(p.ctxWarn);
+  const cc = num(p.ctxCritical);
   cfg.ctxWarn = Number.isFinite(cw) ? cw : 60;
   cfg.ctxCritical = Number.isFinite(cc) ? cc : 90;
   cfg.warn = Number.isFinite(warn) ? warn : 60;

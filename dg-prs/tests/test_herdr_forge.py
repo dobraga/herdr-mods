@@ -688,6 +688,54 @@ class ForgeHelperTests(unittest.TestCase):
                 self.assertEqual(cancelled, {"ok": True, "status": "cancelled"})
                 self.assertEqual(forge.get_gh_login_status()["status"], "cancelled")
 
+    def test_github_search_follows_the_cursor(self):
+        def node(n):
+            return {"number": n, "title": f"pr{n}", "url": f"https://github.com/o/r/pull/{n}", "repository": {"nameWithOwner": "o/r"}}
+
+        calls = []
+
+        def fake_http(url, headers=None, method="GET", body=None, **kw):
+            calls.append(body["variables"])
+            if "after" in body["variables"]:
+                return 200, {}, {"data": {"search": {"nodes": [node(31), node(32)], "pageInfo": {"hasNextPage": False, "endCursor": None}}}}
+            first = {"nodes": [node(i) for i in range(1, 31)], "pageInfo": {"hasNextPage": True, "endCursor": "c1"}}
+            return 200, {}, {"data": {"mine": first, "reviewing": {"nodes": [], "pageInfo": {"hasNextPage": False, "endCursor": None}}}}
+
+        with mock.patch.object(forge, "http_json", fake_http), mock.patch.object(forge, "resolve_gh_cli_token", lambda cfg: ("t", None)):
+            prs, err = forge.fetch_github_prs("p", {}, {}, {})
+        self.assertIsNone(err)
+        self.assertEqual(len(prs), 32)
+        self.assertEqual(calls[1]["after"], "c1")
+
+    def test_bitbucket_pages_follow_next_on_the_same_host_only(self):
+        pages = {
+            "https://api.bitbucket.org/2.0/x?page=2": {"values": [{"id": 3}], "next": "https://evil.example/steal"},
+        }
+        with mock.patch.object(forge, "http_json", lambda url, headers=None, **kw: (200, {}, pages[url])):
+            out = forge._bb_more_pages({"values": [{"id": 1}, None, {"id": 2}], "next": "https://api.bitbucket.org/2.0/x?page=2"}, {})
+        self.assertEqual([x["id"] for x in out], [1, 2, 3])
+
+    def test_bitbucket_identity_and_approval(self):
+        me = {"uuid": "{me}", "account_id": "me1", "display_name": "Me Me"}
+        other = {"uuid": "{other}", "account_id": "zzz", "display_name": "Me Me"}
+        self.assertFalse(forge._bb_user_matches(other, me, ""))
+        self.assertTrue(forge._bb_user_matches({"display_name": "Me Me"}, me, ""))
+
+    def test_by_branch_prefers_the_newest_pr(self):
+        def pr(n, mine):
+            return {"repo": "o/r", "sourceBranch": "b", "provider": "github", "key": f"k{n}", "profileId": "p", "number": n, "title": "", "url": "", "ciState": "", "reviewState": "", "approvals": 0, "changesRequested": 0, "draft": False, "conflicts": False, "unresolvedCount": 0, "isMine": mine, "isReviewRequested": False}
+        idx = forge.build_by_branch_index([pr(2, True), pr(1, True)])
+        self.assertEqual(list(idx.values())[0]["number"], 2)
+        idx = forge.build_by_branch_index([pr(3, False), pr(1, True)])
+        self.assertEqual(list(idx.values())[0]["number"], 1)
+
+    def test_fork_prs_are_flagged_and_not_indexed_by_branch(self):
+        raw = {"source": {"repository": {"full_name": "me/r"}, "branch": {"name": "main"}}, "destination": {"repository": {"full_name": "up/r"}}}
+        self.assertTrue(forge._bb_is_fork(raw))
+        self.assertFalse(forge._bb_is_fork({"source": {"repository": {"full_name": "up/r"}}, "destination": {"repository": {"full_name": "up/r"}}}))
+        pr = {"repo": "up/r", "sourceBranch": "main", "isFork": True, "provider": "github"}
+        self.assertEqual(forge.build_by_branch_index([pr]), {})
+
 
 if __name__ == "__main__":
     unittest.main()

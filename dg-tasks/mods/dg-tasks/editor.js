@@ -479,7 +479,7 @@ export const editorMethods = {
       if (this.stepKind(e) === "prompt") what.child(label("INPUT")).child(area(e.input));
     } else {
       what.child(label("MESSAGE")).child(input(e.message))
-        .child(div().text_size(11).text_color(t.dim).child("The workflow stops here and waits, with no timeout, until someone presses Approve; then the same run goes on."));
+        .child(div().text_size(11).text_color(t.dim).child("The workflow stops here and waits, with no timeout, until someone presses Approve (the same run goes on) or Reject (the run ends as cancelled)."));
     }
     // Earlier results: a template for a prompt, an environment variable for a command (never text in a shell command).
     const target = e.kind === "prompt" ? ["prompt", e.prompt] : e.kind === "command" ? ["command", e.command] : e.kind === "task" && this.stepKind(e) === "prompt" ? ["prompt", e.input] : null;

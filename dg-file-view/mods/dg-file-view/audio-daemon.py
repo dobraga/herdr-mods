@@ -259,7 +259,13 @@ def pid_alive(pid):
 
 def write_ready_atomic(ready_file, payload):
     tmp = f"{ready_file}.tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
+    # 0600 and no symlink following: the file holds the daemon's token.
+    try:
+        os.unlink(tmp)
+    except OSError:
+        pass
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(payload, f)
     os.replace(tmp, ready_file)
 

@@ -26,6 +26,7 @@ function add(acc, v) {
   for (const k of KEYS) acc[k] += Number(v?.[k] ?? 0) || 0;
   if (v?.cost != null) acc.cost = (acc.cost ?? 0) + v.cost;
   else if (KEYS.some((k) => v?.[k])) acc.partial = true;
+  if (v?.partial || v?.unpriced) acc.partial = true; // a session row already marked partial keeps the "+" in the groups it joins
   return acc;
 }
 
@@ -96,7 +97,7 @@ export function totals(ledger) {
 export function dailyBars(ledger, now = new Date(), n = 30) {
   return lastDays(n, now).map((date) => {
     const acc = Object.values(ledger?.days?.[date] ?? {}).reduce(add, zero());
-    return { date, tokens: acc.in + acc.out + acc.cacheWrite, cost: acc.cost };
+    return { date, tokens: acc.in + acc.out + acc.cacheWrite, cost: acc.cost, ...(acc.partial ? { partial: true } : {}) };
   });
 }
 
@@ -168,9 +169,11 @@ export function naProviders(ledger) {
 export function fmtTokens(n) {
   const v = Number(n) || 0;
   const unit = (x, s) => `${x >= 100 ? Math.round(x) : Math.round(x * 10) / 10}${s}`;
-  if (v >= 1e9) return unit(v / 1e9, "B");
-  if (v >= 1e6) return unit(v / 1e6, "M");
-  if (v >= 1e3) return unit(v / 1e3, "K");
+  // Round first: 999999 is "1M", not "1000K".
+  const r = (x) => (x >= 100 ? Math.round(x) : Math.round(x * 10) / 10);
+  if (v >= 1e9 || r(v / 1e6) >= 1000) return unit(v / 1e9, "B");
+  if (v >= 1e6 || r(v / 1e3) >= 1000) return unit(v / 1e6, "M");
+  if (v >= 1e3 || Math.round(v) >= 1000) return unit(v / 1e3, "K");
   return String(Math.round(v));
 }
 
