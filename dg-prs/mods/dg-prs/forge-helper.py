@@ -1948,16 +1948,17 @@ def compute_notification_events(
                         "title": f"PR approved: {short}",
                         "body": pr["title"],
                     })
-            if notif_cfg.get("comments", True):
-                if pr["commentCount"] > prev.get("commentCount", 0) or pr["unresolvedCount"] > prev.get("unresolvedCount", 0):
-                    events.append({
-                        "kind": "new_comments",
-                        "prKey": key,
-                        "profileId": pr["profileId"],
-                        "level": "info",
-                        "title": f"New comment: {short}",
-                        "body": pr["title"],
-                    })
+
+        if prev is not None and notif_cfg.get("comments", True):
+            if pr["commentCount"] > prev.get("commentCount", 0) or pr["unresolvedCount"] > prev.get("unresolvedCount", 0):
+                events.append({
+                    "kind": "new_comments",
+                    "prKey": key,
+                    "profileId": pr["profileId"],
+                    "level": "info",
+                    "title": f"New comment: {short}",
+                    "body": pr["title"],
+                })
 
         if pr.get("isReviewRequested") and not pr.get("isMine") and notif_cfg.get("reviewRequests", True):
             if prev is None or not prev.get("isReviewRequested"):
