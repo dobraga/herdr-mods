@@ -13,7 +13,7 @@ import { agents, spaces, appHome, checking, exec, hc, home, notify, readTextFile
 import { onOf, sh, tasksOn } from "./machine-io.js";
 import { inboxCounts } from "./counts.js";
 import { WC, panel, tile, header, iconButton, segmented, tag, caption, emptyState, button, cardRow, field } from "./look.js";
-import { skillItems, parseMarker, parseMaintenanceLog, newSkillItems, buildItems, rank, autoSeenItems, profilesOfFolder, sentApproval, pruneMarks, withinRetention, hiddenElsewhere, inProfile, normalizeSettings, parseState, serializeState, pruneState, profileOf, forMachine, classifierFor, SECTIONS } from "./items.js";
+import { skillItems, parseMarker, parseMaintenanceLog, newSkillItems, buildItems, rank, autoSeenItems, profilesOfFolder, sentApproval, pruneMarks, withinRetention, withoutOrphanWaiting, hiddenElsewhere, inProfile, normalizeSettings, parseState, serializeState, pruneState, profileOf, forMachine, classifierFor, SECTIONS } from "./items.js";
 import { parseDialog, lastMessage, parseStopped, classifyPrompt, parseClassifier, answerPlan, composeAnswers, decisionLine, dialogId, hash, SUPPORTED_APPS } from "./asks.js";
 
 const FILTERS = [["all", "All"], ["asks", "Asks"], ["agents", "Agents"], ["prs", "PRs"], ["tasks", "Tasks"], ["skills", "Skills"]];
@@ -149,7 +149,7 @@ export default class Inbox extends View {
       if (r.code === 0) this.runs = JSON.parse(r.stdout);
       // An approval mark is forgotten once its run no longer waits (items.js `pruneMarks`).
       pruneMarks(this.runs, this.approving);
-      try { this.taskFolder = new Map((JSON.parse(ls?.stdout || "{}").tasks ?? []).map((t) => [t.id, t.folder])); } catch { this.taskFolder = new Map(); }
+      try { const tl = JSON.parse(ls?.stdout || "{}").tasks; this.taskFolder = new Map((tl ?? []).map((t) => [t.id, t.folder])); this.taskIds = Array.isArray(tl) ? new Set(tl.map((t) => t.id)) : null; } catch { this.taskFolder = new Map(); this.taskIds = null; }
     } catch { this.runs = []; }
   }
 
@@ -503,7 +503,7 @@ export default class Inbox extends View {
 
   items() {
     const sf = shared("space-folders");
-    const { agents: ag, asks, runs, notifs } = forMachine({ agents: agents(), asks: [...this.cards.values()], runs: withinRetention(this.runs.filter((r) => !sentApproval(r, this.approving, Date.now())), Date.now(), this.settings.retentionDays), notifs: withinRetention(Array.isArray(shared("forge.notifs")) ? shared("forge.notifs") : [], Date.now(), this.settings.retentionDays) }, shared("space-folders.machine"));
+    const { agents: ag, asks, runs, notifs } = forMachine({ agents: agents(), asks: [...this.cards.values()], runs: withinRetention(withoutOrphanWaiting(this.runs, this.taskIds ?? null).filter((r) => !sentApproval(r, this.approving, Date.now())), Date.now(), this.settings.retentionDays), notifs: withinRetention(Array.isArray(shared("forge.notifs")) ? shared("forge.notifs") : [], Date.now(), this.settings.retentionDays) }, shared("space-folders.machine"));
     return buildItems({
       profileOfSpace: (id) => profileOf({ id }, sf),
       folderProfiles: (task) => profilesOfFolder(this.taskFolder?.get(task), spaces(), sf),

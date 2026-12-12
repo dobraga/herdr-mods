@@ -97,6 +97,11 @@ export function withinRetention(rows, now, days) {
   return rows.filter((r) => r.status === "waiting" || !(toMs(r.at) > 0 && toMs(r.at) < cutoff));
 }
 
+/** Drops waiting runs whose task no longer exists (deleted or renamed): nothing could ever approve them. `taskIds` null = unknown, keep all. */
+export function withoutOrphanWaiting(runs, taskIds) {
+  return taskIds ? runs.filter((r) => r.status !== "waiting" || taskIds.has(r.task)) : runs;
+}
+
 const toMs = (v) => (typeof v === "number" ? v : Date.parse(v) || 0);
 
 // Sections as in cc-inbox: 0 needs you now, 1 review, 2 new for you.

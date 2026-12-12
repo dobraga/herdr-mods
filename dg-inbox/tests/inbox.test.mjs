@@ -398,3 +398,10 @@ test("withinRetention drops old runs and alerts, keeps a waiting run", async () 
   const rows = [{ id: 1, at: old, status: "failed" }, { id: 2, at: fresh, status: "failed" }, { id: 3, at: old, status: "waiting" }, { id: 4 }];
   assert.deepEqual(withinRetention(rows, now, 14).map((r) => r.id), [2, 3, 4]);
 });
+
+test("withoutOrphanWaiting drops waiting runs of deleted tasks only", async () => {
+  const { withoutOrphanWaiting } = await import("../mods/dg-inbox/items.js");
+  const runs = [{ task: "a", status: "waiting" }, { task: "gone", status: "waiting" }, { task: "gone", status: "failed" }];
+  assert.equal(withoutOrphanWaiting(runs, new Set(["a"])).length, 2);
+  assert.equal(withoutOrphanWaiting(runs, null).length, 3);
+});
