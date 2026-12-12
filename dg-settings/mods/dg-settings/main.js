@@ -618,18 +618,19 @@ export default class SettingsCustom extends View {
 
     cx.spawn(async (cx) => {
       try {
+        const realKeys = await this.resolveRealPath(this.keysFile());
+        let keysObj = { global: {} };
+        const keysRaw = await readTextFile(realKeys);
+        // A keys.json that does not parse is the user's hand-edited file: never overwrite it with a bare {global:{...}}.
+        try {
+          if (keysRaw && keysRaw.trim()) keysObj = JSON.parse(keysRaw);
+        } catch (e) { throw new Error(`keys.json is not valid JSON (${String(e?.message ?? e).slice(0, 80)}); fix it first, nothing was changed`); }
+        if (!keysObj || typeof keysObj !== "object" || Array.isArray(keysObj)) throw new Error("keys.json is not a JSON object; fix it first, nothing was changed");
+
         const dir = `${appHome()}/data/herdr-chat`;
         await fs.mkdir(dir, { recursive: true });
         const stateFile = this.chatStateFile();
         await writeTextFile(stateFile, JSON.stringify(next, null, 2) + "\n", await readTextFile(stateFile));
-
-        const realKeys = await this.resolveRealPath(this.keysFile());
-        let keysObj = { global: {} };
-        const keysRaw = await readTextFile(realKeys);
-        try {
-          if (keysRaw && keysRaw.trim()) keysObj = JSON.parse(keysRaw);
-        } catch {}
-        if (!keysObj || typeof keysObj !== "object") keysObj = {};
         if (!keysObj.global || typeof keysObj.global !== "object") keysObj.global = {};
 
         if (keysObj.global["ctrl-t"] !== desiredCtrlT) {

@@ -60,3 +60,11 @@ test("applySaved: a segment that is off by default can be saved as on", () => {
   assert.equal(applySaved({ k: true }, segs, base).next.k, true);
   assert.equal(applySaved({}, segs, base).next.k, false);
 });
+
+test("readSetting: blanks, arrays, booleans and hex strings are not numbers", async () => {
+  const { readSetting } = await import("../mods/dg-settings/segment-rows.js");
+  const d = { key: "w", kind: "stepper", default: 60 };
+  for (const v of [" ", [], true, "0x10", null, ""]) assert.equal(readSetting(d, v), undefined, JSON.stringify(v));
+  assert.equal(readSetting(d, "45"), 45);
+  assert.equal(readSetting(d, 7.5), 7.5);
+});

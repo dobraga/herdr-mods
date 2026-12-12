@@ -143,3 +143,9 @@ test("groupBy session keeps the partial marker of a session with unpriced days",
   const g = groupBy(f, "session");
   expect(g[0].partial ?? g[0].row?.partial).toBe(true);
 });
+
+test("dailyBars keeps the partial marker of a day with an unpriced model", () => {
+  const v = { days: { "2026-12-01": { a: { in: 1, out: 0, cacheRead: 0, cacheWrite: 0, cost: 1 }, b: { in: 5, out: 0, cacheRead: 0, cacheWrite: 0, cost: null } } } };
+  const bar = dailyBars(v, new Date("2026-12-01T12:00:00"), 1)[0];
+  expect(bar.partial).toBe(true);
+});

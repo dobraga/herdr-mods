@@ -9,7 +9,7 @@ export function applySettings(raw) {
   let p = {};
   try { p = JSON.parse(raw || "{}"); } catch { /* keep defaults */ }
   if (!p || typeof p !== "object" || Array.isArray(p)) p = {}; // "null", "5", "[]" are valid JSON but not settings
-  const num = (v) => (v === null || v === "" ? NaN : Number(v)); // Number(null) and Number("") are 0: not a threshold
+  const num = (v) => (typeof v === "number" || (typeof v === "string" && /^\s*-?\d+(\.\d+)?\s*$/.test(v)) ? Number(v) : NaN); // Number(null) and Number("") are 0: not a threshold
   cfg.style = ["ring", "bar", "text"].includes(p.style) ? p.style : "ring";
   const warn = num(p.warn);
   const crit = num(p.critical);

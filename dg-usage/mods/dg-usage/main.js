@@ -224,7 +224,7 @@ export default class Usage extends View {
         .children(data.map((d, i) => div().id(`day-${i}`).w(14).flex_none().rounded(2)
           .h(Math.max(2, Math.round((60 * val(d)) / max)))
           .bg(val(d) > 0 ? t.accent : t.raised)
-          .tooltip(`${d.date}: ${fmtTokens(d.tokens)} tok · ${fmtCost(d.cost)}`))));
+          .tooltip(`${d.date}: ${fmtTokens(d.tokens)} tok · ${fmtCost(d.cost)}${d.partial && d.cost != null ? "+" : ""}`))));
   }
 
   table(t, view) {

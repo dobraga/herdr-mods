@@ -97,7 +97,7 @@ export function totals(ledger) {
 export function dailyBars(ledger, now = new Date(), n = 30) {
   return lastDays(n, now).map((date) => {
     const acc = Object.values(ledger?.days?.[date] ?? {}).reduce(add, zero());
-    return { date, tokens: acc.in + acc.out + acc.cacheWrite, cost: acc.cost };
+    return { date, tokens: acc.in + acc.out + acc.cacheWrite, cost: acc.cost, ...(acc.partial ? { partial: true } : {}) };
   });
 }
 

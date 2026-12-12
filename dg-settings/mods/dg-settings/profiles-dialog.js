@@ -339,13 +339,15 @@ export class ProfilesDialogController {
       try { onDisk = JSON.parse(r.stdout); } catch {}
     }
     const next = mergeSpaceFolders(onDisk, current, nextProfiles, cleanDeletedId);
-    setShared("space-folders", { ...sfAll, [this.machine ?? ""]: next });
-    await exec("sh", [
+    const res = await exec("sh", [
       "-c",
       `mkdir -p ~/.config && printf '%s\\n' "$1" > ${SPACE_FOLDERS_FILE}.tmp && mv ${SPACE_FOLDERS_FILE}.tmp ${SPACE_FOLDERS_FILE}`,
       "sh",
       JSON.stringify(next),
     ], { on: this.machine });
+    // exec does not throw on a failing command: a read-only home must not read as "Saved".
+    if (res && res.code !== 0) throw new Error((res.stderr || res.stdout || `could not write ${SPACE_FOLDERS_FILE}`).trim());
+    setShared("space-folders", { ...sfAll, [this.machine ?? ""]: next });
   }
 
   createProfile(cx) {
