@@ -208,15 +208,16 @@ class Scan:
         try:
             with path.open("rb") as fh:
                 fh.seek(offset)
-                data = fh.read()
+                # Line by line, so a huge log is never held whole in memory; a last line without its newline waits.
+                for raw in fh:
+                    if not raw.endswith(b"\n"):
+                        break
+                    offset += len(raw)
+                    raw = raw.strip(b"\n")
+                    if raw and any(w in raw for w in WANTED):
+                        self.line(raw)
         except OSError:
             return
-        end = data.rfind(b"\n")
-        if end >= 0:
-            for raw in data[: end + 1].split(b"\n"):
-                if raw and any(w in raw for w in WANTED):
-                    self.line(raw)
-            offset += end + 1
         self.s["files"][str(path)] = [size, mtime, offset]
 
     def line(self, raw: bytes) -> None:
