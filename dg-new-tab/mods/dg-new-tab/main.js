@@ -3,26 +3,10 @@
 // new-chat: 1-9 or a letter picks, ↑↓ move, Enter opens the selected one (remembered), Esc closes.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
+import { choicesOf, norm } from "./model.js";
 import { theme, spaces, focused, terminals, knownAgents, run, closeOverlay, props, shared, setShared } from "herdr";
 
 const KNOWN = "new-tab.agents";
-const LETTERS = { claude: "c", agy: "a", antigravity: "a", codex: "x", pi: "p" };
-const TERMINAL = { id: "terminal", label: "Terminal", icon: "icons/shell.svg", tint: true, letter: "t" };
-
-function choicesOf(agents) {
-  const used = new Set(["t"]);
-  const rest = (Array.isArray(agents) ? agents : []).filter((a) => a?.installed && a.agent !== false).map((a) => {
-    let letter = LETTERS[a.key] ?? a.name[0].toLowerCase();
-    if (used.has(letter)) letter = "";
-    used.add(letter);
-    return { id: a.key, label: a.name, icon: a.icon, tint: a.tint, letter, agent: a };
-  });
-  return [TERMINAL, ...rest];
-}
-
-const ALIAS = { "claude-code": "claude", antigravity: "agy" };
-const norm = (k) => ALIAS[k] ?? k;
-
 /** The choice id of the focused terminal's program (claude, agy, codex...), "terminal" for a shell or anything else. */
 function focusedChoice() {
   const f = focused();
