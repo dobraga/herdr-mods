@@ -715,6 +715,20 @@ class ForgeHelperTests(unittest.TestCase):
             out = forge._bb_more_pages({"values": [{"id": 1}, None, {"id": 2}], "next": "https://api.bitbucket.org/2.0/x?page=2"}, {})
         self.assertEqual([x["id"] for x in out], [1, 2, 3])
 
+    def test_bitbucket_identity_and_approval(self):
+        me = {"uuid": "{me}", "account_id": "me1", "display_name": "Me Me"}
+        other = {"uuid": "{other}", "account_id": "zzz", "display_name": "Me Me"}
+        self.assertFalse(forge._bb_user_matches(other, me, ""))
+        self.assertTrue(forge._bb_user_matches({"display_name": "Me Me"}, me, ""))
+
+    def test_by_branch_prefers_the_newest_pr(self):
+        def pr(n, mine):
+            return {"repo": "o/r", "sourceBranch": "b", "provider": "github", "key": f"k{n}", "profileId": "p", "number": n, "title": "", "url": "", "ciState": "", "reviewState": "", "approvals": 0, "changesRequested": 0, "draft": False, "conflicts": False, "unresolvedCount": 0, "isMine": mine, "isReviewRequested": False}
+        idx = forge.build_by_branch_index([pr(2, True), pr(1, True)])
+        self.assertEqual(list(idx.values())[0]["number"], 2)
+        idx = forge.build_by_branch_index([pr(3, False), pr(1, True)])
+        self.assertEqual(list(idx.values())[0]["number"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

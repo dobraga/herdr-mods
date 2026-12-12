@@ -26,6 +26,7 @@ function add(acc, v) {
   for (const k of KEYS) acc[k] += Number(v?.[k] ?? 0) || 0;
   if (v?.cost != null) acc.cost = (acc.cost ?? 0) + v.cost;
   else if (KEYS.some((k) => v?.[k])) acc.partial = true;
+  if (v?.partial || v?.unpriced) acc.partial = true; // a session row already marked partial keeps the "+" in the groups it joins
   return acc;
 }
 

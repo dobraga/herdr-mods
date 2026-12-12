@@ -136,3 +136,10 @@ test("fmtTokens rounds into the next unit", () => {
   expect(fmtTokens(999.6)).toBe("1K");
   expect(fmtTokens(12345)).toBe("12.3K");
 });
+
+test("groupBy session keeps the partial marker of a session with unpriced days", () => {
+  const v = { sessions: { s1: { provider: "claude", cwd: "/x", byDay: { "2026-12-01": { in: 10, out: 5, cacheRead: 0, cacheWrite: 0, cost: 1.5 }, "2026-12-02": { in: 1000000, out: 0, cacheRead: 0, cacheWrite: 0, cost: null } } } }, days: {}, skills: {} };
+  const f = filterPeriod(v, "all", new Date("2026-12-03T12:00:00"));
+  const g = groupBy(f, "session");
+  expect(g[0].partial ?? g[0].row?.partial).toBe(true);
+});

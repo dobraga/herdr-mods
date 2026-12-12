@@ -1529,11 +1529,15 @@ def _bb_identity(headers: dict[str, str], bb_cfg: dict, cache: dict) -> tuple[di
 def _bb_user_matches(actor: dict | None, ident: dict, cfg_username: str) -> bool:
     if not isinstance(actor, dict):
         return False
+    both_ids = False
     for field in ("uuid", "account_id"):
         a = (actor.get(field) or "").strip()
         b = (ident.get(field) or "").strip()
         if a and b and a == b:
             return True
+        both_ids = both_ids or bool(a and b)
+    if both_ids:
+        return False  # two different ids: the same display name is another person
     candidates = {
         str(ident.get("username") or "").strip().lower(),
         str(ident.get("nickname") or "").strip().lower(),
@@ -1604,6 +1608,13 @@ def normalize_bitbucket_pr(
             is_review = True
         elif any((p.get("role") == "REVIEWER") and _bb_user_matches(p.get("user"), ident, cfg_user) for p in participants):
             is_review = True
+        if is_review:
+            # Bitbucket keeps approvers in `reviewers`: once I approved or asked for changes, it is no longer waiting on me.
+            for x in participants:
+                if _bb_user_matches(x.get("user"), ident, cfg_user) and (
+                    x.get("approved") or str(x.get("state") or "").lower() in ("approved", "changes_requested")
+                ):
+                    is_review = False
 
     reviewers_map: dict[str, str] = {}
     for r in raw_reviewers:
@@ -1971,7 +1982,8 @@ def build_by_branch_index(prs: list[dict]) -> dict[str, dict]:
             continue
         bkey = f"{pr['provider']}:{pr['repo'].lower()}::{pr['sourceBranch']}"
         existing = by_branch.get(bkey)
-        if existing and existing.get("isMine") and not pr.get("isMine"):
+        # The list is newest first: the first PR of a branch wins, and one of mine beats one that is not.
+        if existing and (existing.get("isMine") or not pr.get("isMine")):
             continue
         by_branch[bkey] = {
             "key": pr["key"],

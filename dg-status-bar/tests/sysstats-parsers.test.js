@@ -34,3 +34,12 @@ test("applySettings survives null/array JSON and does not read null or '' as a 0
   applySettings('{"warn":50,"critical":80}');
   expect([cfg.warn, cfg.critical]).toEqual([50, 80]);
 });
+
+import { parseNvidiaSmi as _pn, parseLoad as _pl } from "../mods/dg-status-bar/sysstats.js";
+test("parseNvidiaSmi: [N/A] memory is null, not NaN", () => {
+  const g = _pn("5, [N/A], 8192, 40");
+  expect(g.memUsed).toBeNull();
+  expect(g.memTotal).toBeNull();
+  expect(g.util).toBe(5);
+  expect(_pn("5, 100, 8192, 40").memUsed).toBe(100 * 2 ** 20);
+});
