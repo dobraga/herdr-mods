@@ -71,9 +71,14 @@ export function markSeen(file: string, runIds: string[]): void {
 /** Keep the file small: past `maxBytes`, keep only the newest `keepLines` lines (written atomically). */
 export function trim(file: string, maxBytes = 5 * 1024 * 1024, keepLines = 2000): boolean {
   if (!existsSync(file) || statSync(file).size <= maxBytes) return false;
-  const lines = readFileSync(file, "utf8").split("\n").filter(Boolean);
+  const text = readFileSync(file, "utf8");
+  const lines = text.split("\n").filter(Boolean);
   const tmp = `${file}.tmp`;
   writeFileSync(tmp, lines.slice(-keepLines).join("\n") + "\n");
+  // Another process (a manual run) may have appended while we wrote: carry those bytes over before the swap.
+  const now = readFileSync(file);
+  const read = Buffer.byteLength(text);
+  if (now.length > read) appendFileSync(tmp, now.subarray(read));
   renameSync(tmp, file);
   return true;
 }

@@ -155,3 +155,15 @@ describe("runCommand with a background child", () => {
     expect(Date.now() - t).toBeLessThan(2500);
   });
 });
+
+describe("trim", () => {
+  test("keeps the newest lines and the file stays valid", async () => {
+    const { append, latest, trim } = await import("../src/history.ts");
+    const { mkdtempSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const f = `${mkdtempSync(`${tmpdir()}/trim-`)}/h.jsonl`;
+    for (let i = 0; i < 50; i++) append(f, { run_id: `r${i}`, task: "t", status: "done" });
+    expect(trim(f, 10, 5)).toBe(true);
+    expect(latest(f)).toHaveLength(5);
+  });
+});
