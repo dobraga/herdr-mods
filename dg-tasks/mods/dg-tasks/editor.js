@@ -268,6 +268,7 @@ export const editorMethods = {
     const f = this.form;
     if (!f || f.saving) return;
     f.checked = true;
+    f.confirm = false;
     f.error = null;
     const problems = this.editorProblems(f);
     if (Object.keys(problems).length) {
@@ -435,9 +436,13 @@ export const editorMethods = {
       .when(count > 0, (el) => el.child(div().id("e-problems").flex_none().text_size(12).text_color(t.ansi1)
         .tooltip((problems.workflow ?? []).join("\n") || "Each problem is marked on its card")
         .child(count === 1 ? "1 problem" : `${count} problems`)))
-      .when(this.isDirty(), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child("Unsaved changes")))
-      .child(this.button("e-cancel", "Cancel", t, () => this.closeEditor()))
-      .child(this.button("e-save", f.saving ? "Saving…" : "Save", t, (cx) => this.save(cx), { solid: true }));
+      .when(f.confirm, (el) => el.child(div().flex_none().text_size(12).child("Save your changes?"))
+        .child(this.button("e-keep", "Keep editing", t, (cx) => { f.confirm = false; cx.notify(); }))
+        .child(this.button("e-discard", "Discard", t, () => this.closeEditor(), { danger: true }))
+        .child(this.button("e-save-close", f.saving ? "Saving…" : "Save", t, (cx) => this.save(cx), { solid: true })))
+      .when(!f.confirm, (el) => el.when(this.isDirty(), (e2) => e2.child(div().flex_none().text_size(11).text_color(t.dim).child("Unsaved changes")))
+        .child(this.button("e-cancel", "Cancel", t, (cx) => { if (this.isDirty()) { f.confirm = true; cx.notify(); } else this.closeEditor(); }))
+        .child(this.button("e-save", f.saving ? "Saving…" : "Save", t, (cx) => this.save(cx), { solid: true })));
     // The canvas draws the editor's state as a task; the trigger card shows the time as typed.
     const draft = {
       id: f.id ?? "", name: f.name.value(), paused: false, steps: this.stepsOut(f),
