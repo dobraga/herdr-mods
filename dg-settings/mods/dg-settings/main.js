@@ -249,6 +249,7 @@ export default class SettingsCustom extends View {
     let minutes = 60, catchUp = 120, notify = "failures";
     const on = onOf(shared("space-folders.machine"));
     this.tasksOn = on;
+    this.tasksReadFailed = false;
     try {
       const j = JSON.parse((on ? await readOn(exec, on, this.tasksSettingsRel()) : await readTextFile(this.tasksSettingsFile())) || "{}");
       const m = Number(j?.timeoutMinutes);
@@ -258,13 +259,15 @@ export default class SettingsCustom extends View {
       if (["failures", "late", "all", "off"].includes(j?.notify)) notify = j.notify;
       if (on) this.tasksError = null;
     } catch (e) {
-      if (on) this.tasksError = String(e?.message ?? e);
+      if (on) { this.tasksError = String(e?.message ?? e); this.tasksReadFailed = true; }
     }
     if (this.tasksOn !== on) return;
     this.tasksSettings = { timeoutMinutes: minutes, catchUpMinutes: catchUp, notify };
   }
 
   updateTasksSettings(patch, cx) {
+    // The remote file could not be read: the form shows defaults, and saving them would overwrite the real values.
+    if (this.tasksOn && this.tasksReadFailed) { this.tasksError = `Not saved: ${this.tasksError ?? "the settings on that machine could not be read"}`; cx.notify(); return; }
     const next = { ...(this.tasksSettings ?? { timeoutMinutes: 60, catchUpMinutes: 120, notify: "failures" }), ...patch };
     this.tasksSettings = next;
     this.tasksError = null;
