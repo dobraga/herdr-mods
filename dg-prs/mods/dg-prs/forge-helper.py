@@ -1567,8 +1567,8 @@ def normalize_bitbucket_pr(
     author_obj = raw.get("author") or {}
     is_mine = _bb_user_matches(author_obj, ident, cfg_user)
 
-    participants = raw.get("participants") or []
-    raw_reviewers = raw.get("reviewers") or []
+    participants = [x for x in (raw.get("participants") or []) if isinstance(x, dict)]
+    raw_reviewers = [x for x in (raw.get("reviewers") or []) if isinstance(x, dict)]
     is_review = False
     if not is_mine:
         if any(_bb_user_matches(r, ident, cfg_user) for r in raw_reviewers):
@@ -1677,18 +1677,24 @@ def fetch_bitbucket_prs(
     raw_items: list[dict] = []
 
     if repos:
-        def _fetch_repo_prs(repo_name: str) -> list[dict]:
+        def _fetch_repo_prs(repo_name: str) -> tuple[list[dict], str | None]:
             slug = repo_name.split("/")[-1] if "/" in repo_name else repo_name
             ws = repo_name.split("/", 1)[0] if "/" in repo_name else workspace
             url = f"https://api.bitbucket.org/2.0/repositories/{urllib.parse.quote(ws, safe='')}/{urllib.parse.quote(slug, safe='')}/pullrequests?state=OPEN&pagelen=50"
             st, _, p = http_json(url, headers=headers)
             if st == 200 and isinstance(p, dict):
-                return [x for x in p.get("values", []) if isinstance(x, dict)]
-            return []
+                return [x for x in p.get("values", []) if isinstance(x, dict)], None
+            return [], f"Bitbucket HTTP {st} for {repo_name}"
 
+        repo_errors: list[str] = []
         with ThreadPoolExecutor(max_workers=6) as pool:
-            for batch in pool.map(_fetch_repo_prs, repos):
+            for batch, err in pool.map(_fetch_repo_prs, repos):
                 raw_items.extend(batch)
+                if err:
+                    repo_errors.append(err)
+        # A failed repo list (rate limit, 5xx) is an error, not "no PRs": the snapshot keeps the PRs it has instead of dropping them and re-announcing them later.
+        if repo_errors:
+            return [], repo_errors[0]
     else:
         selected_user = ident.get("account_id") or ident.get("uuid") or ident.get("username") or bb_cfg.get("username") or ""
         if not selected_user:

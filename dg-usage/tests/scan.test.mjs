@@ -141,3 +141,9 @@ test("providers: without their data the reason says so; --providers limits the s
   expect(l.days).toEqual({});
   expect(scan(["--providers", "claude"]).providers).toEqual({ claude: { status: "ok" } });
 });
+
+test("NaN / Infinity token counts in a log line do not make the ledger invalid JSON", () => {
+  appendFileSync(S1(), "\n" + assistant("m-nan", "2026-12-02T10:00:00Z", { input_tokens: "NaN", output_tokens: 5 }).replace('"NaN"', "NaN") + "\n");
+  const l = scan(); // scan() JSON.parses stdout: a bare NaN would throw
+  expect(JSON.stringify(l)).not.toContain("NaN");
+});

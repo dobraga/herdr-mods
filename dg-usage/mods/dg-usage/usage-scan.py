@@ -29,6 +29,7 @@ Dates are local (YYYY-MM-DD). Costs are estimates in USD; null when the model is
 import argparse
 import contextlib
 import json
+import math
 import logging
 import os
 import re
@@ -435,6 +436,7 @@ def prune(s: dict, cutoff: str, pending_cutoff: str) -> None:
         se["byDay"] = {d: v for d, v in se["byDay"].items() if d >= cutoff}
         if not se["byDay"]:
             del s["sessions"][sid]
+    s["sessionModel"] = {sid: m for sid, m in s.get("sessionModel", {}).items() if sid in s["sessions"]}
     for name in list(s["skills"]):
         sk = s["skills"][name]
         for key in ("byDay", "tokensByDay", "costByDay"):
@@ -599,7 +601,8 @@ def text_or_none(v: object) -> str | None:
 
 
 def num(v: object) -> int | float:
-    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else 0
+    # json.loads accepts NaN and Infinity; json.dumps would write them back as invalid JSON
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else 0
 
 
 def zero() -> dict:
