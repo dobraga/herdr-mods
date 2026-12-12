@@ -438,8 +438,8 @@ export default class SessionRestore extends View {
       card.child(div().text_size(11.5).text_color(t.muted).child(l.where || l.address));
     }
     card.child(h_flex().gap(6).justify_end()
-      .child(btn("sr-dismiss", "Dismiss", (c) => void this.dismiss(c), false))
-      .child(btn("sr-resume", "Resume all", (c) => void this.resumeAll(c), true)));
+      .child(btn("sr-dismiss", "Dismiss", (c) => void c.spawn((c2) => this.dismiss(c2)), false))
+      .child(btn("sr-resume", "Resume all", (c) => void c.spawn((c2) => this.resumeAll(c2)), true)));
     return div().p(12).child(card);
   }
 }

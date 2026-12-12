@@ -23,7 +23,9 @@ export default class PrsPanel extends View {
     this.selectedKey = null;
     this.detailCache = {};
     this.detailLoading = false;
-    this.lastFocusSeq = 0;
+    // A jump request left in the persisted shared state by an earlier session is not replayed; a fresh one (under 15 s) is.
+    const fr = shared("forge.focusPrKey");
+    this.lastFocusSeq = fr?.seq && Date.now() - fr.seq > 15000 ? fr.seq : 0;
     this.sessionRepos = []; // repos of the workspace: [{ root, name, repoSlug, branch }]
     this.sessionKey = null;
     this.sessionLoading = false;

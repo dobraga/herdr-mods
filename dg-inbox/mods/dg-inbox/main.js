@@ -271,12 +271,12 @@ export default class Inbox extends View {
     if (!msg || !/[?？]|\b(should|which|prefer|want me|let me know|confirm)\b/i.test(msg)) return; // cheap gate before spending a model call
     const h = hash(msg);
     if (this.state.classified[h]) { const cached = this.classified?.get(h); if (cached) this.addTextCard(base, h, cached); return; }
-    this.state.classified[h] = Date.now();
-    this.saveState();
     const now = Date.now();
     this.classTimes = this.classTimes.filter((t) => now - t < 60_000);
-    if (this.classTimes.length >= MAX_CLASSIFY_PER_MIN) return;
+    if (this.classTimes.length >= MAX_CLASSIFY_PER_MIN) return; // over the cap: left unmarked, so a later scan classifies it
     this.classTimes.push(now);
+    this.state.classified[h] = Date.now();
+    this.saveState();
     const res = await this.classify(a, msg);
     this.classified ??= new Map();
     this.classified.set(h, res);
@@ -458,7 +458,7 @@ export default class Inbox extends View {
       const list = shared("forge.notifs");
       if (Array.isArray(list)) setShared("forge.notifs", list.map((n) => (n.id === item.data.id ? { ...n, read: true } : n)));
     } else if (item.group === "tasks") {
-      this.seenRun(item.data.runId).then(() => this.loadRuns()).then(() => cx.notify()).catch(() => {});
+      cx.spawn(async (c) => { try { await this.seenRun(item.data.runId); await this.loadRuns(); } catch { /* the row stays as it was */ } c.notify(); });
     }
     cx.notify();
   }
@@ -479,7 +479,7 @@ export default class Inbox extends View {
     if (prIds.size && Array.isArray(list)) setShared("forge.notifs", list.map((n) => (prIds.has(n.id) ? { ...n, read: true } : n)));
     // One call per run, never `--all`: it would also mark failures that were not in this batch as read in the Tasks panel.
     const runIds = todo.filter((i) => i.group === "tasks").map((i) => i.data.runId);
-    if (runIds.length) Promise.all(runIds.map((id) => this.seenRun(id))).then(() => this.loadRuns()).then(() => cx.notify()).catch(() => {});
+    if (runIds.length) cx.spawn(async (c) => { try { await Promise.all(runIds.map((id) => this.seenRun(id))); await this.loadRuns(); } catch { /* the rows stay as they were */ } c.notify(); });
     cx.notify();
   }
 

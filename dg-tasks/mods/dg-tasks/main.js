@@ -226,7 +226,7 @@ export default class Tasks extends View {
     if (loc.space === this.spaceId && loc.cwd === this.folder && loc.on === this.on) return false;
     this.spaceId = loc.space;
     this.folder = loc.cwd;
-    if (this.on !== loc.on) { this.agentList = null; this.agentsAt = 0; this.models = {}; this.efforts = {}; this.variants = {}; }
+    if (this.on !== loc.on) { this.agentList = null; this.agentsAt = 0; this.models = {}; this.efforts = {}; this.variants = {}; this.known = null; /* another machine's runs are not new: seed, do not toast */ }
     this.on = loc.on;
     const cached = this.cache.get(JSON.stringify([loc.on, loc.cwd]));
     this.gitRoot = cached?.gitRoot ?? null;
