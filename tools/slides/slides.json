@@ -1,219 +1,317 @@
 {
   "dg-agents": {
     "title": "Agents",
-    "lead": "Every running agent, by urgency.",
+    "lead": "See every running agent and which one needs you.",
     "points": [
-      "Needs you, Done, Working and Idle groups",
-      "Status shown as a badge on the agent icon",
-      "Sub-agents nested under their parent"
+      "Most urgent space first",
+      "Status on the icon",
+      "Sub-agents in a tree"
     ],
     "crop": [
-      0.0,
-      0.5,
-      0.29,
-      0.97
+      0.048,
+      0.575,
+      0.338,
+      1.0
+    ],
+    "fade": [
+      "bottom"
     ]
   },
   "dg-changes": {
     "title": "Changes",
-    "lead": "Git, without leaving Herdr.",
+    "lead": "Stage, commit and push your Git changes without leaving Herdr.",
     "points": [
-      "Staged and unstaged files with line counts",
-      "Stage, commit, pull and push from the panel",
-      "Every repo of a multi-repo space"
+      "Stage, commit and push in place",
+      "One click to a diff",
+      "Every repo of the space"
     ],
     "crop": [
-      0.585,
+      0.048,
       0.0,
-      1.0,
-      0.895
-    ],
-    "fade": [
-      "left",
-      "bottom"
+      0.338,
+      1.0
     ]
   },
-  "dg-desktop-toast": {
-    "title": "Toasts",
-    "lead": "Know when an agent needs you, even away.",
+  "dg-dashboard": {
+    "title": "Dashboard",
+    "lead": "Read every agent's conversation and answer it from one chat page.",
     "points": [
-      "Slim in-app toast with a Copy button",
-      "Desktop notification when Herdr is unfocused",
-      "Blocked and finished agents reach you"
+      "Projects by urgency",
+      "A real conversation",
+      "Unread counts"
     ],
     "crop": [
-      0.62,
-      0.7,
-      0.985,
-      0.9
-    ]
-  },
-  "dg-files": {
-    "title": "Files",
-    "lead": "A fast tree for the folder you work in.",
-    "points": [
-      "Single click previews, double click pins",
-      "Material icons and git status letters",
-      "Follows the active file tab"
-    ],
-    "crop": [
-      0.585,
-      0.0,
-      1.0,
-      0.895
-    ],
-    "fade": [
-      "left",
-      "bottom"
-    ]
-  },
-  "dg-file-view": {
-    "title": "File View",
-    "lead": "Every file, shown the right way.",
-    "points": [
-      "Editable code with find",
-      "Rendered Markdown, images, audio and PDF",
-      "Git diffs in one consistent viewer"
-    ],
-    "crop": [
-      0.285,
-      0.09,
-      0.618,
-      0.93
-    ]
-  },
-  "dg-inbox": {
-    "title": "Inbox",
-    "lead": "One list for everything that needs you.",
-    "points": [
-      "Answer agent questions in one click",
-      "CI and review alerts from your pull requests",
-      "Scheduled task runs, ranked by urgency"
-    ],
-    "crop": [
-      0.585,
-      0.0,
-      1.0,
-      0.895
-    ],
-    "fade": [
-      "left"
-    ]
-  },
-  "dg-skills": {
-    "title": "Loadout",
-    "lead": "What your AI tools can do, here.",
-    "points": [
-      "Skills, MCP servers and plugins in one list",
-      "Claude, Antigravity, Codex and Gemini",
-      "Filter by scope and open a SKILL.md"
-    ],
-    "crop": [
-      0.585,
-      0.0,
-      1.0,
-      0.895
-    ],
-    "fade": [
-      "left",
-      "bottom"
-    ]
-  },
-  "dg-new-menu": {
-    "title": "New Menu",
-    "lead": "A + menu with only what you have installed.",
-    "points": [
-      "Terminal first, then your agent CLIs",
-      "Press 1-9 to start an agent",
-      "New space and worktree shortcuts"
-    ],
-    "crop": [
-      0.44,
-      0.075,
-      0.625,
-      0.93
-    ]
-  },
-  "dg-new-tab": {
-    "title": "New Tab",
-    "lead": "Open a terminal or an agent in one key.",
-    "points": [
-      "Lists the agent TUIs you actually have",
-      "Pick by number, letter, arrows or click",
-      "Opens in the same space and folder"
-    ],
-    "crop": [
-      0.342,
-      0.255,
-      0.657,
-      0.762
-    ]
-  },
-  "dg-prs": {
-    "title": "Pull Requests",
-    "lead": "GitHub and Bitbucket PRs, all in one panel.",
-    "points": [
-      "CI, review state and diff size on each card",
-      "Your checked-out branch pinned on top",
-      "Detail view with checks and comments"
-    ],
-    "crop": [
-      0.585,
-      0.0,
-      1.0,
-      0.895
-    ],
-    "fade": [
-      "left",
-      "bottom"
-    ]
-  },
-  "dg-settings": {
-    "title": "Settings",
-    "lead": "One dialog for Herdr and every mod.",
-    "points": [
-      "Look, Machines, Alerts and Updates",
-      "GitHub and Bitbucket accounts",
-      "Files, status bar, Tasks and Inbox options"
-    ],
-    "crop": [
-      0.24,
-      0.158,
-      0.76,
-      0.842
-    ]
-  },
-  "dg-spaces": {
-    "title": "Spaces",
-    "lead": "Your spaces, grouped in colored folders.",
-    "points": [
-      "Folders and profiles for every project",
-      "Agent status on each tab, at a glance",
-      "Next and previous space by on-screen order"
-    ],
-    "crop": [
-      0.0,
-      0.0,
-      0.607,
-      0.985
+      [
+        0.345,
+        0.085,
+        1.0,
+        0.168
+      ],
+      [
+        0.345,
+        0.234,
+        1.0,
+        0.725
+      ]
     ],
     "fade": [
       "right"
     ]
   },
-  "dg-tabs": {
-    "title": "Tabs",
-    "lead": "A tab bar that knows your agents.",
+  "dg-desktop-toast": {
+    "title": "Desktop Toast",
+    "lead": "Desktop alerts from Herdr while you work in another app.",
     "points": [
-      "Colored border when an agent is blocked",
-      "Side-panel buttons with live badges",
-      "Drag a tab to split the view"
+      "Alerts reach you elsewhere",
+      "Urgency follows the level",
+      "Click to jump"
     ],
     "crop": [
-      0.28,
+      [
+        0.628,
+        0.828,
+        0.985,
+        0.898
+      ],
+      [
+        0.628,
+        0.898,
+        0.985,
+        0.968
+      ]
+    ]
+  },
+  "dg-files": {
+    "title": "Files",
+    "lead": "Browse the folder you work in as a tree beside your terminals.",
+    "points": [
+      "Preview or pin",
+      "Lazy tree",
+      "Git marks at a glance"
+    ],
+    "crop": [
+      0.048,
       0.0,
-      0.82,
-      0.3
+      0.338,
+      0.85
+    ]
+  },
+  "dg-file-view": {
+    "title": "File View",
+    "lead": "Open any file in Herdr and see it the right way.",
+    "points": [
+      "Edit code in place",
+      "Rendered Markdown",
+      "Diffs with word highlights"
+    ],
+    "crop": [
+      [
+        0.35,
+        0.165,
+        0.72,
+        0.34
+      ],
+      [
+        0.35,
+        0.34,
+        0.72,
+        0.52
+      ]
+    ],
+    "fade": [
+      "right"
+    ]
+  },
+  "dg-inbox": {
+    "title": "Inbox",
+    "lead": "One ranked list of everything that needs you.",
+    "points": [
+      "One list for everything",
+      "Ranked by urgency",
+      "Answer without switching tabs"
+    ],
+    "crop": [
+      0.048,
+      0.0,
+      0.338,
+      0.88
+    ]
+  },
+  "dg-nav": {
+    "title": "Rail",
+    "lead": "Switch panels and open full pages from one slim icon column.",
+    "points": [
+      "One click per panel",
+      "Pages open as tabs",
+      "Badges for what needs you"
+    ],
+    "crop": [
+      0.0,
+      0.0,
+      0.338,
+      1.0
+    ],
+    "fade": [
+      "bottom"
+    ]
+  },
+  "dg-new-menu": {
+    "title": "New menu",
+    "lead": "A short plus menu with only the agents you have installed.",
+    "points": [
+      "Only agents you have",
+      "Number keys start an agent",
+      "Worktrees one click away"
+    ],
+    "crop": [
+      [
+        0.672,
+        0.157,
+        0.993,
+        0.455
+      ],
+      [
+        0.672,
+        0.455,
+        0.993,
+        0.75
+      ]
+    ]
+  },
+  "dg-new-tab": {
+    "title": "New tab",
+    "lead": "Start a terminal or any agent with one keystroke.",
+    "points": [
+      "One key, then a letter",
+      "Only the agents you have",
+      "Opens in your folder"
+    ],
+    "crop": [
+      [
+        0.3435,
+        0.249,
+        0.6565,
+        0.502
+      ],
+      [
+        0.3435,
+        0.502,
+        0.6565,
+        0.755
+      ]
+    ]
+  },
+  "dg-prs": {
+    "title": "Pull Requests",
+    "lead": "Every open pull request you care about, one click from your code.",
+    "points": [
+      "GitHub and Bitbucket together",
+      "Status on every card",
+      "Your branch on top"
+    ],
+    "crop": [
+      0.048,
+      0.0,
+      0.338,
+      1.0
+    ]
+  },
+  "dg-settings": {
+    "title": "Settings",
+    "lead": "Every mod setting in one dialog that saves as you click.",
+    "points": [
+      "One page per mod",
+      "Changes apply as you click",
+      "Restyle every panel together"
+    ],
+    "crop": [
+      0.035,
+      0.0,
+      0.62,
+      0.7
+    ],
+    "fade": [
+      "right",
+      "bottom"
+    ]
+  },
+  "dg-skills": {
+    "title": "Skills",
+    "lead": "See every skill, MCP server and plugin your agents have here.",
+    "points": [
+      "One inventory for four tools",
+      "Know where each one comes from",
+      "Open the skill itself"
+    ],
+    "crop": [
+      0.345,
+      0.08,
+      0.995,
+      0.68
+    ]
+  },
+  "dg-spaces": {
+    "title": "Space folders",
+    "lead": "Group your spaces into colored folders and filter them by profile.",
+    "points": [
+      "Folders that fill themselves",
+      "Worktrees under their checkout",
+      "Profiles"
+    ],
+    "crop": [
+      0.048,
+      0.0,
+      0.338,
+      0.555
+    ]
+  },
+  "dg-status-bar": {
+    "title": "Status bar",
+    "lead": "Branch, agents, usage and system load in one bottom bar.",
+    "points": [
+      "Usage rings at a glance",
+      "Know when an agent needs you",
+      "Branch and PR chip with CI"
+    ],
+    "crop": [
+      [
+        0.633,
+        0.962,
+        0.995,
+        0.998
+      ],
+      [
+        0.26,
+        0.962,
+        0.628,
+        0.998
+      ]
+    ],
+    "split": true,
+    "template": "template-wide.html",
+    "fade": []
+  },
+  "dg-tabs": {
+    "title": "Tabs",
+    "lead": "See every tab and what its agent is doing.",
+    "points": [
+      "Agent status on every tab",
+      "Drag a tab to split",
+      "Pages next to your tabs"
+    ],
+    "crop": [
+      [
+        0.345,
+        0.0,
+        0.65,
+        0.17
+      ],
+      [
+        0.345,
+        0.17,
+        0.65,
+        0.34
+      ]
     ],
     "fade": [
       "right"
@@ -221,78 +319,113 @@
   },
   "dg-tasks": {
     "title": "Tasks",
-    "lead": "Run and schedule what your project needs.",
+    "lead": "Run and schedule the work of your project from one panel.",
     "points": [
-      "npm, make, just and pyproject scripts found for you",
-      "Saved commands, prompts and chained sets",
-      "Cron schedules with run history"
-    ],
-    "crop": [
-      0.585,
-      0.0,
-      1.0,
-      0.895
-    ],
-    "fade": [
-      "left",
-      "bottom"
-    ]
-  },
-  "dg-workspace-chrome": {
-    "title": "Sidebar Chrome",
-    "lead": "A clean frame for the Herdr sidebar.",
-    "points": [
-      "Logo, search and a collapse toggle",
-      "Collapses to a narrow icon rail",
-      "Settings opens the full dg-settings dialog"
-    ],
-    "crop": [
-      0.0,
-      0.0,
-      0.29,
-      0.99
-    ]
-  },
-  "dg-status-bar": {
-    "title": "Status Bar",
-    "lead": "Your workspace at a glance.",
-    "points": [
-      "Branch, PR chip and CI state",
-      "Claude and Antigravity usage rings",
-      "Live CPU, memory, disk and network"
+      "Scripts found for you",
+      "Workflows on a canvas",
+      "Schedule it your way"
     ],
     "crop": [
       [
-        0.155,
-        0.96,
-        0.592,
-        1.0
+        0.048,
+        0.0,
+        0.338,
+        0.23
       ],
       [
-        0.592,
-        0.96,
-        1.0,
+        0.048,
+        0.575,
+        0.338,
         1.0
       ]
     ],
-    "fade": [],
-    "template": "template-wide.html",
-    "split": true
+    "fade": [
+      "bottom"
+    ]
+  },
+  "dg-usage": {
+    "title": "Usage",
+    "lead": "See your plan limits and what Claude sessions cost.",
+    "points": [
+      "Limits with a pace tick",
+      "Token totals and est. cost",
+      "A bar per day"
+    ],
+    "crop": [
+      [
+        0.0633,
+        0.247,
+        0.987,
+        0.4535
+      ],
+      [
+        0.0633,
+        0.5795,
+        0.987,
+        0.884
+      ]
+    ]
   },
   "dg-workbench-layout": {
-    "template": "template-wide.html",
-    "title": "Main Folders",
-    "lead": "Folders, agents and panels in one layout.",
+    "title": "Workbench",
+    "lead": "Spaces, agents, files and git beside your terminals.",
     "points": [
-      "Folders and profiles in the sidebar",
-      "Agents grouped by urgency",
-      "Six panels one click away"
+      "Every project and agent in view",
+      "Tools for the folder you are in",
+      "Two shapes, one switch"
     ],
     "crop": [
       0.0,
       0.0,
       1.0,
       1.0
+    ],
+    "template": "template-wide.html"
+  },
+  "dg-workspace-chrome": {
+    "title": "Sidebar Chrome",
+    "lead": "Search, settings and a collapse toggle at the edges of your sidebar.",
+    "points": [
+      "Search from the header",
+      "Collapse to a rail",
+      "Settings and Add machine"
+    ],
+    "crop": [
+      [
+        0.048,
+        0.0,
+        0.338,
+        0.11
+      ],
+      [
+        0.048,
+        0.11,
+        0.338,
+        0.22
+      ]
+    ]
+  },
+  "dg-session-restore": {
+    "title": "Resume Claude",
+    "lead": "Get your Claude conversations back after a restart.",
+    "points": [
+      "It remembers every Claude pane",
+      "Resumes after a restart",
+      "A card for what is left"
+    ],
+    "crop": [
+      [
+        0.7,
+        0.722,
+        0.988,
+        0.845
+      ],
+      [
+        0.7,
+        0.845,
+        0.988,
+        0.968
+      ]
     ]
   }
 }

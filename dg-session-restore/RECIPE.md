@@ -2,8 +2,8 @@
 
 After a restart, Herdr restores each pane as a shell in its last folder, but the
 Claude program in it is gone. This mod records the Claude session id of every
-Claude pane, and after a restart offers one click to run
-`claude --resume <id>` in each pane that lost it.
+Claude pane, and after a restart runs `claude --resume <id>` in each pane that
+lost it (a card with Resume all keeps any pane that could not be resumed).
 
 ## What you see
 
@@ -146,8 +146,8 @@ toast says `Could not resume <where>` and that row stays.
 - The snapshot holds one entry per running Claude pane with the same `sessionId`
   as `~/.claude/sessions/<pid>.json`; no card is visible.
 - After a quit `/exit`, the entry leaves the snapshot within 20 s.
-- After a core restart with Claude running in a pane, the card lists that pane
-  within 20 s.
+- After a core restart with Claude running in a pane, the pane is resumed within
+  20 s (with Resume sessions after restart off, the card lists it instead).
 - `Resume all` runs `cd '<cwd>' && command claude --resume <id>` in each listed
   pane, the old conversation shows, and the toast says `Resumed N`.
 - `Dismiss` closes the card and removes those entries from the snapshot.

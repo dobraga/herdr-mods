@@ -1,8 +1,18 @@
 # Dashboard
 
-A chat view of your agents: projects on the left, the selected agent's conversation and a message box on the right, with a summary strip of what needs you.
+Read every agent's conversation and answer it from one chat page.
 
-Dashboard is the `dashboard` view of [dg-nav](../dg-nav). It opens as a page tab in the tab bar, from the Dashboard rail icon or `ctrl-space 6`; × or `ctrl-w` closes it. Each project is a Herdr space with a running agent; its row shows the last answer, how long the agent has been in its current state and a count of unread answers. Click a project (or one of its agents) to read its conversation, with your messages and the agent's answers as bubbles, and to type a reply. Nothing is added by hand: start an agent and its row appears.
+![Dashboard: projects on the left, the selected agent's conversation on the right](preview.png)
+
+You do not have to hunt through terminals to see which agent finished. Dashboard lists your projects by urgency, shows the selected agent's conversation as chat bubbles and lets you type a reply. A strip under the header counts what needs you. It is the `dashboard` view of [dg-nav](../dg-nav) and opens as a page tab, from the Dashboard rail icon or `ctrl-space 6`; × or `ctrl-w` closes it. Nothing is added by hand: start an agent and its row appears.
+
+## Highlights
+
+- **Projects by urgency.** Blocked first, then waiting, working and idle, each row with the last answer and the time in its state.
+- **A real conversation.** Your messages and the agent's answers are bubbles, with runs of tool calls folded into one line you can open.
+- **Unread counts.** Each project shows how many answers you have not seen, and the count survives a restart.
+- **Reply from the page.** Type and press Enter: the text goes to the agent with `hc send`, and a waiting agent is never typed into.
+- **A summary strip.** Agents per state, failing tasks, approvals, pull requests, Inbox items and your highest Claude usage.
 
 ## Quick start
 

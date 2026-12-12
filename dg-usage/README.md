@@ -1,8 +1,18 @@
 # Usage
 
-A page tab for how much of your plans you have used, and what your Claude sessions cost.
+See your plan limits and what Claude sessions cost.
 
-Usage is the `usage` view of [dg-nav](../dg-nav). The top shows your plan limits as bars with a pace tick: Claude's 5-hour and 7-day windows and Antigravity's limits. Below them it shows Claude Code token usage read from your local session logs: totals, a bar per day for the last 30 days, and a table grouped by space, session, model, skill or provider. Every cost is an estimate ("est."), from list prices.
+![Usage: plan limit bars with a pace tick, daily cost bars and a table of costs by space](preview.png)
+
+You find out about a plan limit when it stops you. Usage shows your limits as bars with a pace tick, so you see early whether you are ahead of pace. Below them it reads your local Claude Code session logs: totals, a bar per day for the last 30 days, and a table grouped by space, session, model, skill or provider. Every cost is an estimate ("est."), from list prices. It is the `usage` view of [dg-nav](../dg-nav) and opens as a page tab.
+
+## Highlights
+
+- **Limits with a pace tick.** Claude's 5-hour and 7-day windows and Antigravity's limits, colored green, amber or red against the time elapsed.
+- **Token totals and est. cost.** Input, output, cache read, cache write and an estimated cost, for today, 7 days or 30 days.
+- **A bar per day.** The last 30 days of cost, so a spike stands out.
+- **Group it your way.** By space, session, model, skill or provider.
+- **Local and light.** It scans your own logs when the page is open, then reads only what is new. Token data stays on your machine.
 
 ## Quick start
 

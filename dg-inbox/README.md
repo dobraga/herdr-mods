@@ -1,10 +1,18 @@
 # Inbox
 
-![Inbox in Herdr](preview.png)
-
 One ranked list of everything that needs you.
 
-Inbox is a side panel that gathers blocked and finished agents, pull-request alerts, scheduled task runs and "ask cards" in a single list, under the alert cards dg-agents raises (usage, disk, a waiting, idle or long-running agent). Instead of hunting through tabs, you scan one place. You can answer a permission prompt or a multiple-choice question from a waiting agent with one click, right from the card.
+![Inbox: Needs you now, Review and New for you rows with an agent question and its answer options](preview.png)
+
+Agents block on prompts, pull requests change and scheduled runs finish, all in different tabs. Inbox gathers them in a single side panel, under the alert cards dg-agents raises (usage, disk, a waiting, idle or long-running agent). You can answer a permission prompt or a multiple-choice question from a waiting agent with one click, right from its card.
+
+## Highlights
+
+- **One list for everything.** Agents, pull-request alerts, task runs, skill nudges and ask cards, with filter chips and counts.
+- **Ranked by urgency.** Rows sit under Needs you now, Review and New for you, newest first.
+- **Answer without switching tabs.** Click an option or type an answer, and the keys go to the agent's terminal.
+- **Approve task runs here.** A run waiting at an approval step shows Approve and Reject on its card.
+- **Alerts and a rail badge.** Alert cards sit on top, and the rail badge counts what needs you.
 
 ## Quick start
 

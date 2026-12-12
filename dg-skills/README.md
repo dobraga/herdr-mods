@@ -1,12 +1,21 @@
 # Skills
 
-![Skills in Herdr](preview.png)
+See every skill, MCP server and plugin your agents have here.
 
-A page tab (left-rail layout) or a right-panel tool (the default right-panel layout) that inventories the skills, MCP servers and plugins your AI coding tools have configured for the folder you are working in, plus a maintenance section for your global skills: which are used, which went stale, pin, archive, restore, a weekly check and an install health check.
+![Skills: skills, MCP servers and plugins of the active folder with scope badges and a Maintenance line](preview.png)
 
-dg-skills scans the active folder and your home-directory configs for Claude, Antigravity, Codex and Gemini. Each row shows where it comes from (project, global, plugin or builtin), so you can see at a glance what an agent will have available here. Filter by text, scope and tool, and click a skill to open its `SKILL.md`.
+Each AI coding tool keeps its skills, MCP servers and plugins in different places, so it is hard to know what an agent will have in a given folder. Skills scans the folder you are working in and your home configs, and lists them in one view. A maintenance section shows which global skills are used and which went stale.
 
-dg-skills never edits files itself. Maintenance actions run `skill_usage.py`; plugin Enable/Disable runs `claude plugin enable|disable --scope …`, which writes `enabledPlugins` in that settings file; its tasks are synced through `herdr-tasks own`.
+It is a page tab on the left-rail layout and a right-panel tool on the default right-panel layout. It never edits files itself: maintenance actions run `skill_usage.py`, plugin Enable/Disable runs `claude plugin enable|disable --scope ...`, and its tasks are synced through `herdr-tasks own`.
+
+## Highlights
+
+- **One inventory for four tools.** Claude, Antigravity, Codex and Gemini skills, MCP servers and plugins, shown only for tools whose CLI is found.
+- **Know where each one comes from.** Every row carries a project, global, plugin or builtin badge, with filters by text, scope and tool.
+- **Open the skill itself.** A click opens its `SKILL.md` as a rendered tab, and the info icon shows paths and a copy button.
+- **Plugins on and off.** Enable or Disable a Claude plugin at user, project or local scope after a confirm click.
+- **Find stale skills.** The Maintenance line counts active, stale and archive skills, with Pin, Archive and Restore for global ones.
+- **Connector status.** MCP servers and claude.ai connectors show connected, needs sign-in, disabled or failed.
 
 ## Quick start
 

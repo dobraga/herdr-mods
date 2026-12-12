@@ -1,8 +1,18 @@
-# PRs Panel
+# Pull Requests
 
-![PRs Panel in Herdr](preview.png)
+Every open pull request you care about, one click from your code.
 
-A right-docked panel that lists your open GitHub and Bitbucket Cloud pull requests across profiles. Each card shows CI, review state, conflicts, comment counts and diff size. The PR whose branch is checked out in the current workspace is pinned on top under "Active branch". Click a card for an inline detail view with checks, reviewers, recent comments and the description, plus actions such as open in browser, jump to the matching space, create a worktree or start an agent on the PR.
+![Pull Requests: cards with CI, review and conflict tags and the active branch pinned on top](preview.png)
+
+Checking pull requests means a browser tab per repo and per account. Pull Requests lists the open ones from GitHub and Bitbucket Cloud in one panel. A card shows what blocks each, and a click opens its detail without leaving Herdr.
+
+## Highlights
+
+- **GitHub and Bitbucket together.** One list covers your profiles on both, with chips for All, Mine and Review.
+- **Status on every card.** CI, review state, conflicts, comment counts and diff size show before you open anything.
+- **Your branch on top.** The PR for the branch checked out in this space is pinned under "Active branch".
+- **Detail in place.** A click shows checks, reviewers, recent comments and the description.
+- **Jump into the work.** Go to the PR's space, make a worktree for it or hand it to an agent with a prompt copied to the clipboard.
 
 ## Quick start
 

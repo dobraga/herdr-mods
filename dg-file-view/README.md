@@ -1,10 +1,18 @@
 # File View
 
-![File View in Herdr](preview.png)
+Open any file in Herdr and see it the right way.
 
-A Herdr tab that opens one file and shows it the right way: editable code with find, a rendered Markdown preview, an image/SVG viewer, an audio player, a video poster with storyboard, a PDF page viewer, a git diff, or an "Open with" screen for files it cannot show.
+![File View: a Markdown file rendered as a preview inside a Herdr tab](preview.png)
 
-It has no panel of its own. Other mods (file picker, changes list, and so on) open it, so a click on a file lands in one consistent viewer instead of an external app.
+A click on a file should not send you to another app. File View is the tab that opens it: code you can edit, a rendered Markdown page, an image, a PDF, a diff, even audio and video. It has no panel of its own, because other mods such as Changes and Files open it for you.
+
+## Highlights
+
+- **Edit code in place.** `Ctrl/Cmd+S` saves, a dot marks unsaved edits, and a clash with a change on disk offers Overwrite or Reload.
+- **Rendered Markdown.** A `.md` file opens as a preview, with Mermaid diagrams drawn when `mmdr` is installed.
+- **Diffs with word highlights.** Unified or split layout, folded unchanged lines, and Stage or Unstage per hunk.
+- **Images, PDF, audio and video.** Zoom an image, turn PDF pages, play audio with a waveform, or see a video's poster and storyboard.
+- **Open with for the rest.** A binary or oversized file shows a list of apps to launch it with.
 
 ## Quick start
 

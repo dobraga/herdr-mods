@@ -1,10 +1,18 @@
-# New Menu Custom
+# New menu
 
-![New Menu Custom in Herdr](preview.png)
+A short plus menu with only the agents you have installed.
 
-A "+" popup for the Herdr tab bar that lists only the agents you actually have installed.
+![New menu: a popup with Terminal, installed agents, New space and worktree rows](preview.png)
 
-New Menu Custom is a small popup that opens from the "+" button in the tab bar. It shows a Terminal row, then only the agent CLIs found on the machine (Claude Code, Codex, Pi and so on), then New space, New worktree and Open worktree. Click a row, or press 1-9, to start the matching agent in a new tab. Agents that are not installed are never listed, so the menu stays short.
+Most "new tab" menus list every agent whether you use it or not. This popup opens from the "+" button in the tab bar and shows a Terminal row, then only the agent CLIs found on the machine, then New space and the worktree actions. Click a row or press a number to start it in a new tab.
+
+## Highlights
+
+- **Only agents you have.** Agents that are not installed are never listed, so the menu stays short.
+- **Number keys start an agent.** Press 1-9 to open the matching agent in a new tab.
+- **Worktrees one click away.** New worktree and Open worktree open Herdr's worktree dialog for the focused folder.
+- **Your shortcuts shown.** Terminal and New space show the keys you bound to them.
+- **Opens at once.** The last agent list is cached per machine and refreshed in the background.
 
 Derived from Herdr's new-menu mod (Apache-2.0), see [NOTICE](../NOTICE).
 

@@ -1,8 +1,18 @@
 # New tab
 
-![New tab in Herdr](preview.png)
+Start a terminal or any agent with one keystroke.
 
-A small centered dialog for opening a new tab. It lists "Terminal" plus every agent TUI installed on your machine (Claude, Codex, Pi, and so on). Pick one with a number, a letter, the arrow keys or a click, and a new tab opens in the same space and folder as the terminal you were in, running that program.
+![New tab: a small dialog listing Terminal and each installed agent](preview.png)
+
+Opening a tab for an agent usually means a menu, a click and a command. New tab is a small dialog bound to a key: press the key, then a number or a letter, and the new tab starts in the folder you were working in.
+
+## Highlights
+
+- **One key, then a letter.** Press `1`-`9` or a letter such as `c` for Claude to open that row at once.
+- **Only the agents you have.** The list shows Terminal and each agent installed on the machine, nothing else.
+- **Opens in your folder.** The new tab joins the same space and starts in the working directory of the terminal you were in.
+- **Starts on the right row.** The row matching your current program is selected, so Enter repeats it.
+- **Follows remote spaces.** In a remote space it lists the agents installed on that server.
 
 ## Quick start
 

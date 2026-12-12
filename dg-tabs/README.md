@@ -1,12 +1,18 @@
-# Tabs (folders)
+# Tabs
 
-![Tabs (folders) in Herdr](preview.png)
+See every tab and what its agent is doing.
 
-A top tab bar for Herdr's window. It lists the tabs of the active space (or of the whole Spaces group, when the `dg-spaces` mod groups tabs across spaces). Each tab shows a program or file-type icon, a live title and a close button, with a colored border and corner dot when an agent in that tab is blocked or done, and a spinner while it works.
+![Tabs: a top tab bar with agent status dots, file tabs and page tabs](preview.png)
 
-The bar also holds a "+" dg-new-tab button, and window buttons (the views of the main area are in the icon rail, `dg-nav`). Dragging a tab onto another tab or onto the content joins them as a split.
+With many terminals and agents open, you lose track of which tab needs you. Tabs puts one bar at the top of the window: each tab shows its program, a live title and a colored dot when an agent is blocked or done, or a spinner while it works. You can drag a tab onto another to split the view.
 
-Pages opened from the icon rail (Dashboard, Usage, Skills) also show here as page tabs after the terminal and file tabs, with an icon, a title and a close button. Clicking a page tab shows that page; closing it returns to the tab before. Clicking a terminal or file tab while a page is shown goes back to Terminals. A page opened from the rail is a preview (italic) until you double-click its tab to pin it; see the rail's README. Page tabs cannot be dragged or renamed.
+## Highlights
+
+- **Agent status on every tab.** A colored dot marks an agent that is blocked or done, and a spinner shows one at work.
+- **Drag a tab to split.** Drop it on the middle of another tab, or below the bar, to join them side by side.
+- **Pages next to your tabs.** Dashboard, Usage and Skills open as page tabs after the terminal and file tabs.
+- **Live titles and file icons.** An agent tab follows its agent's title; a file tab shows a file-type icon.
+- **Previews tidy themselves.** An unpinned file preview closes when you switch to another tab.
 
 Derived from Herdr's tabs mod (Apache-2.0), see [NOTICE](../NOTICE).
 
@@ -60,6 +66,7 @@ Optional keys for next/previous tab:
 - `dg-tabs.next` / `dg-tabs.prev` select the next or previous tab, wrapping.
 - Drag a tab onto the edge of another tab to reorder. Drop it on the middle of a tab in the same space, or below the bar, to join it as a split to the right (hold Shift, or release in the bottom of the content, for a split below). A failed merge shows a "Tab not moved" toast.
 - `Ctrl+Shift+F` (the `search` command) opens the Files side panel in Search mode through `dg-nav.view:files`.
+- Pages opened from the icon rail (`dg-nav`) show after the file tabs. A page opened from the rail is a preview (italic) until you double-click its tab to pin it. Click a page tab to show it; closing it returns to the tab before. Page tabs cannot be dragged or renamed.
 - "+" opens the `dg-new-menu` popup. Window buttons (minimize, maximize, close) appear only when the window reports them.
 - Settings read from `files-tabs.settings` (written by dg-settings): `closePreview`, `materialIcons`, `tabMaxWidth` (default 170px).
 

@@ -1,10 +1,10 @@
 # herdr-mods
 
-Keep your projects, agents, files, Git changes and pull requests in one [Herdr](https://herdr.dev) window. Install the whole workbench or pick the mods you need.
+Run all your projects, agents, files, Git changes and pull requests from one [Herdr](https://herdr.dev) window, with mods you can install one at a time.
 
 ![The left-rail layout (dg-workbench-layout-rail): spaces in folders, agents by urgency, an icon rail with a side bar and a status bar](dg-workbench-layout/preview.png)
 
-**What you get.** The default layout, `dg-workbench-layout`, keeps Spaces on the left and puts the tools in a right panel (Skills included) with the nav as a strip in the tab bar. The left-rail layout, `dg-workbench-layout-rail`, has an icon rail that switches a resizable side bar (spaces in folders, every running agent ranked by urgency, Files, Git, Tasks and Inbox), and Dashboard, Usage and Skills that open as closable page tabs in the tab bar. Also a file viewer and editor, and a status bar with branch, PR and CI state.
+**What you get.** The default layout, `dg-workbench-layout`, keeps Spaces on the left and puts the tools in a right panel, with the nav as a strip in the tab bar. The left-rail layout, `dg-workbench-layout-rail`, swaps that for an icon rail that switches a resizable side bar (spaces in folders, every running agent ranked by urgency, Files, Git, Tasks and Inbox), with Dashboard, Usage and Skills as closable page tabs. Both add a file viewer and editor and a status bar with branch, PR and CI state.
 
 [Install](#install) · [The layout](#the-layout) · [Mods](#whats-here) · [Tour](#the-tour) · [Development](#development)
 
@@ -14,27 +14,28 @@ Each mod is a top-level folder with a `README.md` (everything it does), a `RECIP
 
 | Mod | In short |
 |---|---|
-| [`dg-spaces`](dg-spaces/README.md) | The sidebar's spaces, rebuilt around folders and profiles |
-| [`dg-agents`](dg-agents/README.md) | Every running agent, grouped by space or sorted by urgency |
-| [`dg-inbox`](dg-inbox/README.md) | One ranked list of what needs you: blocked agents, PR alerts, task runs, ask cards |
-| [`dg-files`](dg-files/README.md) | Icons and the tab menu of the file tree (the tree itself is the Files tab of `dg-changes`) |
-| [`dg-file-view`](dg-file-view/README.md) | One tab per file: code editor, Markdown, image, audio, video, PDF, git diff |
-| [`dg-changes`](dg-changes/README.md) | Files, Git changes and commit history of the active space: a file tree, changes staged apart from unstaged, and a commit history with a lane graph |
-| [`dg-prs`](dg-prs/README.md) | Your open GitHub and Bitbucket Cloud pull requests across profiles |
-| [`dg-skills`](dg-skills/README.md) | Skills, MCP servers and plugins configured for the folder (Claude, Antigravity, Codex, Gemini) |
-| [`dg-tasks`](dg-tasks/README.md) | Scripts and scheduled tasks for the folder (needs the scheduler) |
-| [`dg-tabs`](dg-tabs/README.md) | The top tab bar |
-| [`dg-nav`](dg-nav/README.md) | The icon rail: side items (Spaces, Files, Git, Tasks, Inbox) pick the side bar's panel, and page items (Dashboard, Usage, Skills) open as page tabs in the tab bar |
-| [`dg-usage`](dg-usage/README.md) | A full page of plan limits and Claude Code token use and cost, by day, space, session, model or skill |
-| [`dg-dashboard`](dg-dashboard/README.md) | A chat view of your agents: projects on the left, each agent's conversation and a message box on the right |
-| [`dg-new-tab`](dg-new-tab/README.md) · [`dg-new-menu`](dg-new-menu/README.md) | The new-tab dialog and the "+" menu |
-| [`dg-status-bar`](dg-status-bar/README.md) | Bottom bar: branch, PR and CI, agents, usage, load |
-| [`dg-ports`](dg-ports/README.md) | A plug button in the status bar counting the ports your spaces listen on; its popup opens or stops them |
-| [`dg-workspace-chrome`](dg-workspace-chrome/README.md) | The strip at the top of the sidebar and its Settings footer |
-| [`dg-settings`](dg-settings/README.md) | A modal Settings with a section list for these mods; Herdr's own settings open from its Native settings entry |
-| [`dg-desktop-toast`](dg-desktop-toast/README.md) | A replacement for Herdr's notification toast |
-| [`dg-session-restore`](dg-session-restore/README.md) | Offers to resume Claude sessions after a restart |
-| [`dg-workbench-layout`](dg-workbench-layout/README.md) | The layout that puts them all together |
+| [`dg-spaces`](dg-spaces/README.md) | Group your spaces into colored folders and filter them by profile |
+| [`dg-agents`](dg-agents/README.md) | See every running agent and which one needs you |
+| [`dg-inbox`](dg-inbox/README.md) | One ranked list of everything that needs you |
+| [`dg-files`](dg-files/README.md) | Browse the folder you work in as a tree beside your terminals |
+| [`dg-file-view`](dg-file-view/README.md) | Open any file in Herdr and see it the right way |
+| [`dg-changes`](dg-changes/README.md) | Stage, commit and push your Git changes without leaving Herdr |
+| [`dg-prs`](dg-prs/README.md) | Every open pull request you care about, one click from your code |
+| [`dg-skills`](dg-skills/README.md) | See every skill, MCP server and plugin your agents have here |
+| [`dg-tasks`](dg-tasks/README.md) | Run and schedule the work of your project from one panel |
+| [`dg-tabs`](dg-tabs/README.md) | See every tab and what its agent is doing |
+| [`dg-nav`](dg-nav/README.md) | Switch panels and open full pages from one slim icon column |
+| [`dg-usage`](dg-usage/README.md) | See your plan limits and what Claude sessions cost |
+| [`dg-dashboard`](dg-dashboard/README.md) | Read every agent's conversation and answer it from one chat page |
+| [`dg-new-tab`](dg-new-tab/README.md) | Start a terminal or any agent with one keystroke |
+| [`dg-new-menu`](dg-new-menu/README.md) | A short plus menu with only the agents you have installed |
+| [`dg-status-bar`](dg-status-bar/README.md) | Branch, agents, usage and system load in one bottom bar |
+| [`dg-ports`](dg-ports/README.md) | A plug button at the right end of the status bar that counts the TCP ports your spaces are listening on. Click it for a popup that lists them by space, with Open in browser and Stop on every row |
+| [`dg-workspace-chrome`](dg-workspace-chrome/README.md) | Search, settings and a collapse toggle at the edges of your sidebar |
+| [`dg-settings`](dg-settings/README.md) | Every mod setting in one dialog that saves as you click |
+| [`dg-desktop-toast`](dg-desktop-toast/README.md) | Desktop alerts from Herdr while you work in another app |
+| [`dg-session-restore`](dg-session-restore/README.md) | Get your Claude conversations back after a restart |
+| [`dg-workbench-layout`](dg-workbench-layout/README.md) | Spaces, agents, files and git beside your terminals |
 
 Eight are modified forks of Herdr's own mods (Apache-2.0, see [NOTICE](NOTICE)). Mods work together through shared state; each recipe lists what it assumes.
 The diff view in `dg-file-view` is adapted from [herdr-powertools](https://github.com/stefanoginella/herdr-powertools) (Apache-2.0, see [NOTICE](NOTICE)).
@@ -45,6 +46,8 @@ The commit history in `dg-changes` is adapted from the `git-panel` package of [h
 ### Rail, side bar and pages
 
 **The rail picks the side bar; pages open as tabs.** The icon rail (`dg-nav`) lists Spaces, Files, Git, Tasks and Inbox, then Dashboard, Usage and Skills, then Settings and Add machine. Git has Changes, History and PRs chips; the Git icon and the PRs chip show a pin for PRs that need attention, and the Spaces icon shows a pin for agents that are blocked or finished-unseen. A side item shows its panel in the resizable side bar; clicking the current side icon again collapses the side bar. Dashboard, Usage and Skills open as page tabs in the tab bar over the main area, so the side bar and the Inbox stay visible. × or `ctrl-w` closes the page in front, and opening a page that is already open focuses its tab. Terminals show when no page is shown, and your terminals keep running under a page. Keys `ctrl-space 1` to `ctrl-space 8` pick Spaces, Files, Git, Tasks, Inbox, Dashboard, Usage and Skills in that order, `ctrl-space 9` opens Git on the PRs chip, and `ctrl-space 0` toggles the side bar. Alerts sit at the top of the Inbox panel. [More](dg-nav/README.md)
+
+![dg-nav](dg-nav/preview.png)
 
 ### Spaces and agents
 
@@ -72,10 +75,13 @@ The commit history in `dg-changes` is adapted from the `git-panel` package of [h
 
 **Your agents as a chat.** `dg-dashboard` lists your projects on the left, each with its agents, the last answer, the time in its current state and a count of unread answers. Click one to read the agent's conversation as bubbles and to message it; a message is typed into the agent's terminal, except when the agent is waiting for you. [More](dg-dashboard/README.md)
 
+![dg-dashboard](dg-dashboard/preview.png)
+
 ### Usage and skills
 
 **How much of your plans you have used, and what it cost.** `dg-usage` shows plan limits as bars with a pace tick, and Claude Code token use and estimated cost from your local session logs. `dg-skills` inventories skills, MCP servers and plugins, and each global skill shows its load count and an estimated cost over 30 days.
 
+![dg-usage](dg-usage/preview.png)
 ![dg-skills](dg-skills/preview.png)
 
 ### Window chrome
@@ -89,6 +95,7 @@ The commit history in `dg-changes` is adapted from the `git-panel` package of [h
 ![dg-workspace-chrome](dg-workspace-chrome/preview.png)
 ![dg-settings](dg-settings/preview.png)
 ![dg-desktop-toast](dg-desktop-toast/preview.png)
+![dg-session-restore](dg-session-restore/preview.png)
 
 *Every picture comes from the demo workspace (see [Previews without real data](#previews-without-real-data)): fictional projects, agents and PRs.*
 
@@ -162,7 +169,7 @@ tools/check-forks.sh --sync <fork>   # or: --sync all
 bun test */tests/                      # JS tests, of every mod (or one: bun test dg-inbox/tests)
 cd tools/tasks && bun test             # scheduler tests
 herdr-app check <name>/mods/<name>     # load a mod once
-uv run tools/crop.py <mod> shot.png    # crop a full-window shot into <name>/preview.png
+uv run tools/slides/render.py          # turn full-window shots into 1920x1080 <name>/preview.png slides
 ```
 
 ### Previews without real data
@@ -170,11 +177,14 @@ uv run tools/crop.py <mod> shot.png    # crop a full-window shot into <name>/pre
 `tools/demo/` runs Herdr in a throwaway fake home (`/dev/shm/fh`) and its own herdr-core session (`HC_SESSION=demo`), with mock projects, agents, PRs, skills and usage, so previews never show real data:
 
 ```sh
-tools/demo/setup.sh      # build the fake home
-tools/demo/run.sh &      # open the demo window
-tools/demo/populate.sh   # mock spaces, tabs and agents
-tools/demo/shoot.sh      # shoot and crop every preview (or: shoot.sh <mod>...)
+ZOOM=2.0 tools/demo/setup.sh   # build the fake home (2x zoom for slide shots)
+tools/demo/run.sh &            # open the demo window
+tools/demo/populate.sh         # mock spaces, tabs and agents
+OUT=/dev/shm/slideshots tools/demo/shoot.sh        # full-window shots (or: shoot.sh <mod>...)
+uv run tools/slides/render.py                      # turn the shots into 1920x1080 <mod>/preview.png slides
 ```
+
+`CROP=1 tools/demo/shoot.sh` crops a plain screenshot into `<mod>/preview.png` instead. The slide text lives in `tools/slides/slides.json`.
 
 ## License
 

@@ -1,13 +1,25 @@
-# Session Restore
+# Resume Claude
 
-After a restart, Herdr brings back your spaces, tabs and panes, and gives each Claude pane a plain shell in its last folder. This mod remembers which Claude conversation was running in each pane. When a restart leaves Claude panes as idle shells, a small card at the bottom of the window offers to resume them all with one click.
+Get your Claude conversations back after a restart.
+
+![Resume Claude: a card listing Claude sessions that a restart stopped, with Resume all](preview.png)
+
+After a restart, Herdr brings back your spaces, tabs and panes, but each Claude pane is a plain shell. This mod remembers which Claude conversation ran in each pane and, after a restart, resumes them for you. If a pane could not be resumed, a small card at the bottom of the window lists it and offers Resume all.
+
+## Highlights
+
+- **It remembers every Claude pane.** Every 15 seconds it saves each pane's session id, and drops a pane when Claude quits.
+- **Resumes after a restart.** Each pane runs `claude --resume <id>` in its old folder, with no click needed.
+- **A card for what is left.** Panes that could not be resumed stay on a card with Resume all and Dismiss.
+- **Hibernate idle sessions.** Optional: stop a Claude you have not looked at for 10 to 60 minutes.
+- **Wakes when you return.** Focus a hibernated tab and its conversation comes back.
 
 ## Quick start
 
 1. Install the mod (see below).
 2. Add the floating block to the root of your layout (see below).
 3. Work as usual with Claude in a few panes. Restart the core or reboot.
-4. Click **Resume all** on the card. Each pane runs `claude --resume <id>` and shows its old conversation.
+4. Each pane runs `claude --resume <id>` and shows its old conversation. A pane that could not be resumed stays on the card: click **Resume all** to try again.
 
 ## Install
 

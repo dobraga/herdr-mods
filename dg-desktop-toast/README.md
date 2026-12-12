@@ -1,8 +1,18 @@
 # Desktop Toast
 
-![Desktop Toast in Herdr](preview.png)
+Desktop alerts from Herdr while you work in another app.
 
-A replacement for Herdr's notification toast. Every notification still shows as a slim in-app toast (a colored bar on the left edge, a title, an optional body with a Copy button). When the Herdr window is not focused, the same notification is also sent to the Linux desktop with `notify-send`, so a blocked or finished agent reaches you while you are in another app.
+![Desktop Toast: a slim in-app toast with a colored edge, a title, a body and a Copy button](preview.png)
+
+An agent that finishes or gets blocked is easy to miss when Herdr is behind another window. This mod replaces Herdr's notification toast with a slim one, and when the Herdr window is not focused it also sends the same notification to your Linux desktop.
+
+## Highlights
+
+- **Alerts reach you elsewhere.** When Herdr is not the active window, the notification also goes out through `notify-send`.
+- **Urgency follows the level.** Errors stay until dismissed; warnings, successes and info fade after 8, 5 and 4 seconds.
+- **Click to jump.** A toast with an action runs it when you click, and closes.
+- **Copy in one click.** The Copy button puts the title and body on the clipboard.
+- **Login hints you can paste.** A "needs login" notice shows the exact `hc machine login` command with its own Copy button.
 
 ## Quick start
 

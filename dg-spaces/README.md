@@ -1,10 +1,18 @@
 # Space folders
 
-![Space folders in Herdr](preview.png)
+Group your spaces into colored folders and filter them by profile.
 
-The sidebar's list of spaces, rebuilt around folders and profiles. Spaces live in collapsible, colored folders that you create, drag spaces into, or let collect spaces by folder-name rules. Git worktrees sit under their checkout, every tab of a space is listed under it (as a tree or as one compact icon line), and a row of profile chips (Personal, Work, ...) filters the whole list. Blocked and finished agents show as badges, even on a folded folder.
+![Space folders: colored folders, worktrees under their checkout and a profile switch](preview.png)
 
-It replaces Herdr's own `spaces` mod.
+A long list of spaces turns into a wall of rows. This mod sorts them into collapsible, colored folders that you fill by hand or by folder-name rules, keeps each git worktree under its checkout and lets a profile (Personal, Work, ...) hide the rest. Blocked and finished agents show as badges, even on a folded folder. It replaces Herdr's own `spaces` mod.
+
+## Highlights
+
+- **Folders that fill themselves.** Give a folder rules such as a folder name and it collects the spaces working there.
+- **Worktrees under their checkout.** Each space shows its branch, pull request chip and every tab, as a tree or one compact line.
+- **Profiles.** A switch under the header (Personal, Work, ...) filters the whole list; a machine switch appears with a second machine.
+- **Badges on a folded folder.** Blocked and finished agents stay visible when the folder is closed.
+- **Pins and sections.** Pin a space to the top, or group folders under named sections.
 
 ## Quick start
 

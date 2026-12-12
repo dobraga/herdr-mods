@@ -1,12 +1,22 @@
-# Workspace Chrome Custom
+# Sidebar Chrome
 
-![Workspace Chrome Custom in Herdr](preview.png)
+Search, settings and a collapse toggle at the edges of your sidebar.
 
-The header and footer of the Herdr sidebar: the Spaces header (layers tile, title and space count) with a search button and a sidebar toggle at the top, and Settings and Add machine rows at the bottom. The toggle shrinks the sidebar to a narrow icon rail and back. An accent dot on Settings shows when an app update is ready.
+![Sidebar Chrome: the Spaces header with search and toggle, and the Settings footer](preview.png)
 
-It is a small fork of Herdr's shipped `workspace-chrome` mod: the Settings row opens the `dg-settings` mod instead of the stock settings, it follows the Style page's header height, and it handles `dg-nav.toggle-side`. The shipped layouts host it as `brand` only; the footer is a `dg-nav` block.
+You reach search, Settings and Add machine without leaving the sidebar. The header shows the layers tile, the title "Spaces" and the space count, with a search button and a toggle that shrinks the sidebar to a narrow icon rail and back. The footer has Settings and Add machine rows, and an accent dot on Settings shows when an app update is ready.
+
+It is a small fork of Herdr's shipped `workspace-chrome` mod: Settings opens `dg-settings` instead of the stock settings, the header follows the Style page's height, and it handles `dg-nav.toggle-side`. The shipped layouts host it as `brand` only; the footer is a `dg-nav` block.
 
 Derived from Herdr's workspace-chrome mod (Apache-2.0), see [NOTICE](../NOTICE).
+
+## Highlights
+
+- **Search from the header.** A button next to the space count opens Herdr's picker.
+- **Collapse to a rail.** One toggle shrinks the sidebar to a narrow icon rail and restores the width you had.
+- **Settings and Add machine.** Two footer rows open `dg-settings` and the machine dialog.
+- **An update dot.** An accent dot on Settings shows when an app update is ready.
+- **Follows your density.** The header height tracks the Style page, and the layout block is resized to match.
 
 ## Quick start
 

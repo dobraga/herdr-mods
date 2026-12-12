@@ -1,8 +1,20 @@
-# Files Tabs
+# Files
 
-![Files Tabs in Herdr](preview.png)
+Browse the folder you work in as a tree beside your terminals.
 
-A lazy file tree of the folder you are working in. In the workbench it opens from the rail (`dg-nav`'s Files item), through the Files tab of [`dg-changes`](../dg-changes/README.md); mounted in your own layout it is a side panel. Single-click a file and it opens as a preview tab in the main area (the next single click reuses that tab); double-click pins it. Files get Material-style icons and git status letters, and the tree follows whichever file tab is active.
+![Files: a file tree with folder icons and git status letters beside each name](preview.png)
+
+You jump between terminals and files all day, and an external editor pulls you out of Herdr. Files shows the folder of the focused pane as a tree beside your terminals. A click opens a file as a tab in the main area, so no external editor is needed.
+
+## Highlights
+
+- **Preview or pin.** A click opens a file as a reusable preview tab, and a double click pins it.
+- **Lazy tree.** Folders load when you expand them, and an accordion option closes the ones off your path.
+- **Git marks at a glance.** Rows show `A`, `M`, `D` or `U` inside a git repository.
+- **Follows your file.** Switching to a file tab expands its folders and highlights its row.
+- **Material icons.** Folders and files get Material-style icons, or plain ones when you turn them off.
+
+In the workbench it opens from the rail, through the Files tab of [`dg-changes`](../dg-changes/README.md). Mounted in your own layout it is a side panel.
 
 ## Quick start
 

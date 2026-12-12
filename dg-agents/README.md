@@ -1,12 +1,20 @@
-# Agents (custom)
+# Agents
 
-![Agents (custom) in Herdr](preview.png)
+See every running agent and which one needs you.
 
-A sidebar list of every running agent, grouped by space or sorted by urgency (Needs you, Done, Working, Idle). It is Herdr's own agents list with one change: each row's agent icon carries its status as a small badge (a spinner while working, a green dot when done) instead of a separate status glyph on the right. Sub-agents hang under their parent in a tree, and the sidebar can shrink to a narrow numbered rail.
+![Agents: running agents grouped by space, with status badges and sub-agent trees](preview.png)
 
-Agents watches what needs a look and publishes it as alerts for the Inbox to show (it no longer draws them itself): a usage window at critical, low or full disk (from the status bar's `status.signals`), an agent waiting for you for 10 minutes, idle or done for 3 hours (dropped after 24 hours), or working for 45. It publishes every undismissed card as `agents.alerts` once a second, also while another side panel hides the Agents list, and owns the dismissals: the Inbox's × sends `dg-agents.dismiss-alert:<id>` and the card stays hidden until its agent changes state or its usage window resets. The Inbox shows the first three cards and counts the rest. Needs `dg-status-bar` for the usage and disk cards and `dg-inbox` to show them. It also publishes `agents.attention` = `{blocked, done, count}` (agents blocked or in error, and finished ones not yet looked at, on the shown machine) for the rail's Spaces pin.
+With many agents running, you lose track of which one is waiting for you. This sidebar list shows every agent grouped by space, most urgent first, with its status on the icon: a spinner while working, a green dot when done, a "Needs you" pill when blocked. Sub-agents hang under their parent in a tree, and the sidebar can shrink to a narrow numbered rail. It is Herdr's own agents list with the status moved onto the icon.
 
 Derived from Herdr's agents mod (Apache-2.0), see [NOTICE](../NOTICE).
+
+## Highlights
+
+- **Most urgent space first.** Needs you, then done, working and idle, so the agent that waits sits on top.
+- **Status on the icon.** A spinner while working, a green dot when done, a "Needs you" pill when blocked.
+- **Sub-agents in a tree.** Agents started with `hc run --bg` and native Claude Code sub-agents appear under their parent.
+- **Alerts for the Inbox.** An agent waiting for 10 minutes, a critical usage window or a low disk becomes a card.
+- **A numbered rail.** Drag the sidebar under 160 px and it shrinks to one number per space.
 
 ## Quick start
 
@@ -53,6 +61,10 @@ The mod has `"place": "none"`, so a layout block must place it. Add a block like
 - When dg-spaces' machine switch (chips or dropdown) is shown, the list keeps only the chosen machine's agents (this computer's agents for "this computer"); with no choice, all agents show. Native sub-agents are read from the chosen machine too; on a remote, clicking one focuses its parent terminal.
 - Drag the sidebar under 160px to get a numbered rail; the "»" button restores the previous width.
 - The order shown also drives Herdr's agent-jump keys.
+
+## Alerts for the Inbox
+
+Agents watches what needs a look and publishes it as alerts for the Inbox to show (it no longer draws them itself): a usage window at critical, low or full disk (from the status bar's `status.signals`), an agent waiting for you for 10 minutes, idle or done for 3 hours (dropped after 24 hours), or working for 45. It publishes every undismissed card as `agents.alerts` once a second, also while another side panel hides the Agents list, and owns the dismissals: the Inbox's × sends `dg-agents.dismiss-alert:<id>` and the card stays hidden until its agent changes state or its usage window resets. The Inbox shows the first three cards and counts the rest. Needs `dg-status-bar` for the usage and disk cards and `dg-inbox` to show them. It also publishes `agents.attention` = `{blocked, done, count}` (agents blocked or in error, and finished ones not yet looked at, on the shown machine) for the rail's Spaces pin.
 
 ## Requirements
 

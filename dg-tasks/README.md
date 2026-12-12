@@ -1,10 +1,18 @@
 # Tasks
 
-![Tasks in Herdr](preview.png)
+Run and schedule the work of your project from one panel.
 
-A view that lists, runs and schedules the tasks of the folder you are working in. It is the Tasks panel of the side bar, opened from the rail (`dg-nav`, `ctrl-space 4`).
+![Tasks: detected scripts and saved workflows with schedules, status and a workflow canvas](preview.png)
 
-Tasks follows the active space and shows the scripts it finds in that folder (npm, bun, pnpm, yarn, make, just, pyproject). Every task you save is a workflow: a trigger and one or more steps (shell commands, agent prompts, other saved tasks, approvals, alerts and conditions), drawn as a canvas of cards. Run it now, on a cron schedule or once at a chosen time, and see what ran, what failed, what waits for approval and what is coming next. Scheduling and background runs are done by a separate program, `herdr-tasks`; the panel is its front end.
+Project scripts, agent prompts and cron jobs usually live in different places, and nothing tells you what ran last night. Tasks finds the scripts of the folder you are working in, lets you chain them into workflows, and shows what ran, what failed and what waits for you. It is the Tasks panel of the side bar, opened from the rail (`dg-nav`, `ctrl-space 4`). A separate program, `herdr-tasks`, does the scheduling and background runs; the panel is its front end.
+
+## Highlights
+
+- **Scripts found for you.** npm, bun, pnpm, yarn, make, just and pyproject scripts show up, and `▶` runs one in a new tab.
+- **Workflows on a canvas.** Chain commands, agent prompts, saved tasks, approvals, alerts and conditions as cards, side by side or in sequence.
+- **Schedule it your way.** Run by hand, on a cron expression with a live "Next:" preview, or once at a chosen time.
+- **Approve before it goes on.** An approval step pauses the run until you press Approve or Reject on its card.
+- **See what happened.** The last 30 runs show per task, failures raise a toast, and "Retry from <step>" picks a failed run up.
 
 ## Quick start
 

@@ -12,7 +12,7 @@ Inputs: slides.json (text, which part of the shot to show) and a full-window
 shot per mod in $SHOTS (default /dev/shm/slideshots), made at 2x zoom with:
 
     ZOOM=2.0 tools/demo/setup.sh      # then run.sh and populate.sh
-    NOCROP=1 OUT=/dev/shm/slideshots tools/demo/shoot.sh <mod>...
+    OUT=/dev/shm/slideshots tools/demo/shoot.sh <mod>...
 
 Chrome: $CHROME, or the Playwright Chromium under ~/.cache/ms-playwright.
 """

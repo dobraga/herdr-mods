@@ -1,8 +1,18 @@
 # Rail
 
-An icon rail at the window's left edge that picks the side bar's panel and opens pages as tabs in the main area.
+Switch panels and open full pages from one slim icon column.
 
-The rail is a 44 px column of icons. The top five pick what the side bar beside it shows: Spaces, Files, Git (Changes, History and PRs), Tasks and Inbox. Below a line, three icons open a page: Dashboard, Usage and Skills. A page shows under the tab bar, edge to edge, with its own page tab next to the terminal tabs (drawn by dg-tabs). Settings and Add machine sit at the bottom. Terminals is the main area when no page is shown: a terminal tab or any side icon brings it back. This is the left-rail layout, `dg-workbench-layout-rail`; the default layout, `dg-workbench-layout`, is the right panel (see "Right-panel layout").
+![Rail: the icon column with the Git panel open in the side bar](preview.png)
+
+You get one 44 px column at the window's left edge instead of a stack of buttons. Its top icons pick what the side bar shows: Spaces, Files, Git, Tasks and Inbox. Below a line, three icons open Dashboard, Usage and Skills as page tabs, edge to edge under the tab bar. A terminal tab or any side icon brings the terminals back. This is the left-rail layout, `dg-workbench-layout-rail`; the default layout, `dg-workbench-layout`, is the right panel (see "Right-panel layout").
+
+## Highlights
+
+- **One click per panel.** Spaces, Files, Git, Tasks and Inbox pick the side bar's panel; a second click on the picked icon folds the bar.
+- **Pages open as tabs.** Dashboard, Usage and Skills get a page tab: italic while it is a preview, kept when you double-click it.
+- **Badges for what needs you.** A red count of agents waiting for you and of Inbox items, and a dot on Usage when a plan limit is critical.
+- **A key for every icon.** `ctrl-space 1` to `9` and `dg-nav.view:<id>` open any panel or page, even a hidden one.
+- **Hide what you do not use.** Settings > Style > Rail and strip has one switch per icon.
 
 ## Quick start
 

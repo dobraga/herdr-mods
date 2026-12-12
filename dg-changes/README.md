@@ -1,12 +1,21 @@
-# Changes Tabs
+# Changes
 
-![Changes Tabs in Herdr](preview.png)
+Stage, commit and push your Git changes without leaving Herdr.
 
-A Git changes sidebar for the active Herdr space. It lists every changed file of the repo (or of every repo, when the space folder holds several), split into Staged and Changes, with `+N`/`-N` line counts. You can stage, unstage, discard, commit, fetch, pull, push and switch branch without leaving Herdr. Clicking a file opens its diff as a tab in the main area, VS Code style: one click is a reusable preview tab, a double click pins it.
+![Changes: the changed files of a repo, split into Staged and Changes with +N/-N counts](preview.png)
 
-Its Files tab is a lazy file tree of the focused folder, with the same behaviour as [`dg-files`](../dg-files/README.md), so one view covers files, changes and history.
+You edit code in one place and review it in another. Changes lists every changed file of the active space beside your terminals, so you can open a diff, stage it and commit it in a few clicks. The same view also holds a file tree, project search and the commit history.
 
-Derived from Herdr's changes mod (Apache-2.0), see [NOTICE](../NOTICE). The Files tab is ported from `dg-files`, itself derived from Herdr's files mod (Apache-2.0), see [NOTICE](../NOTICE). The commit history (History mode) is adapted from [herdr-powertools](https://github.com/stefanoginella/herdr-powertools)'s `git-panel` (Apache-2.0), see [NOTICE](../NOTICE).
+## Highlights
+
+- **Stage, commit and push in place.** Stage, unstage, discard (two clicks), commit, then fetch, pull or push from the branch bar.
+- **One click to a diff.** A click on a file opens its diff as a preview tab, and a double click pins it.
+- **Every repo of the space.** A folder that holds several repos gets one collapsible block per repo, each with `+N`/`-N` counts.
+- **A commit history graph.** History draws lanes, branch and tag pills and author initials, and `Load more` pages the log.
+- **Search and go to file.** `Ctrl+Shift+F` searches the project and `Ctrl+P` jumps to a file by fuzzy name.
+- **Branches and background fetch.** Click the branch name to switch, and repos with an upstream are fetched every 5 minutes.
+
+Derived from Herdr's changes mod (Apache-2.0), see [NOTICE](../NOTICE). The Files tab is ported from `dg-files`, itself derived from Herdr's files mod (Apache-2.0). The commit history (History mode) is adapted from [herdr-powertools](https://github.com/stefanoginella/herdr-powertools)'s `git-panel` (Apache-2.0).
 
 ## Quick start
 

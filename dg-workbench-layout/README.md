@@ -1,10 +1,21 @@
-# dg-workbench-layout
+# Workbench
 
-![dg-workbench-layout in Herdr](preview.png)
+Spaces, agents, files and git beside your terminals.
 
-A Herdr layout for working with several projects and agents at once. This README describes the left-rail layout, `dg-workbench-layout-rail`: an icon rail at the left edge picks what the side bar beside it shows (Spaces, Files, Git, Tasks or Inbox; Git holds Changes, History and PRs) and opens a page (Dashboard, Usage or Skills) as a page tab in the tab bar when asked; otherwise the main area holds your terminals. The Spaces panel groups your spaces in colored folders and lists every running agent by urgency, and a status bar at the bottom shows the branch, PR and CI state, agent count, usage and system load.
+![Workbench: Spaces and agents on the left, terminals in the middle, a tools panel and a status bar](preview.png)
 
-It is built from the `dg-*` mods of this repo, each installed from its own folder.
+Working on several projects with several agents means a lot of windows. Workbench is a Herdr layout that puts them in one place: your spaces and running agents, the tools for the folder you are in, your terminals, and a status bar. It comes in two shapes, a left icon rail and a right tools panel, both built from the `dg-*` mods of this repo.
+
+## Highlights
+
+- **Every project and agent in view.** The Spaces panel groups your spaces in folders and lists the running agents by urgency.
+- **Tools for the folder you are in.** Files, Git (changes, history and PRs), Tasks and Inbox follow the focused terminal.
+- **Two shapes, one switch.** Choose the left icon rail or the right tools panel in Settings, Style.
+- **Pages as tabs.** Dashboard, Usage and Skills open as page tabs under the tab bar, and a terminal brings you back.
+- **One status bar.** Branch, PR and CI state, agent count, usage, system load and listening ports sit along the bottom.
+- **Keys for everything.** `ctrl-space 1` to `8` open the rail's views and `ctrl-space 0` folds the side bar.
+
+The rest of this page describes the left-rail layout, `dg-workbench-layout-rail`.
 
 ## Quick start
 

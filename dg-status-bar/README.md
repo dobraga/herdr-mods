@@ -1,8 +1,18 @@
-# Workspace Status Usage
+# Status bar
 
-![Workspace Status Usage in Herdr](preview.png)
+Branch, agents, usage and system load in one bottom bar.
 
-A status bar for the bottom of the Herdr window. It shows the computer name, git branch (with a PR chip and CI state when the branch has an open PR), the agent count, Claude Code, Antigravity and OpenCode subscription usage as small rings, a pull-requests button and a live CPU / memory / disk / GPU / network strip. On the right sit a now-playing media pill and the command-palette key hint. Hover the usage, system or media items for a detail card; click to pin it.
+![Status bar: branch and PR chip, agent count, usage rings and system stats](preview.png)
+
+You should not have to open three tools to learn whether an agent is stuck or a limit is close. The status bar sits at the bottom of the window and shows your branch, how many agents run and how many need you, your subscription usage and the load on the machine. Hover any item for a detail card; click to pin it.
+
+## Highlights
+
+- **Usage rings at a glance.** Claude Code 5h and 7d limits fill as rings; hover for the card with per-model limits.
+- **Know when an agent needs you.** The bar counts your agents and adds "needs you" when one is blocked.
+- **Branch and PR chip with CI.** The open PR for your branch shows its CI state and review mark.
+- **Live system strip.** CPU, memory, disk, GPU and network, with sparklines and top processes on hover.
+- **Now-playing pill.** Skip, pause, seek and set volume from its hover card.
 
 Derived from Herdr's workspace-status mod (Apache-2.0), see [NOTICE](../NOTICE).
 

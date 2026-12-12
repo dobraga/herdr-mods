@@ -56,6 +56,14 @@ if [ "${2:-}" = ask ]; then
 
 Enter to select · ↑/↓ to navigate · Esc to cancel
 DIALOG
+elif [ "$app" = claude-code ]; then  # a short exchange in Claude Code's shape, so the Dashboard thread shows text
+  cat <<'ANSWER'
+❯ Add a bye() endpoint next to greet() in acme-api
+
+● Added bye(name) to src/greet.js and src/app.py, next to greet().
+  The tests in tests/greet.test.js pass; the README has a new Deploy section.
+  Next: route /bye/:name in src/index.js?
+ANSWER
 else
   printf 'demo %s agent (%s)\n' "$app" "$state"
 fi
@@ -113,8 +121,13 @@ for p in web-app docs-site; do
   git remote add origin "https://github.com/acme/$p.git"
 done
 
-# No "Updated to..." toast in shots
-echo '{"last_run":"0.1.18","presented":["0.1.17"]}' > "$FH/.config/herdr-app/update-notes.json"
+# No "Updated to..." toast and no "What's new" dialog in shots: this version ran, every note up to it was shown
+herdr-app --version | python3 -I -c '
+import json, sys
+v = sys.stdin.read().split()[-1]
+major, minor, patch = v.split(".")[:3]
+print(json.dumps({"last_run": v, "presented": [f"{major}.{minor}.{p}" for p in range(int(patch) + 1)]}))
+' > "$FH/.config/herdr-app/update-notes.json"
 
 # First-run state: no welcome dialog, our layout, a big window
 echo '{"layout":"main-folders-rail","frame.welcomed":"finished"}' > "$FH/.config/herdr-app/shared.json"
@@ -136,4 +149,7 @@ sed -i.bak 's#https://api.anthropic.com/api/oauth/usage#http://127.0.0.1:8799/us
 # Mock PRs (GitHub profile "personal"): the helper's network call is stubbed in the demo copy
 echo '{"pollIntervalSec":30,"profiles":{"personal":{"github":{"enabled":true,"account":"octocat"}}}}' > "$FH/.config/herdr-forge.json"
 python3 -I "$repo/tools/demo/stub_forge.py" "$FH/.config/herdr-app/mods/dg-prs/forge-helper.py"
+
+# Invented Claude Code logs (Usage page) and dg-session-restore settings; shoot.sh adds the restore snapshot
+python3 -I "$repo/tools/demo/seed.py" "$FH"
 echo "fake home ready: $FH"

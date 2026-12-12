@@ -1,8 +1,18 @@
-# Settings (custom)
+# Settings
 
-![Settings in Herdr](preview.png)
+Every mod setting in one dialog that saves as you click.
 
-A 900x640 settings dialog for Herdr with a left nav and a scrolling body. It holds the settings of this repo's mods: Files & Explorer, the status bar, Ports, Tasks, the Inbox, Sessions, Spaces, Style, the Herdr Chat launcher and GitHub & Bitbucket accounts. Herdr's own settings open from its Native settings entry at the bottom of the nav. Every change applies as you click and is written to disk.
+![Settings: a dialog with a left nav and the Style page showing look presets](preview.png)
+
+Each mod keeps its options in its own file, and editing JSON by hand gets old fast. Settings is one 900x640 dialog with a nav on the left and a page per mod. Herdr's own settings open from the Native settings entry at the bottom of the nav.
+
+## Highlights
+
+- **One page per mod.** Files & Explorer, Status bar, Ports, Tasks, Inbox, Sessions, Spaces, Style, Herdr Chat and GitHub & Bitbucket.
+- **Changes apply as you click.** Toggles, pills and steppers take effect at once and are written to disk.
+- **Restyle every panel together.** Pick the Workbench or Herdr look, or set Corners, Density, Header, Frame, Surface and Accent yourself.
+- **Switch layout live.** Style moves between Right panel and Left rail without a restart.
+- **GitHub login from the browser.** Log in with a one-time code, filter orgs and repos, then Save & Sync.
 
 ## Quick start
 
