@@ -81,7 +81,7 @@ export default class Usage extends View {
   }
 
   async scan(force) {
-    if (this.scanning) return;
+    if (this.scanning) { if (force) this.rescan = true; return; } // a Refresh during a scan runs again when it ends
     this.scanning = true;
     try {
       // 60 s, not 600: the 10-minute tick must not get back a ledger stamped a moment under 10 minutes ago.
@@ -96,6 +96,7 @@ export default class Usage extends View {
     } finally {
       this.scanning = false;
     }
+    if (this.rescan) { this.rescan = false; await this.scan(true); }
   }
 
   async loadAgy() {
