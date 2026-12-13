@@ -98,52 +98,15 @@
       "resizable": false,
       "children": [
         {
-          "id": "topbar",
-          "type": "row",
+          "id": "tabs",
+          "type": "block",
           "size": {
             "px": 42
           },
-          "children": [
-            {
-              "id": "tabs",
-              "type": "block",
-              "size": {
-                "weight": 1
-              },
-              "window_drag": true,
-              "content": {
-                "mod": "dg-tabs",
-                "props": {
-                  "window": false
-                }
-              }
-            },
-            {
-              "id": "nav",
-              "type": "block",
-              "size": {
-                "px": 264
-              },
-              "window_drag": true,
-              "content": {
-                "mod": "dg-nav"
-              }
-            },
-            {
-              "id": "winctl",
-              "type": "block",
-              "size": {
-                "px": 88
-              },
-              "window_drag": true,
-              "content": {
-                "mod": "dg-nav",
-                "props": {
-                  "part": "window"
-                }
-              }
-            }
-          ]
+          "window_drag": true,
+          "content": {
+            "mod": "dg-tabs"
+          }
         },
         {
           "id": "body",
@@ -202,13 +165,6 @@
                       ]
                     }
                   ]
-                },
-                {
-                  "id": "dashboard",
-                  "type": "block",
-                  "content": {
-                    "mod": "dg-dashboard"
-                  }
                 },
                 {
                   "id": "usage",
@@ -306,6 +262,19 @@
           ]
         }
       ]
+    },
+    {
+      "id": "rail",
+      "type": "block",
+      "size": {
+        "px": 44
+      },
+      "min": 44,
+      "max": 44,
+      "window_drag": true,
+      "content": {
+        "mod": "dg-nav"
+      }
     }
   ],
   "terminal_menu": "chat-menu",

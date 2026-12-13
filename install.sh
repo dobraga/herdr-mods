@@ -4,7 +4,7 @@
 #   ./install.sh                 every mod + herdr-tasks (when bun is installed)
 #   ./install.sh dg-tasks dg-inbox   only these mods (herdr-tasks is installed when `dg-tasks` is among them)
 #   ./install.sh --no-tasks      every mod, without the scheduler
-#   ./install.sh --setup         also link our layouts (dg-workbench-layout, the right panel; dg-workbench-layout-rail, the left rail; dg-workbench-layout-chat, the Chat layout) and their keys, the setup the mods are built for
+#   ./install.sh --setup         also copy our layout (dg-workbench-layout; place its parts in Settings > Style > Layout) and link its keys, the setup the mods are built for
 #   ./install.sh --check         report mods not linked and dead links; changes nothing
 #   ./install.sh --uninstall     remove the links (and the herdr-tasks login service)
 #
@@ -95,29 +95,44 @@ link_mod() {
   echo "  linked $name"
 }
 
-# Our shared layout and keys (setup/). The layout is linked (a real file of yours is backed up);
-# keys are linked only when you have none, otherwise merge setup/keys.json by hand.
+# Our layout and keys. The layout is a copy (the dg-settings Layout group rewrites it, so a link into the repo
+# would edit the repo): copied when absent or when it is our old link, never over a real file of yours.
+# Keys are linked only when you have none, otherwise merge dg-workbench-layout/keys.json by hand.
 install_setup() {
   mkdir -p "$home/layouts"
-  local lname layout
-  for lname in dg-workbench-layout dg-workbench-layout-rail dg-workbench-layout-chat; do
-    layout="$home/layouts/$lname.json"
-    if [ -e "$layout" ] && [ ! -L "$layout" ]; then
-      local backup="$home/.backups/layouts/$lname.json.$(date +%Y%m%d%H%M%S)"
-      mkdir -p "$(dirname "$backup")"
-      mv "$layout" "$backup"
-      echo "  backed up existing $layout -> $backup"
-    fi
-    ln -sfn "$root/dg-workbench-layout/layouts/$lname.json" "$layout"
-  done
-  echo "  linked layouts dg-workbench-layout.json (right panel, default) and dg-workbench-layout-rail.json (left rail), dg-workbench-layout-chat.json (Chat: icon bar, agents by project, the agent's terminal; pick one in Herdr's Settings: Ctrl+, then Native settings, Look page, or in dg-settings: Style > Layout)"
-  # the old name of the right panel: drop our link only (a real file of yours stays)
-  local old="$home/layouts/dg-workbench-layout-panel.json"
-  if [ -L "$old" ]; then
-    case "$(readlink "$old")" in
-      "$root/dg-workbench-layout/"*) rm "$old" && echo "  removed old link dg-workbench-layout-panel.json; the right panel is now dg-workbench-layout" ;;
-    esac
+  local layout="$home/layouts/dg-workbench-layout.json"
+  if ours "$layout"; then rm "$layout"; fi
+  if [ ! -e "$layout" ]; then
+    cp "$root/dg-workbench-layout/layouts/dg-workbench-layout.json" "$layout"
+    echo "  copied layout dg-workbench-layout.json (place the parts of the window in dg-settings: Style > Layout)"
+  else
+    echo "  kept your layout dg-workbench-layout.json"
   fi
+  # the default look (compact, plain headers, card frame, chrome surface), only when you have none
+  local style="$home/data/style/settings.json"
+  if [ ! -e "$style" ]; then
+    mkdir -p "$(dirname "$style")"
+    printf '{\n  "corners": "soft",\n  "density": "compact",\n  "header": "plain",\n  "frame": "card",\n  "surface": "chrome"\n}\n' > "$style"
+    echo "  wrote the default look to data/style/settings.json"
+  fi
+  # the old layouts (-rail, -chat, -panel): drop our link; a real file is backed up unless shared.json uses it
+  local lname old active
+  active="$(grep -o '"layout": *"[^"]*"' "$home/shared.json" 2> /dev/null | sed 's/.*: *"\(.*\)"/\1/' || true)"
+  for lname in dg-workbench-layout-rail dg-workbench-layout-chat dg-workbench-layout-panel; do
+    old="$home/layouts/$lname.json"
+    if ours "$old"; then
+      rm "$old" && echo "  removed old link $lname.json"
+    elif [ -e "$old" ]; then
+      if [ "$active" = "$lname" ]; then
+        echo "  $lname.json is your active layout: open Herdr once; it moves you to dg-workbench-layout, then run --setup again"
+      else
+        local backup="$home/.backups/layouts/$lname.json.$(date +%Y%m%d%H%M%S)"
+        mkdir -p "$(dirname "$backup")"
+        mv "$old" "$backup"
+        echo "  backed up old layout $old -> $backup"
+      fi
+    fi
+  done
   if [ ! -e "$home/keys.json" ] && [ ! -L "$home/keys.json" ]; then
     ln -s "$root/dg-workbench-layout/keys.json" "$home/keys.json"
     echo "  linked keys.json"

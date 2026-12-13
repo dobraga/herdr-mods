@@ -22,12 +22,23 @@
 // "herd.blocked"), and the server button in place of Add machine: its popup picks the machine
 // (shared "space-folders.machine", servers.js), and the 500 ms timer follows the active space's
 // machine. In the other shapes dg-nav never writes that key (dg-spaces does).
+//
+// Any placement (compose.js; Settings > Style > Layout writes dg-workbench-layout.json): dg-nav
+// reads the layout's features (featuresOf: where the icons sit, the home list, where the switcher
+// sits, the stack and fold of each panel) every 500 ms and starts over when they change. The rail
+// sits at the left (`rail`) or right edge (`railR`), the strip in the tab bar (`top`), or there are
+// no icons (`off`). The switcher (Settings; profile and server in a Chat home, else Add machine)
+// sits at the rail's bottom, or in a 36 px row at the head (`props.part` "head") or foot ("foot")
+// of the home side bar. That row acts as the main instance (keys, layout commands, the chat tick)
+// only while there are no icons. At start the main instance moves a window still on an old layout
+// name (LEGACY) to dg-workbench-layout, written from that layout's placements.
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, Popup } from "gpui-base";
-import { theme, run, window, props as blockProps, layout, shared, setShared, nextCommand, checking, focused, updates, appHome, readTextFile, spaces, machines } from "herdr";
+import { theme, run, window, props as blockProps, layout, shared, setShared, nextCommand, checking, focused, updates, appHome, readTextFile, writeTextFile, spaces, machines } from "herdr";
 import { style, panel } from "./look.js";
-import { CAPS, shapeOf, hiddenOf, visibleItems, initialState, parseCommand, reduce, layoutOps, focusChanged, findNode, stateFromLayout, navView, sameView, tooltipOf, groupOf, inboxBadge, spacesBadge, usageCritical, chatBadge } from "./nav.js";
+import { CAPS, featuresOf, featuresKey, hiddenOf, visibleItems, initialState, parseCommand, reduce, layoutOps, focusChanged, findNode, stateFromLayout, navView, sameView, tooltipOf, groupOf, inboxBadge, spacesBadge, usageCritical, chatBadge } from "./nav.js";
+import { compose, optionsOf, layoutText, PRESETS, LEGACY, LAYOUT_NAME } from "./compose.js";
 import { serverChoices, pendingOf, othersPending, pickValue, followFocus, profileList, currentProfile, nextProfile, profileLetters } from "./servers.js";
 
 const WC = "mods/workspace-chrome/";
@@ -49,16 +60,26 @@ const MACHINE_KEY = "space-folders.machine";
 export default class Rail extends View {
   init(_props, cx) {
     const props = blockProps() ?? _props ?? {};
-    this.shape = "rail";
-    this.state = initialState();
-    // The right-panel layout's left-column footer (content.props.part "foot"): only the config buttons, no state or timers.
-    this.foot = props.part === "foot";
-    this.winPart = props.part === "window"; // the right-panel layout's window buttons, at the far right of the tab bar
-    if (this.foot || this.winPart || checking()) return;
+    // content.props.part: "window" the window buttons at the far right of the tab bar; "head" and
+    // "foot" the switcher row at the top or the foot of the home side bar; none the rail or strip.
+    this.part = props.part ?? null;
+    this.winPart = this.part === "window";
+    this.head = this.part === "head";
+    this.switchRow = this.head || this.part === "foot";
+    this.features = featuresOf(compose(PRESETS.rail));
+    this.featuresKey = featuresKey(this.features);
+    this.state = initialState(this.features);
+    if (this.winPart || checking()) return;
+    // The switcher row is the main instance only while the layout has no icons.
+    if (this.switchRow) {
+      this.features = featuresOf(layout());
+      this.featuresKey = featuresKey(this.features);
+    }
+    this.acting = !this.switchRow || this.features.nav === "off";
     // rail.state breaks the Files/Changes tie after a restart and brings back the last Git side.
     const saved = readRail();
     this.railJson = saved ? JSON.stringify({ side: saved.side, git: saved.git }) : null;
-    this.reset(saved);
+    if (this.acting) this.reset(saved);
     // The Style page (dg-settings) is not running at start: seed style.settings from its file (the dg-changes pattern).
     if (shared("style.settings") === undefined) {
       cx.spawn(async () => {
@@ -68,9 +89,13 @@ export default class Rail extends View {
         } catch {}
       });
     }
+    // A window still on an old layout name moves to dg-workbench-layout (the rail or strip only;
+    // init runs once per copy, and after the switch the name is no longer an old one).
+    if (!this.part) cx.spawn(async () => { await this.migrate(); });
     cx.spawn(async (cx) => {
       for (;;) {
         const action = parseCommand(String(await nextCommand()));
+        if (!this.acting) continue;
         if (action?.type === "close") this.close();
         else if (action) this.apply(action);
         cx.notify();
@@ -79,19 +104,31 @@ export default class Rail extends View {
     // Picks made outside the rail (ctrl-shift-b, the CLI) reach nav.view; while a page is shown,
     // a change of space or tab returns to Terminals.
     cx.timer.every(500, (cx) => {
+      const f = featuresOf(layout());
+      if (this.switchRow && f.nav !== "off") {
+        // Icons exist: the rail or the strip is the main instance; this row only draws its buttons.
+        this.acting = false;
+        if (featuresKey(f) !== this.featuresKey) {
+          this.features = f;
+          this.featuresKey = featuresKey(f);
+          cx.notify();
+        }
+        return;
+      }
+      // A layout switch or rebuild that keeps this instance (or this row taking over): start over, as init does.
+      if (!this.acting || featuresKey(f) !== this.featuresKey) {
+        this.acting = true;
+        this.reset(this.state);
+        cx.notify();
+        return;
+      }
       // Icons hidden or shown in Settings > Style > Rail and strip: redraw within 0.5 s.
       const hk = JSON.stringify(hiddenOf(shared("style.settings")));
       if (hk !== this.hiddenKey) {
         this.hiddenKey = hk;
         cx.notify();
       }
-      // A layout switch to the other shape that keeps this instance: start over, as init does.
-      if (shapeOf(layout()) !== this.shape) {
-        this.reset(this.state);
-        cx.notify();
-        return;
-      }
-      if (this.shape === "chat" && this.chatTick()) cx.notify();
+      if (this.features.home === "chat" && this.chatTick()) cx.notify();
       let cur = this.current();
       if (cur.page !== null) {
         const now = focusNow();
@@ -108,19 +145,46 @@ export default class Rail extends View {
     });
   }
 
-  // The shape of layout(), the state read from it with no page open, published. A page is never
+  // The features of layout(), the state read from it with no page open, published. A page is never
   // restored: after a start or a layout switch the main area is Terminals.
   reset(prev) {
-    this.shape = shapeOf(layout());
-    const pick = findNode(layout(), "views")?.active;
+    const tree = layout();
+    this.features = featuresOf(tree);
+    this.featuresKey = featuresKey(this.features);
+    const pick = findNode(tree, "views")?.active;
     const moved = Boolean(pick && pick !== "terminals");
     if (moved) run("layout.select", { stack: "views", child: "terminals" });
-    const { preview: _p, ...base } = stateFromLayout(layout(), prev, this.shape);
+    const { preview: _p, ...base } = stateFromLayout(tree, prev, this.features);
     this.settleUntil = moved ? Date.now() + 1000 : 0;
     this.setState({ ...base, page: null, pages: [], focus: null });
     this.publish(this.state);
     this.prevMachine = undefined;
     this.serverOpen = false;
+  }
+
+  // Start-up migration: on an old layout name (LEGACY), write its placements (read from its file,
+  // else the preset it became) to dg-workbench-layout.json, then switch to it. A failed write
+  // leaves the window as it is.
+  async migrate() {
+    const name = shared("layout");
+    const preset = LEGACY[name];
+    if (!preset) return;
+    const dir = `${appHome()}/layouts`;
+    let o = null;
+    try {
+      o = optionsOf(JSON.parse((await readTextFile(`${dir}/${name}.json`)) || "null"));
+    } catch {}
+    const file = `${dir}/${LAYOUT_NAME}.json`;
+    const text = layoutText(o ?? PRESETS[preset]);
+    try {
+      let existing = null;
+      try { existing = await readTextFile(file); } catch {}
+      if (existing !== text) await writeTextFile(file, text, existing);
+    } catch (e) {
+      console.log(`dg-nav: could not write ${file}, staying on ${name}: ${e?.message ?? e}`);
+      return;
+    }
+    run("layout.switch", { name: LAYOUT_NAME });
   }
 
   // Chat shape, every 500 ms: follow focus (the active space's machine, when it changed since the
@@ -165,7 +229,7 @@ export default class Rail extends View {
     // Right after our own layout ops, layout() may still show the old pick; trust the state we just set,
     // or a closed page tab would be added back by the next tick.
     if (Date.now() < (this.settleUntil ?? 0)) return this.state;
-    return stateFromLayout(layout(), this.state, this.shape);
+    return stateFromLayout(layout(), this.state, this.features);
   }
 
   // Keeps the state; writes rail.state when side or git changed.
@@ -187,8 +251,8 @@ export default class Rail extends View {
 
   apply(action) {
     const prev = this.current();
-    const next = reduce(prev, { ...action, focus: focusNow() }, this.shape);
-    const ops = layoutOps(prev, next, CAPS, this.shape);
+    const next = reduce(prev, { ...action, focus: focusNow() }, this.features);
+    const ops = layoutOps(prev, next, CAPS, this.features);
     for (const [command, args] of ops) run(command, args);
     if (ops.length) this.settleUntil = Date.now() + 1000;
     this.setState(next);
@@ -212,7 +276,9 @@ export default class Rail extends View {
       .on_mouse_down("left", stop)
       .on_click(() => this.apply({ type: "click", id: item.id }))
       .child(svg(item.icon).size(18))
-      .when(bar, (el) => el.child(div().absolute().left(0).top(10).w(2).h(20).rounded(1).bg(t.accent)))
+      // The accent bar sits on the window-edge side: left for the left rail, right for `railR`.
+      .when(bar, (el) => el.child((this.features.nav === "railR" ? div().absolute().right(0) : div().absolute().left(0))
+        .top(10).w(2).h(20).rounded(1).bg(t.accent)))
       .when(Boolean(badge), (el) => el.child(badge));
   }
 
@@ -240,10 +306,11 @@ export default class Rail extends View {
       .when(Boolean(extra), (el) => el.child(extra));
   }
 
-  // Chat shape: the 40x40 server button (two letters, a green dot when online, an accent pill with the
-  // blocked agents of every other machine) and, while open, its popup above it: one row per machine,
-  // then Add machine.
-  serverButton(t) {
+  // Chat home: the server button (two letters, a green dot when online, an accent pill with the
+  // blocked agents of every other machine; 40x40 on the rail, smaller in the 36 px switcher row) and,
+  // while open, its popup: one row per machine, then Add machine. `anchor` "bottom_left" opens it
+  // above the button (the rail, the foot row), "top_left" below it (the head row).
+  serverButton(t, size = 40, anchor = "bottom_left") {
     const sel = shared(MACHINE_KEY) ?? null;
     const blocked = shared("herd.blocked");
     const choices = serverChoices(machines(), spaces());
@@ -251,7 +318,7 @@ export default class Rail extends View {
     const cur = choices.find((c) => c.name === curName) ?? choices[0];
     const others = othersPending(blocked, sel);
     const open = Boolean(this.serverOpen);
-    const trigger = div().id("rail-server").relative().size(40).flex_none().flex().items_center().justify_center()
+    const trigger = div().id("rail-server").relative().size(size).flex_none().flex().items_center().justify_center()
       .rounded(style().r(12)).border(1).border_color(open ? t.accent : t.border).bg(open ? t.hover : t.background)
       .cursor_pointer().hover((s) => s.border_color(t.accent))
       .text_size(13).font_bold().text_color(t.foreground)
@@ -295,19 +362,19 @@ export default class Rail extends View {
       .children(rows)
       .child(div().h(1).my(4).bg(t.border))
       .child(row("server-add", "+", "Add machine", "", null, false, () => { this.serverOpen = false; run("mod.open", { name: "machine-add" }); }));
-    return Popup.new("server-anchor", trigger).anchor("bottom_left")
+    return Popup.new("server-anchor", trigger).anchor(anchor)
       .when(open, (el) => el.content(card));
   }
 
   // Chat shape: the profile switcher above the server button. A click cycles through the profiles
   // (shared "space-folders.profile", the key dg-spaces writes; dg-herd filters its list by it). There is no "all": none picked means the first.
-  profileButton(t) {
+  profileButton(t, size = 40) {
     const profiles = profileList(shared("space-folders"), shared(MACHINE_KEY) || null);
     const saved = shared("space-folders.profile") ?? (localStorage.getItem("space-folders.profile") || null);
     const cur = currentProfile(profiles, saved);
     if (cur !== shared("space-folders.profile")) setShared("space-folders.profile", cur);
     const tip = `Profile: ${profiles.find((p) => p.id === cur)?.name ?? cur}`;
-    return div().id("rail-profile").size(40).flex_none().flex().items_center().justify_center()
+    return div().id("rail-profile").size(size).flex_none().flex().items_center().justify_center()
       .rounded(style().r(12)).border(1).border_color(t.border).bg(t.background)
       .cursor_pointer().hover((s) => s.border_color(t.accent))
       .text_size(11).font_bold().text_color(t.accent)
@@ -345,17 +412,23 @@ export default class Rail extends View {
           .child(wb("maximize", win ? svg(`mods/dg-tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
           .child(wb("close-window", win ? svg("mods/dg-tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));
     }
-    if (this.foot) {
-      return h_flex().id("rail-foot").size_full().px(6).items_center().gap(2).bg(t.chrome).border_t(1).border_color(t.border)
+    const f = this.features;
+    const chat = f.home === "chat";
+    if (this.switchRow) {
+      // The switcher row: Settings, then profile and server in a Chat home, else Add machine; one
+      // 36 px row, its border towards the list (below the head, above the foot).
+      return h_flex().id(this.head ? "rail-head" : "rail-foot").size_full().px(6).items_center().gap(2).bg(t.chrome)
+        .when(this.head, (el) => el.border_b(1)).when(!this.head, (el) => el.border_t(1)).border_color(t.border)
         .child(this.footButton(t, "settings", WC + "settings.svg", "Settings (Ctrl+,)", () => run("mod.open", { name: "dg-settings" }),
           updates().app.ready ? div().absolute().top(7).right(7).size(7).rounded(4).bg(t.accent) : null))
-        .child(this.footButton(t, "machine", WC + "plus.svg", "Add machine", () => run("mod.open", { name: "machine-add" })));
+        .when(chat, (el) => el.child(this.profileButton(t, 28)).child(this.serverButton(t, 28, this.head ? "top_left" : "bottom_left")))
+        .when(!chat, (el) => el.child(this.footButton(t, "machine", WC + "plus.svg", "Add machine", () => run("mod.open", { name: "machine-add" }))));
     }
-    const cur = checking() ? this.state : this.current();
+    const cur = checking() || !this.acting ? this.state : this.current();
     const counts = {
       spaces: spacesBadge(shared("agents.attention"), cur),
       inbox: inboxBadge(shared("inbox.count")),
-      chat: this.shape === "chat" ? chatBadge(shared("herd.blocked"), shared(MACHINE_KEY) ?? null) : 0,
+      chat: chat ? chatBadge(shared("herd.blocked"), shared(MACHINE_KEY) ?? null) : 0,
     };
     const usageHot = usageCritical(shared("status.signals"));
     const dot = (color) => div().absolute().top(9).right(10).size(7).rounded(4).bg(color);
@@ -365,13 +438,14 @@ export default class Rail extends View {
     // Items hidden in Settings > Style > Rail and strip are not drawn; their keys still work.
     const hidden = hiddenOf(shared("style.settings"));
 
-    if (this.shape === "panel") {
+    if (f.nav === "top") {
       return h_flex().id("strip").size_full().px(6).items_center().justify_end().text_size(13).bg(t.chrome).border_b(1).border_color(t.border)
-        .children(visibleItems("panel", hidden).map((i) => this.stripIcon(t, i, cur, badgeOf(i.id))));
+        .children(visibleItems(f, hidden).map((i) => this.stripIcon(t, i, cur, badgeOf(i.id))));
     }
 
-    const chat = this.shape === "chat";
-    const shown = visibleItems(chat ? "chat" : "rail", hidden);
+    // The rail (either edge; the layout's divider draws its border towards `work`). The switcher
+    // sits at its bottom only when the layout has no head or foot row.
+    const shown = visibleItems(f, hidden);
     const items = (kind) => shown.filter((i) => i.kind === kind).map((i) => this.icon(t, i, cur, badgeOf(i.id)));
     const sides = items("side");
     const pages = items("page");
@@ -382,10 +456,11 @@ export default class Rail extends View {
       .when(sides.length > 0 && pages.length > 0, (el) => el.child(div().w(20).h(1).my(6).flex_none().bg(t.border)))
       .children(pages)
       .child(div().flex_1())
-      .child(this.button(t, "settings", WC + "settings.svg", "Settings (Ctrl+,)", () => run("mod.open", { name: "dg-settings" }),
-        updates().app.ready ? dot(t.accent) : null))
-      .when(chat, (el) => el.child(div().flex_none().flex().justify_center().pb(6).child(this.profileButton(t))))
-      .child(chat ? this.serverButton(t)
-        : this.button(t, "machine", WC + "plus.svg", "Add machine", () => run("mod.open", { name: "machine-add" })));
+      .when(f.switcher === "rail", (el) => el
+        .child(this.button(t, "settings", WC + "settings.svg", "Settings (Ctrl+,)", () => run("mod.open", { name: "dg-settings" }),
+          updates().app.ready ? dot(t.accent) : null))
+        .when(chat, (e) => e.child(div().flex_none().flex().justify_center().pb(6).child(this.profileButton(t))))
+        .child(chat ? this.serverButton(t)
+          : this.button(t, "machine", WC + "plus.svg", "Add machine", () => run("mod.open", { name: "machine-add" }))));
   }
 }

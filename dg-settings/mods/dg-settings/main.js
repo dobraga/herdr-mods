@@ -24,8 +24,8 @@ import { ProfilesDialogController } from "./profiles-dialog.js";
 import { onOf, readOn, writeOn } from "./machine-io.js";
 import { profilesOn, machineLabel } from "./machine.js";
 import { WC, tint, tile, header, segmented, pill, caption, cardRow, button, styleOf } from "./look.js";
-import { layoutShape, layoutTarget } from "./layout-pick.js";
-import { cleanStyle, STYLE_KEYS, isHex, parseSettingsText, withAccent, NAV_ITEMS, cleanNavHidden, toggleNavHidden, THEMES, themeOf } from "./style.js";
+import { normalize, optionsOf, presetOf, layoutText, PRESETS, LAYOUT_NAME } from "./compose.js";
+import { cleanStyle, STYLE_KEYS, isHex, parseSettingsText, withAccent, THEMES, themeOf } from "./style.js";
 import { STATIC_MODELS, listsModels, shape, baseOf, pickModel as pickModelFor, pickEffort as pickEffortFor, effortOf, levelsOf } from "./agent-models.js";
 
 const SECTIONS = [
@@ -116,7 +116,7 @@ export default class SettingsCustom extends View {
     if (id === "files") cx.spawn(async (cx) => { await this.loadFilesSettings(); cx.notify(); });
     if (id === "chat") cx.spawn(async (cx) => { await this.loadChatState(); cx.notify(); });
     if (id === "spaces") cx.spawn(async (cx) => { await this.loadSpacesSettings(); cx.notify(); });
-    if (id === "style") cx.spawn(async (cx) => { await this.loadStyleSettings(); cx.notify(); });
+    if (id === "style") cx.spawn(async (cx) => { await this.loadStyleSettings(); await this.loadLayout(); cx.notify(); });
     cx.notify();
   }
 
@@ -1111,36 +1111,90 @@ export default class SettingsCustom extends View {
     }
   }
 
+  layoutFile() {
+    return `${appHome()}/layouts/${LAYOUT_NAME}.json`;
+  }
+
+  // The placements the layout file holds (null when it is not a dg-workbench-layout tree); read when the page opens and after each write.
+  async loadLayout() {
+    this.layoutLoaded = true;
+    try {
+      this.layoutCur = optionsOf(JSON.parse((await readTextFile(this.layoutFile())) || "null"));
+    } catch {
+      this.layoutCur = null;
+    }
+  }
+
+  // Rewrites the layout file from the patched placements; Herdr reloads it live (and keeps what it rejects in layout.error).
+  applyLayout(patch, cx) {
+    const cur = this.layoutCur;
+    if (!cur) return;
+    const next = normalize({ ...cur, ...patch, place: { ...cur.place, ...(patch.place ?? {}) } });
+    this.layoutCur = next;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const errFile = `${appHome()}/layout.error`;
+        const before = (await readTextFile(errFile).catch(() => "")) ?? "";
+        const file = this.layoutFile();
+        const existing = await readTextFile(file);
+        const text = layoutText(next);
+        if (existing !== text) await writeTextFile(file, text, existing);
+        if (shared("layout") !== LAYOUT_NAME) run("layout.switch", { name: LAYOUT_NAME });
+        await cx.sleep(700);
+        const after = ((await readTextFile(errFile).catch(() => "")) ?? "").trim();
+        if (after && after !== before.trim()) notify({ title: "Herdr rejected the layout", body: after.split("\n")[0], level: "error" });
+        await this.loadLayout();
+      } catch (e) {
+        notify({ title: "Failed to save the layout", body: String(e?.message ?? e), level: "error" });
+      } finally {
+        cx.notify();
+      }
+    });
+  }
+
+  layoutGroup(t) {
+    const own = shared("layout") === LAYOUT_NAME;
+    const cur = this.layoutCur;
+    if (own && !this.layoutLoaded) return [];
+    if (!own || !cur) {
+      return [
+        this.group(t, "st-layout", "Layout", [
+          this.row(t, "Only in the dg-workbench-layout layout", "Your current layout is left as it is.", button(t, "st-layout-use", "Use dg-workbench-layout", () => {
+            try { run("layout.switch", { name: LAYOUT_NAME }); } catch { notify({ title: "Switch failed: use Herdr's layout picker", level: "error" }); }
+          })),
+        ]),
+      ];
+    }
+    const patch = (key) => (v, cx) => this.applyLayout({ [key]: v }, cx);
+    const placeRow = (id, label, opts) =>
+      this.row(t, label, "", segmented(t, `st-layout-place-${id}`, opts.map(([value, l]) => ({ value, label: l })), cur.place[id], (v, cx) => this.applyLayout({ place: { [id]: v } }, cx)));
+    const LR = [["left", "Left"], ["right", "Right"], ["off", "Off"]];
+    return [
+      this.group(t, "st-layout", "Layout", [
+        this.row(t, "Start from", "Sets every row below; none is lit once you change one.", segmented(t, "st-layout-preset", [{ value: "workbench", label: "Workbench" }, { value: "rail", label: "Rail" }, { value: "chat", label: "Chat" }], presetOf(cur), (v, cx) => this.applyLayout(PRESETS[v], cx))),
+        this.row(t, "Where the panel icons sit", "No icons: open panels with Ctrl+Space 1-9", segmented(t, "st-layout-icons", [{ value: "rail", label: "Left column" }, { value: "railR", label: "Right column" }, { value: "top", label: "Tab bar" }, { value: "off", label: "No icons" }], cur.nav, patch("nav"))),
+        this.row(t, "Home list", "Spaces and Agents, or the Chat list.", segmented(t, "st-layout-list", [{ value: "spaces", label: "Spaces" }, { value: "chat", label: "Chat" }], cur.list, patch("list"))),
+        this.row(t, "List header", "The brand block above the home list.", segmented(t, "st-layout-header", [{ value: true, label: "Shown" }, { value: false, label: "Hidden" }], cur.header, patch("header"))),
+        this.row(t, "Where the profile/server switcher sits", "Without an icon column it sits at the foot of the side bar", segmented(t, "st-layout-switcher", [{ value: "rail", label: "In the column" }, { value: "head", label: "Top of the side bar" }, { value: "foot", label: "Foot of the side bar" }], cur.switcher, patch("switcher"))),
+        this.row(t, "Left side bar at start", "", segmented(t, "st-layout-leftstart", [{ value: "show", label: "Shown" }, { value: "hide", label: "Hidden" }], cur.leftStart, patch("leftStart"))),
+        this.row(t, "List side (Spaces/Chat)", "", segmented(t, "st-layout-home", [{ value: "left", label: "Left" }, { value: "right", label: "Right" }], cur.place.home, (v, cx) => this.applyLayout({ place: { home: v } }, cx))),
+        placeRow("git", "Files and Git", LR),
+        placeRow("tasks", "Tasks", LR),
+        placeRow("inbox", "Inbox", LR),
+        placeRow("skills", "Skills", [["left", "Left"], ["right", "Right"], ["main", "Centre"], ["off", "Off"]]),
+        placeRow("usage", "Usage", [["main", "Centre"], ["off", "Off"]]),
+        placeRow("dashboard", "Dashboard", [["main", "Centre"], ["off", "Off"]]),
+      ]),
+    ];
+  }
+
   styleTab(t) {
     const cur = styleOf(shared("style.settings"));
     const pick = (key) => (v, cx) => this.updateStyleSettings({ [key]: v }, cx);
     const custom = this.accentCustom;
-    let shape = null;
-    try {
-      shape = layoutShape(layout());
-    } catch {}
-    const pickLayout = (v) => {
-      if (v === shape) return;
-      try {
-        run("layout.switch", { name: layoutTarget(shared("layout"), v) });
-      } catch {
-        notify({ title: "Switch failed: use Herdr's layout picker", level: "error" });
-      }
-    };
-    const hidden = cleanNavHidden(shared("style.settings")?.navHidden);
-    const navAbout = (i) => `${i.id === "spaces" ? "Left rail only. " : i.id === "skills" ? "A page on the left rail, inside the panel in the right-panel layout. " : ""}Ctrl+Space ${i.key} opens it even when hidden.`;
     return this.page(t, "style", [
-      this.group(t, "st-style-layout", "Window", [
-        this.row(
-          t,
-          "Layout",
-          shape ? "Right panel (the default): Spaces on the left, tools in a panel on the right. Left rail: every tool on the left. Chat: an icon bar, your agents by project, the agent's terminal in the centre." : "Only in the dg-workbench layouts",
-          shape ? segmented(t, "st-style-layout", [{ value: "rail", label: "Left rail" }, { value: "panel", label: "Right panel" }, { value: "chat", label: "Chat" }], shape, pickLayout) : div(),
-        ),
-      ]),
-      this.group(t, "st-style-nav", "Rail and strip", NAV_ITEMS.map((i) =>
-        this.row(t, i.label, navAbout(i), this.toggle(t, `st-nav-${i.id}`, !hidden.includes(i.id), (_e, cx) => this.updateStyleSettings({ navHidden: toggleNavHidden(hidden, i.id) }, cx))),
-      )),
+      ...this.layoutGroup(t),
       this.group(t, "st-style-panels", "Panels", [
         this.row(t, "Look", "Workbench: tile headers, cards with a line, roomy rows. Herdr: title-only headers, flat panels on the chrome colour, compact rows, like Herdr's own. Sets the five rows below; neither is lit once you change one of them.", segmented(t, "st-style-theme", [{ value: "workbench", label: "Workbench" }, { value: "herdr", label: "Herdr" }], themeOf(cur), (v, cx) => this.updateStyleSettings(THEMES[v], cx))),
         this.row(t, "Corners", "How round the buttons, fields and cards of every panel are.", segmented(t, "st-style-corners", [{ value: "square", label: "Square" }, { value: "soft", label: "Soft" }, { value: "round", label: "Round" }], cur.corners, pick("corners"))),

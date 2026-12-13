@@ -20,7 +20,10 @@ cp "$repo/setup/keys.json" "$FH/.config/herdr-app/"
 cp "$real_home/src/dotfiles/herdr-app/settings.json" "$FH/.config/herdr-app/"
 # ZOOM=2.0 ./setup.sh: a bigger UI, for crisp shots of a small panel on a slide (default: your own zoom)
 [ -n "${ZOOM:-}" ] && { sed -i.bak "s/\"zoom\": *[0-9.]*/\"zoom\": $ZOOM/" "$FH/.config/herdr-app/settings.json" && rm -f "$FH/.config/herdr-app/settings.json.bak"; }
-cp "$repo/setup/main-folders.json" "$repo/setup/main-folders-rail.json" "$FH/.config/herdr-app/layouts/"
+# the layout comes from the builder: today's demo shape is the Rail preset, demo-alt (Workbench) is what reload_restore switches to
+for pair in dg-workbench-layout:rail demo-alt:workbench; do
+  node --input-type=module -e 'const { pathToFileURL } = await import("node:url"); const m = await import(pathToFileURL(process.argv[1])); process.stdout.write(m.layoutText(m.PRESETS[process.argv[2]]));' "$repo/dg-nav/mods/dg-nav/compose.js" "${pair#*:}" > "$FH/.config/herdr-app/layouts/${pair%%:*}.json"
+done
 cp -r "$repo"/*/mods/* "$FH/.config/herdr-app/mods/"
 ln -s "$real_home/.local/share/fonts" "$FH/.local/share/fonts" 2>/dev/null || true
 
@@ -130,7 +133,7 @@ print(json.dumps({"last_run": v, "presented": [f"{major}.{minor}.{p}" for p in r
 ' > "$FH/.config/herdr-app/update-notes.json"
 
 # First-run state: no welcome dialog, our layout, a big window
-echo '{"layout":"main-folders-rail","frame.welcomed":"finished"}' > "$FH/.config/herdr-app/shared.json"
+echo '{"layout":"dg-workbench-layout","frame.welcomed":"finished"}' > "$FH/.config/herdr-app/shared.json"
 echo '{"state":"maximized","bounds":[0.0,0.0,1920.0,1032.0],"display":"00000000-0000-0000-0000-000000000000"}' > "$FH/.config/herdr-app/window.json"
 cp -rL "$real_home/.config/herdr-app/mods/new-chat" "$FH/.config/herdr-app/mods/"  # herdr-chat's launcher, which the layout uses
 
