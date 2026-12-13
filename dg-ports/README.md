@@ -49,13 +49,13 @@ For your own layout, replace the `status` block with this row (the bar keeps the
   - Stop sends SIGTERM to the process, with no confirmation. The row goes at once and the next scan confirms it.
 - "Other processes" (folded) lists the ports that belong to no space.
 - A port belongs to the space whose git checkout holds the folder the listener runs in (the space's folder or any of its panes' folders; the deepest checkout wins).
-- Settings > Ports turns the scan on or off (off: no scanning and no button) and sets Scan every 2, 4 or 10 s (4 s by default). The scan pauses while the Herdr window is not active.
+- Settings > Status bar > Ports turns the scan on or off (off: no scanning and no button) and sets Scan every 2, 4 or 10 s (4 s by default). The scan pauses while the Herdr window is not active.
 - Machines: this computer and each machine that holds spaces are scanned; Open is hidden on a port of another machine.
 
 ## Requirements
 
 - Linux or macOS with `lsof` or `ss`, and `git`, on the PATH (of each machine you scan). Windows and WSL are not supported.
-- Settings are stored in `~/.local/share/herdr-app/data/dg-ports/settings.json` (written by Settings > Ports).
+- Settings are stored in `~/.local/share/herdr-app/data/dg-ports/settings.json` (written by Settings > Status bar > Ports).
 - No network access.
 
 See [RECIPE.md](RECIPE.md) for how it is built.

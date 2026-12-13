@@ -37,7 +37,7 @@ One bar, `size_full`, `bg t.chrome`, 1px bottom border `t.border`, 10px side pad
   - Released below the bar: joins the active tab as a split. `dropPlace`: right, or down when the release is in the bottom 35% of the content area or Shift is held. Releasing inside the bar reorders or selects instead. While dragging below the bar, the pressed tab's border turns `t.accent` (or `t.foreground`).
   - Dropping a tab on itself below the bar notifies "Drop another tab here to split it with this one."
   - A failed merge notifies "Tab not moved" (level warning) and the moved terminals are re-labeled back.
-- "+" opens popup `dg-new-menu` (250x512). Window buttons run `window.minimize`, `window.maximize`, `window.close`.
+- "+" sits right after the last tab and opens popup `dg-new-menu` (250x512), or runs `mod.open:dg-new-tab` (the Ctrl+T action) when the block props have `newMenu: "dg-herd"` (`newMenuSpec` in `pages.js`). Window buttons run `window.minimize`, `window.maximize`, `window.close`.
 
 ## Built from
 

@@ -6,7 +6,7 @@ See every skill, MCP server and plugin your agents have here.
 
 Each AI coding tool keeps its skills, MCP servers and plugins in different places, so it is hard to know what an agent will have in a given folder. Skills scans the folder you are working in and your home configs, and lists them in one view. A maintenance section shows which global skills are used and which went stale.
 
-It is a page tab on the left-rail layout and a right-panel tool on the default right-panel layout. It never edits files itself: maintenance actions run `skill_usage.py`, plugin Enable/Disable runs `claude plugin enable|disable --scope ...`, and its tasks are synced through `herdr-tasks own`.
+It is a page tab when placed Centre and a right-panel tool when placed Right (Settings > Style > Layout). It never edits files itself: maintenance actions run `skill_usage.py`, plugin Enable/Disable runs `claude plugin enable|disable --scope ...`, and its tasks are synced through `herdr-tasks own`.
 
 ## Highlights
 
@@ -21,7 +21,7 @@ It is a page tab on the left-rail layout and a right-panel tool on the default r
 
 1. Install the mod (see below).
 2. Add it as a block in the `views` stack of your layout (see "Place it").
-3. Open Skills with its icon (`ctrl-space 8`): a page tab on the left rail, the right panel on the default right-panel layout. It lists the skills of the focused folder, with a `project` or `global` badge.
+3. Open Skills with its icon (`ctrl-space 8`): a page tab when placed Centre, the right panel when placed Right. It lists the skills of the focused folder, with a `project` or `global` badge.
 4. Optional, for maintenance: have `~/.claude/hooks/skill_usage.py` (the skill usage engine from the author's dotfiles) and `herdr-tasks` installed. Without the script the Maintenance section is simply not shown.
 
 ## Install
@@ -41,13 +41,13 @@ cd herdr-mods
 
 This links the mod into `~/.config/herdr-app/mods`; run `git pull` to update it.
 
-**Place it.** dg-skills has `"place": "none"`, so it does not show up by itself. It is a view: add it as a block in the `views` stack of a left-rail layout, or at the end of `panel-body` in the right-panel layout (see [dg-nav](../dg-nav/README.md)), for example:
+**Place it.** dg-skills has `"place": "none"`, so it does not show up by itself. It is a view: Settings > Style > Layout puts it Centre (a block in the `views` stack) or Right (the last child of `panel-body`), see [dg-nav](../dg-nav/README.md). By hand, for example:
 
 ```json
 { "id": "skills", "type": "block", "content": { "mod": "dg-skills" } }
 ```
 
-The block id is `skills`: it is the `skills` view of dg-nav, opened with its icon or `ctrl-space 8`. In the left-rail layout (`dg-workbench-layout-rail`) it sits in the `views` stack next to Terminals, Dashboard and Usage and opens as a page tab; in the default right-panel layout (`dg-workbench-layout`) it is the last child of `panel-body` and opens in the right panel. It scans only while shown (the page, or the open panel on Skills).
+The block id is `skills`: it is the `skills` view of dg-nav, opened with its icon or `ctrl-space 8`. Placed Centre it sits in the `views` stack next to Terminals, Dashboard and Usage and opens as a page tab; placed Right it is the last child of `panel-body` and opens in the right panel. It scans only while shown (the page, or the open panel on Skills).
 
 </details>
 
@@ -95,6 +95,6 @@ Shown on the active space's machine (a remote needs `skill_usage.py` and `herdr-
 - Maintenance also runs `skill_usage.py` (`report`, `doctor`, and on a click `prune --apply`, `restore`, `pin`, `unpin`, `config`) and `herdr-tasks` (`own`, `run`), and reads `<skills_dir>/.maintenance.log`. It owns two tasks, `dg-skills.weekly` and `dg-skills.consolidate`, synced from `mods/dg-skills/tasks.json` by `install.sh` and on every start (your schedule and pause choices are kept); `./install.sh --uninstall dg-skills` removes them.
 - Network, indirectly: with the `claude` CLI present it runs `claude mcp list`, which contacts your configured MCP servers and claude.ai connectors (about 16 s, 45 s timeout).
 
-**Watch out.** After the rename or an update, a running Herdr keeps the old mod code until you switch the layout (dg-workbench-layout, then back, or dg-workbench-layout-rail) or restart Herdr.
+**Watch out.** After the rename or an update, a running Herdr keeps the old mod code until you switch to another layout and back, or restart Herdr.
 
 See [RECIPE.md](RECIPE.md) for how it is built.

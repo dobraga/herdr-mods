@@ -38,7 +38,7 @@
       "id": "sidebar",
       "type": "column",
       "size": {
-        "px": 280
+        "px": 300
       },
       "min": 220,
       "max": 480,
@@ -48,52 +48,17 @@
         {
           "id": "sidebar-body",
           "type": "stack",
-          "active": "spaces",
+          "active": "chat",
           "children": [
             {
-              "id": "spaces",
-              "type": "column",
-              "children": [
-                {
-                  "id": "brand",
-                  "type": "block",
-                  "size": {
-                    "px": 46
-                  },
-                  "window_drag": true,
-                  "content": {
-                    "mod": "dg-workspace-chrome"
-                  }
-                },
-                {
-                  "id": "sidebar-lists",
-                  "type": "column",
-                  "children": [
-                    {
-                      "id": "spaces",
-                      "type": "block",
-                      "size": {
-                        "weight": 1
-                      },
-                      "min": 90,
-                      "content": {
-                        "mod": "dg-spaces"
-                      }
-                    },
-                    {
-                      "id": "agents",
-                      "type": "block",
-                      "size": {
-                        "weight": 1
-                      },
-                      "min": 90,
-                      "content": {
-                        "mod": "dg-agents"
-                      }
-                    }
-                  ]
+              "id": "chat",
+              "type": "block",
+              "content": {
+                "mod": "dg-herd",
+                "props": {
+                  "role": "list"
                 }
-              ]
+              }
             },
             {
               "id": "changes",
@@ -115,13 +80,6 @@
               "content": {
                 "mod": "dg-tasks"
               }
-            },
-            {
-              "id": "inbox",
-              "type": "block",
-              "content": {
-                "mod": "dg-inbox"
-              }
             }
           ]
         }
@@ -140,7 +98,10 @@
           },
           "window_drag": true,
           "content": {
-            "mod": "dg-tabs"
+            "mod": "dg-tabs",
+            "props": {
+              "newMenu": "dg-herd"
+            }
           }
         },
         {
@@ -193,27 +154,6 @@
                   ]
                 }
               ]
-            },
-            {
-              "id": "dashboard",
-              "type": "block",
-              "content": {
-                "mod": "dg-dashboard"
-              }
-            },
-            {
-              "id": "usage",
-              "type": "block",
-              "content": {
-                "mod": "dg-usage"
-              }
-            },
-            {
-              "id": "skills",
-              "type": "block",
-              "content": {
-                "mod": "dg-skills"
-              }
             }
           ]
         },

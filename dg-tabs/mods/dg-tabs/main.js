@@ -4,7 +4,7 @@ import { iconFor, iconPath } from "./icon-for.js";
 import { spaces, agents, panes, run, openOverlay, theme, window, shared, setShared, layout, settings, props as blockProps, nextCommand, checking, exec, hc, notify } from "herdr";
 import { randomBytes } from "crypto";
 import { dropPlace, mergeTab, terminalsOf, findTab } from "./move.js";
-import { pageTabs, pageShown, pageClickAction, closeAction, tabDrawnActive } from "./pages.js";
+import { pageTabs, pageShown, pageClickAction, closeAction, tabDrawnActive, newMenuSpec } from "./pages.js";
 
 // One request to the core over `hc connect` (as herdr-chat's hostpane.js): its
 // result, or a thrown error with the core's `kind` ("conflict" on a stale doc.set).
@@ -346,8 +346,7 @@ export default class TabsFolders extends View {
       .on_scroll_wheel((e, cx) => { this.wheel(e); cx?.notify?.(); })
       .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scrollbar().track_scroll(this.scroll)
         .on_size_change((size, cx) => { this.barW = size.width; if (active >= 0) { this.scroll.scroll_to_item(active); this.reveal(active); cx.notify(); } })
-        .children([...shown.map(item), ...pageTabs(navView).map(pageItem)]))
-      .child(button("tab-new", "+", () => openOverlay({ mod: "dg-new-menu", kind: "popup", width: 250, height: 512 })))
+        .children([...shown.map(item), ...pageTabs(navView).map(pageItem), button("tab-new", "+", () => { const m = newMenuSpec(blockProps()); if (m.run) run(m.run); else openOverlay(m); })]))
       .when(w?.buttons && this.winControls, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/dg-tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/dg-tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
         .child(button("close-window", w.platform === "windows" ? svg("mods/dg-tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));

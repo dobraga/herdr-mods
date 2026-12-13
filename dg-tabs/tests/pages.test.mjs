@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { pageTabs, pageShown, pageClickAction, closeAction, tabDrawnActive } from "../mods/dg-tabs/pages.js";
+import { pageTabs, pageShown, pageClickAction, closeAction, tabDrawnActive, newMenuSpec } from "../mods/dg-tabs/pages.js";
 
 const pages = [{ id: "usage", label: "Usage", icon: "u.svg" }, { id: "skills", label: "Skills", icon: "s.svg" }];
 
@@ -46,4 +46,13 @@ test("tabDrawnActive", () => {
   expect(tabDrawnActive(true, false)).toBe(true);
   expect(tabDrawnActive(true, true)).toBe(false);
   expect(tabDrawnActive(false, false)).toBe(false);
+});
+
+test("newMenuSpec runs the Ctrl+T action when the layout names dg-herd", () => {
+  expect(newMenuSpec({ newMenu: "dg-herd" })).toEqual({ run: "mod.open:dg-new-tab" });
+});
+
+test("newMenuSpec keeps the classic menu otherwise", () => {
+  expect(newMenuSpec(undefined)).toEqual({ mod: "dg-new-menu", kind: "popup", width: 250, height: 512 });
+  expect(newMenuSpec({})).toEqual({ mod: "dg-new-menu", kind: "popup", width: 250, height: 512 });
 });

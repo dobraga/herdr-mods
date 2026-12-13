@@ -20,11 +20,11 @@ ensure_zoom() {
 }
 view() { act dg-nav.view:"$1"; sleep 2; }
 # dg-session-restore reads its snapshot only when its block is created, and floating blocks have no layout.hide:
-# switching to the other layout and back makes it anew. Each switch also closes the focused tab, so two
+# switching to the other layout (demo-alt) and back makes it anew. Each switch also closes the focused tab, so two
 # throwaway shell tabs take the focus first and the demo tabs stay.
 reload_restore() {
   act tab.new --name restart --folder "$FH/acme-api"; act tab.new --name restart --folder "$FH/acme-api"; sleep 1
-  act layout.switch --name main-folders; sleep 2; act layout.switch --name main-folders-rail; sleep 2
+  act layout.switch --name demo-alt; sleep 2; act layout.switch --name dg-workbench-layout; sleep 2
 }
 # true once the session-restore block draws something (it is 0x0 while no session is lost)
 restore_shown() {

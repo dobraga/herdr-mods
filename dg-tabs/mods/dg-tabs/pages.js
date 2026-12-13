@@ -26,3 +26,9 @@ export function closeAction(tab) {
 export function tabDrawnActive(isActive, shown) {
   return Boolean(isActive) && !shown;
 }
+
+// The "+" button's popover. The layout names it in the block props: `newMenu: "dg-herd"` runs the Ctrl+T action; anything else opens the classic menu.
+export function newMenuSpec(props) {
+  if (props?.newMenu === "dg-herd") return { run: "mod.open:dg-new-tab" }; // the same action as Ctrl+T
+  return { mod: "dg-new-menu", kind: "popup", width: 250, height: 512 };
+}

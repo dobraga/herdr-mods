@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import {
   ITEMS, SIDE_IDS, PAGE_IDS, CAPS, panelOf, groupOf, initialState, parseCommand, reduce, layoutOps,
   focusChanged, stateFromLayout, navView, sameView, tooltipOf, itemOf, inboxBadge, spacesBadge, usageCritical,
-  SHAPES, shapeOf, itemsOf, STRIP_WIDTH, pagesOf, hiddenOf, visibleItems,
+  SHAPES, shapeOf, itemsOf, STRIP_WIDTH, pagesOf, hiddenOf, visibleItems, CHAT_ITEMS, chatBadge,
+  featuresOf, featuresKey, findNode, hostParts, rowActs,
 } from "../mods/dg-nav/nav.js";
+import { compose, PRESETS } from "../mods/dg-nav/compose.js";
 
 const S = (over = {}) => ({ ...initialState(), ...over });
 // A layout() tree with the three picks the rail reads.
@@ -538,4 +540,299 @@ test("rail defaults: reduce, layoutOps and stateFromLayout give what they did be
   assert.deepEqual(layoutOps(S({ collapsed: true }), S(), CAPS, "rail"), [["layout.show", { id: "sidebar" }]]);
   assert.deepEqual(stateFromLayout(tree({ body: "prs" }), null, "rail"), stateFromLayout(tree({ body: "prs" })));
   assert.equal(stateFromLayout(tree({ body: "nosuch" })).side, "spaces");
+});
+
+// The chat layout: the rail's nodes, `sidebar-body` with a `chat` child, no pages.
+const chatTree = ({ body = "chat", views = "terminals", hidden = false } = {}) => ({
+  id: "root", children: [
+    { id: "rail" },
+    { id: "sidebar", hidden, children: [{ id: "sidebar-body", active: body, children: [{ id: "chat" }, { id: "changes" }, { id: "prs" }, { id: "tasks" }] }] },
+    { id: "work", children: [{ id: "views", active: views, children: [{ id: "terminals" }] }] },
+  ],
+});
+const C = (over = {}) => ({ ...initialState("chat"), ...over });
+
+test("chat: shapeOf gives chat for sidebar-body > chat; a chat node elsewhere is still rail", () => {
+  assert.equal(shapeOf(chatTree()), "chat");
+  assert.equal(shapeOf({ id: "root", children: [{ id: "x", children: [{ id: "chat" }] }, { id: "sidebar-body", children: [] }] }), "rail");
+});
+
+test("chat: SHAPES.chat, itemsOf chat ids chat, files, git, tasks; Chat icon and key 1", () => {
+  assert.deepEqual(SHAPES.chat, { stack: "sidebar-body", fold: "sidebar", sides: ["chat", "files", "changes", "prs", "tasks"], pages: [] });
+  assert.equal(itemsOf("chat"), CHAT_ITEMS);
+  assert.deepEqual(itemsOf("chat").map((i) => i.id), ["chat", "files", "git", "tasks"]);
+  assert.deepEqual(CHAT_ITEMS[0], { id: "chat", label: "Chat", kind: "side", key: 1, icon: "mods/dg-nav/icons/chat.svg" });
+  assert.ok(!ITEMS.some((i) => i.id === "chat"));
+  assert.deepEqual(visibleItems("chat", ["git"]).map((i) => i.id), ["chat", "files", "tasks"]);
+  assert.deepEqual(pagesOf("chat"), []);
+});
+
+test("chat: initialState is Chat, open; panelOf leaves chat as is", () => {
+  assert.deepEqual(initialState("chat"), { side: "chat", git: "changes", page: null, pages: [], collapsed: false, focus: null });
+  assert.equal(panelOf("chat"), "chat");
+});
+
+test("chat: view:files selects changes in sidebar-body; view:chat comes back", () => {
+  const a = reduce(C(), { type: "view", id: "files" }, "chat");
+  assert.equal(a.side, "files");
+  assert.deepEqual(layoutOps(C(), a, CAPS, "chat"), [["layout.select", { stack: "sidebar-body", child: "changes" }]]);
+  const b = reduce(a, { type: "view", id: "chat" }, "chat");
+  assert.equal(b.side, "chat");
+  assert.deepEqual(layoutOps(a, b, CAPS, "chat"), [["layout.select", { stack: "sidebar-body", child: "chat" }]]);
+});
+
+test("chat: view:usage, view:ports, view:spaces and view:inbox change nothing", () => {
+  const s = C({ side: "tasks" });
+  for (const id of ["usage", "skills", "ports", "spaces", "inbox"]) {
+    assert.equal(reduce(s, { type: "view", id }, "chat"), s, id);
+    assert.equal(reduce(s, { type: "click", id }, "chat"), s, id);
+  }
+});
+
+test("chat: a click on Chat with Chat shown folds the side bar", () => {
+  const a = reduce(C(), { type: "click", id: "chat" }, "chat");
+  assert.equal(a.collapsed, true);
+  assert.deepEqual(layoutOps(C(), a, CAPS, "chat"), [["layout.hide", { id: "sidebar" }]]);
+});
+
+test("chat: stateFromLayout reads chat, Files over Changes from prev, and a views pick as Terminals", () => {
+  assert.equal(stateFromLayout(chatTree()).side, "chat");
+  assert.equal(stateFromLayout(chatTree({ body: "changes" }), { side: "files" }).side, "files");
+  assert.equal(stateFromLayout(chatTree({ body: "nosuch" }), { side: "spaces" }).side, "chat");
+  assert.equal(stateFromLayout(chatTree({ views: "usage" })).page, null);
+  assert.equal(stateFromLayout(chatTree({ hidden: true })).collapsed, true);
+});
+
+test("chatBadge: sel null sums every machine; a named sel is that machine's count", () => {
+  const map = { "": 2, vps: 3 };
+  assert.equal(chatBadge(map, null), 5);
+  assert.equal(chatBadge(map, undefined), 5);
+  assert.equal(chatBadge(map, "vps"), 3);
+  assert.equal(chatBadge(map, ""), 2);
+  assert.equal(chatBadge(map, "lab"), 0);
+  assert.equal(chatBadge(undefined, null), 0);
+  assert.equal(chatBadge({ "": -1, vps: "x" }, null), 0);
+});
+
+// Placements (compose.js): trees built from a preset with some fields changed.
+const placed = (name, over = {}, place = {}) => ({ ...PRESETS[name], ...over, place: { ...PRESETS[name].place, ...place } });
+// The tree after layout ops, as Herdr applies them: select sets a stack's active, show/hide its hidden.
+function applyOps(tree, ops) {
+  const t = structuredClone(tree);
+  for (const [command, args] of ops) {
+    if (command === "layout.select") findNode(t, args.stack).active = args.child;
+    else if (command === "layout.show") findNode(t, args.id).hidden = false;
+    else if (command === "layout.hide") findNode(t, args.id).hidden = true;
+  }
+  return t;
+}
+
+test("featuresOf: every placement opens each panel where it sits", () => {
+  const cases = [
+    PRESETS.workbench, PRESETS.rail, PRESETS.chat,
+    placed("rail", {}, { git: "right" }),
+    placed("workbench", { nav: "rail" }),
+    placed("rail", { nav: "railR" }),
+    placed("rail", { nav: "off" }),
+    placed("workbench", {}, { home: "right", git: "left" }),
+    placed("chat", { header: true, selector: "top", buttons: "foot" }),
+  ];
+  for (const o of cases) {
+    const tree = compose(o);
+    const f = featuresOf(tree);
+    const label = JSON.stringify(o);
+    const init = initialState(f);
+    // The presets' files read as their start state (with two side bars shown, the read side may differ).
+    if (Object.values(PRESETS).includes(o)) assert.deepEqual(stateFromLayout(tree, null, f), init, `${label}: the file reads as the start state`);
+    for (const id of [f.home, ...f.sides]) {
+      const next = reduce(init, { type: "view", id }, f);
+      const ops = layoutOps(init, next, CAPS, f);
+      const after = applyOps(tree, ops);
+      if (id === f.home && !f.where.home.stack) {
+        // The home is its side bar's only node: its key is Terminals, the side stays.
+        assert.equal(next.side, init.side, label);
+        assert.deepEqual(ops, [], label);
+        continue;
+      }
+      const w = f.where[id === f.home ? "home" : panelOf(next.side)];
+      assert.ok(w, `${label} ${id}`);
+      assert.notEqual(findNode(after, w.fold).hidden, true, `${label} ${id}: fold shown`);
+      if (w.stack) assert.equal(findNode(after, w.stack).active, id === f.home ? findNode(tree, id).id : panelOf(next.side), `${label} ${id}: selected`);
+      for (const [command, args] of ops) {
+        assert.ok(command === "layout.select" ? args.stack === w.stack : args.id === w.fold, `${label} ${id}: ${command} ${JSON.stringify(args)} only on its own side bar`);
+      }
+      const back = stateFromLayout(after, next, f);
+      assert.equal(back.side, next.side, `${label} ${id}: read back`);
+      assert.equal(back.collapsed, false, `${label} ${id}: read back open`);
+    }
+    for (const id of f.pages) {
+      const next = reduce(init, { type: "view", id }, f);
+      assert.deepEqual(layoutOps(init, next, CAPS, f), [["layout.select", { stack: "views", child: id }]], `${label} ${id}`);
+    }
+  }
+});
+
+test("featuresOf matches the string shapes", () => {
+  for (const [x, s] of [["rail", "rail"], ["chat", "chat"]]) {
+    const tree = compose(PRESETS[x]);
+    const f = featuresOf(tree);
+    assert.deepEqual(itemsOf(f), itemsOf(s), x);
+    assert.deepEqual(initialState(f), initialState(s), x);
+    assert.deepEqual(pagesOf(f), pagesOf(s), x);
+    assert.equal(shapeOf(tree), s, x);
+  }
+  // The Workbench preset has the right column, so it is custom features, not the old panel strip.
+  assert.equal(shapeOf(compose(PRESETS.workbench)), "custom");
+  // A placement that is no preset is custom; features say where things sit.
+  const right = compose(placed("rail", { nav: "railR" }));
+  assert.equal(shapeOf(right), "custom");
+  assert.equal(featuresOf(right).nav, "railR");
+  assert.equal(featuresOf(compose(placed("rail", { nav: "off" }))).nav, "off");
+  const chatTop = featuresOf(compose(placed("chat", { header: true, selector: "top", buttons: "foot" })));
+  assert.equal(chatTop.selector, "head");
+  assert.equal(chatTop.buttons, "foot");
+  assert.equal(featuresOf(compose(PRESETS.workbench)).selector, "list");
+  assert.equal(featuresOf(compose(PRESETS.workbench)).buttons, "foot");
+  // A folded side bar is a click, not a layout change.
+  const folded = compose(PRESETS.rail);
+  findNode(folded, "sidebar").hidden = true;
+  assert.equal(featuresOf(folded).leftStart, "hide");
+  assert.equal(featuresKey(featuresOf(folded)), featuresKey(featuresOf(compose(PRESETS.rail))));
+  assert.notEqual(featuresKey(featuresOf(right)), featuresKey(featuresOf(compose(PRESETS.rail))));
+});
+
+test("workbench preset starts on changes, folded, and the fold key acts on the right panel", () => {
+  const tree = compose(PRESETS.workbench);
+  const f = featuresOf(tree);
+  const init = initialState(f);
+  assert.deepEqual(init, { side: "changes", git: "changes", page: null, pages: [], collapsed: true, focus: null });
+  // The start dg-nav reads from the window is the same.
+  assert.deepEqual(stateFromLayout(tree, null, f), init);
+  const a = reduce(init, { type: "toggle-side" }, f);
+  assert.deepEqual(layoutOps(init, a, CAPS, f), [
+    ["layout.select", { stack: "panel-body", child: "changes" }],
+    ["layout.show", { id: "panel" }],
+  ]);
+  // edge: a second toggle folds the panel, never the side bar.
+  const b = reduce(a, { type: "toggle-side" }, f);
+  assert.deepEqual(layoutOps(a, b, CAPS, f), [["layout.hide", { id: "panel" }]]);
+});
+
+test("two side bars: opening one leaves the other as is", () => {
+  const tree = compose(placed("rail", {}, { tasks: "right" }));
+  const f = featuresOf(tree);
+  assert.deepEqual(f.where.tasks, { stack: "panel-body", fold: "panel" });
+  const init = initialState(f);
+  assert.equal(init.side, "spaces");
+  const next = reduce(init, { type: "view", id: "tasks" }, f);
+  const ops = layoutOps(init, next, CAPS, f);
+  assert.deepEqual(ops, [["layout.select", { stack: "panel-body", child: "tasks" }], ["layout.show", { id: "panel" }]]);
+  // Both folds visible, the right stack on tasks: tasks is shown.
+  const both = applyOps(tree, ops);
+  assert.equal(findNode(both, "sidebar").hidden, undefined);
+  const s = stateFromLayout(both, null, f);
+  assert.equal(s.side, "tasks");
+  assert.equal(s.collapsed, false);
+  // Back to a left side: select and show on the left, nothing on the panel.
+  const files = reduce(next, { type: "view", id: "files" }, f);
+  assert.deepEqual(layoutOps(next, files, CAPS, f), [["layout.select", { stack: "sidebar-body", child: "changes" }], ["layout.show", { id: "sidebar" }]]);
+  // edge: the right fold hidden gives the left stack's active.
+  const left = applyOps(both, [["layout.hide", { id: "panel" }], ["layout.select", { stack: "sidebar-body", child: "prs" }]]);
+  const l = stateFromLayout(left, null, f);
+  assert.equal(l.side, "prs");
+  assert.equal(l.collapsed, false);
+});
+
+test("a lone left item opens by its fold only", () => {
+  const tree = compose(placed("workbench", {}, { home: "right", tasks: "left", git: "right", inbox: "right" }));
+  const f = featuresOf(tree);
+  assert.deepEqual(f.where.tasks, { stack: null, fold: "sidebar" });
+  assert.deepEqual(f.where.home, { stack: "panel-body", fold: "panel" });
+  const init = initialState(f);
+  assert.equal(init.side, "spaces");
+  assert.equal(init.collapsed, false);
+  const next = reduce(init, { type: "view", id: "tasks" }, f);
+  assert.deepEqual(layoutOps(init, next, CAPS, f), [["layout.show", { id: "sidebar" }]]);
+  // The fold key then folds that side bar.
+  const folded = reduce(next, { type: "toggle-side" }, f);
+  assert.deepEqual(layoutOps(next, folded, CAPS, f), [["layout.hide", { id: "sidebar" }]]);
+});
+
+test("view:chat and view:spaces both open the home list", () => {
+  for (const name of ["chat", "rail"]) {
+    const f = featuresOf(compose(PRESETS[name]));
+    const s = { ...initialState(f), side: "tasks" };
+    for (const id of ["spaces", "chat"]) {
+      const next = reduce(s, { type: "view", id }, f);
+      assert.equal(next.side, f.home, `${name} ${id}`);
+      assert.deepEqual(layoutOps(s, next, CAPS, f), [["layout.select", { stack: "sidebar-body", child: f.home }]], `${name} ${id}`);
+    }
+  }
+  // edge: the Workbench home has no stack: both keys go to Terminals.
+  const f = featuresOf(compose(PRESETS.workbench));
+  assert.equal(f.where.home.stack, null);
+  const onPage = reduce(initialState(f), { type: "view", id: "usage" }, f);
+  for (const id of ["spaces", "chat"]) {
+    const next = reduce(onPage, { type: "view", id }, f);
+    assert.equal(next.page, null);
+    assert.equal(next.side, "changes");
+    assert.deepEqual(layoutOps(onPage, next, CAPS, f), [["layout.select", { stack: "views", child: "terminals" }]]);
+  }
+});
+
+test("an item placed off is not shown", () => {
+  const f = featuresOf(compose(placed("rail", {}, { inbox: "off", usage: "off" })));
+  assert.deepEqual(itemsOf(f).map((i) => i.id), ["spaces", "files", "git", "tasks", "dashboard", "skills"]);
+  assert.equal(f.where.inbox, undefined);
+  // edge: its view: command leaves the state unchanged.
+  const s = { ...initialState(f), side: "tasks" };
+  assert.equal(reduce(s, { type: "view", id: "inbox" }, f), s);
+  assert.equal(reduce(s, { type: "view", id: "usage" }, f), s);
+  const chat = featuresOf(compose(PRESETS.chat));
+  assert.deepEqual(itemsOf(chat).map((i) => i.id), ["chat", "files", "git", "tasks"]);
+  assert.equal(reduce(s, { type: "view", id: "skills" }, chat), s);
+  // No icons: no item is drawn, the keys still open the panels.
+  const off = featuresOf(compose(placed("rail", { nav: "off" })));
+  assert.deepEqual(itemsOf(off).map((i) => i.id), ["files", "git", "tasks", "inbox", "dashboard", "usage", "skills"]);
+  assert.equal(reduce(initialState(off), { type: "view", id: "tasks" }, off).side, "tasks");
+});
+
+test("the home icon shows only when the home shares its side bar with a panel", () => {
+  const ids = (o) => itemsOf(featuresOf(compose(o))).map((i) => i.id);
+  assert.ok(!ids(PRESETS.workbench).includes("spaces"), "home alone on the left, panels on the right");
+  assert.ok(ids(PRESETS.rail).includes("spaces"), "rail: panels share the left side bar");
+  assert.equal(ids(PRESETS.chat)[0], "chat");
+  assert.ok(ids({ ...PRESETS.workbench, place: { ...PRESETS.workbench.place, home: "right" } }).includes("spaces"));
+});
+
+test("hostParts: what each host draws", () => {
+  const f = (o) => featuresOf(compose(o));
+  assert.deepEqual(hostParts(f(PRESETS.chat), "rail", false), { settings: true, profile: true, server: true, plus: false });
+  assert.deepEqual(hostParts(f(PRESETS.workbench), "foot", false), { settings: true, profile: false, server: false, plus: true });
+  const spacesRail = f({ ...PRESETS.rail, selector: "rail" });
+  assert.deepEqual(hostParts(spacesRail, "rail", false), { settings: true, profile: true, server: false, plus: true });
+  assert.deepEqual(hostParts(spacesRail, "rail", true), { settings: true, profile: true, server: true, plus: false });
+  assert.deepEqual(hostParts(f(PRESETS.workbench), "rail", true), { settings: false, profile: false, server: false, plus: false });
+});
+
+test("rowActs: one main row without icons", () => {
+  const f = (tree) => featuresOf(tree);
+  const chatOff = compose({ ...PRESETS.chat, nav: "off", selector: "top" });
+  assert.ok(findNode(chatOff, "sidebar-head") && findNode(chatOff, "sidebar-foot"));
+  assert.equal(rowActs(f(chatOff), "foot"), true);
+  assert.equal(rowActs(f(chatOff), "head"), false);
+  const chatRail = compose({ ...PRESETS.chat, nav: "rail", selector: "top" });
+  assert.equal(rowActs(f(chatRail), "foot"), false);
+  assert.equal(rowActs(f(chatRail), "head"), false);
+  // An old Spaces tree with one unmarked head row and no icons: that row acts, as before.
+  const old = compose({ ...PRESETS.workbench, nav: "off" });
+  const strip = (n) => {
+    if (!Array.isArray(n.children)) return;
+    n.children = n.children.filter((c) => c.id !== "sidebar-foot" && c.id !== "rail");
+    n.children.forEach(strip);
+  };
+  strip(old);
+  findNode(old, "spaces").children.unshift({ id: "sidebar-head", type: "block", size: { px: 36 }, content: { mod: "dg-nav", props: { part: "head" } } });
+  assert.equal(rowActs(f(old), "head"), true);
+  assert.equal(rowActs(f(old), "foot"), false);
 });

@@ -1,0 +1,5 @@
+{
+  "place": "none",
+  "title": "Herd",
+  "overlay": { "kind": "popup", "width": 360, "height": 440 }
+}
