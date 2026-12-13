@@ -143,7 +143,7 @@ test("keys: ctrl-w and ctrl-shift-w run dg-nav.close (the shown page tab, else t
 test("the gallery copies match setup/ (tools/sync-layout.sh)", () => {
   assert.equal(readFileSync(`${repo}dg-workbench-layout/layouts/dg-workbench-layout-rail.json`, "utf8"), text);
   assert.equal(readFileSync(`${repo}dg-workbench-layout/layouts/dg-workbench-layout.json`, "utf8"), textB);
-  const k = readFileSync(`${repo}setup/keys.json`, "utf8").replace(/"layout:main-folders"/g, '"layout:dg-workbench-layout"').replace(/"layout:main-folders-rail"/g, '"layout:dg-workbench-layout-rail"');
+  const k = readFileSync(`${repo}setup/keys.json`, "utf8").replace(/"layout:main-folders"/g, '"layout:dg-workbench-layout"').replace(/"layout:main-folders-rail"/g, '"layout:dg-workbench-layout-rail"').replace(/"layout:main-folders-chat"/g, '"layout:dg-workbench-layout-chat"');
   assert.equal(readFileSync(`${repo}dg-workbench-layout/keys.json`, "utf8"), k);
 });
 

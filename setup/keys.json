@@ -103,5 +103,11 @@
     "ctrl-tab": "dg-tabs.next",
     "ctrl-shift-tab": "dg-tabs.prev",
     "ctrl-p": "dg-tabs.quickopen"
+  },
+  "layout:main-folders-chat": {
+    "ctrl-space 1": "dg-nav.view:chat",
+    "ctrl-tab": "dg-tabs.next",
+    "ctrl-shift-tab": "dg-tabs.prev",
+    "ctrl-p": "dg-tabs.quickopen"
   }
 }

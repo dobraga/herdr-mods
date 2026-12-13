@@ -86,6 +86,7 @@ Ids for `dg-nav.view:<id>` and the keys:
 | `prs` | side bar: Git on the PRs chip | `ctrl-space 9` |
 | `changes` | side bar: Git on the Changes chip (dg-changes in Changes mode) | none |
 | `terminals` | main area: terminals; side bar and page tabs untouched | none |
+| `chat` | side bar: agents by project (Chat layout only) | `ctrl-space 1` in the Chat layout |
 
 - A side id (`git` included) also opens a folded side bar and leaves a shown page alone; it never folds. A page id opens its page tab, or shows it again when it is already open. Unknown ids are ignored.
 - `dg-nav.close-page:<page>` closes that page tab. When it was shown, the page tab on its left is shown, else the one on its right, else the terminals (the terminal tab you had).
@@ -108,10 +109,22 @@ In the right-panel layout (`dg-workbench-layout`, the default; Settings > Style 
 - No Spaces pin: the agents list is always visible.
 - The other keys and commands work as in the rail layout. dg-nav finds which layout is shown from its nodes and redraws after a layout switch.
 
+## Third shape: chat
+
+In the Chat layout (`dg-workbench-layout-chat`, Settings > Style > Layout > Chat) the rail is an icon bar for your agents. dg-nav finds it from its nodes: the side bar's stack `sidebar-body` has a child `chat` (the agents by project, `dg-herd`).
+
+- **Icons:** Chat (`ctrl-space 1`, `dg-nav.view:chat`), then Files, Git and Tasks as on the rail. No Spaces, Inbox or page icons: `dg-nav.view:spaces`, `view:inbox` and page ids do nothing here. A click on the picked icon folds the side bar, as on the rail.
+- **Chat badge:** a red count of the blocked agents (published by dg-herd as `herd.blocked`), on the selected machine, or on every machine while none is selected.
+- **Server button** (in place of Add machine, under Settings): two letters (`PC` for this computer, else the first two letters of the machine name), a green dot when that machine is online, and an accent count of the agents waiting on every other machine.
+- **Server popup:** click the button for one row per machine (this computer first, then the others by name), each with `<n> waiting · <m> projects` or `offline` and a green or grey dot, the selected one marked, then **Add machine**. Pick an online machine to show its agents, files, git and tasks: it selects that machine's first space. An offline row does nothing. A click outside closes the popup.
+- **Follows you:** selecting a space on another machine (a row, a tab, a key) switches the server button to that machine. A machine you picked that has no space yet stays selected, so New can open a folder there.
+- The selected machine is the same `space-folders.machine` the Agents, Tasks, PRs, Inbox and status bar mods read. With only this computer known, nothing is filtered.
+
 ## Requirements
 
 - A layout with the nodes above (the tab bar is `dg-tabs`; the panels and pages name `dg-spaces`, `dg-agents`, `dg-workspace-chrome`, `dg-changes`, `dg-prs`, `dg-tasks`, `dg-inbox`, `dg-dashboard`, `dg-usage` and `dg-skills`).
 - No programs, no network and no files of its own (one `localStorage` key, `rail.state`).
-- Side icons come from other mods by path (`workspace-chrome`, `dg-prs` for Git, `dg-tasks`, `dg-inbox`); a missing one leaves the icon blank. The three page icons ship in `mods/dg-nav/icons/`.
+- The Chat layout's side bar names `dg-herd` (the `chat` panel and the Chat badge's count), `dg-changes`, `dg-prs` and `dg-tasks`.
+- Side icons come from other mods by path (`workspace-chrome`, `dg-prs` for Git, `dg-tasks`, `dg-inbox`); a missing one leaves the icon blank. The three page icons and the Chat icon ship in `mods/dg-nav/icons/`.
 
 See [RECIPE.md](RECIPE.md) for how it is built.

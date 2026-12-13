@@ -4,7 +4,7 @@
 #   ./install.sh                 every mod + herdr-tasks (when bun is installed)
 #   ./install.sh dg-tasks dg-inbox   only these mods (herdr-tasks is installed when `dg-tasks` is among them)
 #   ./install.sh --no-tasks      every mod, without the scheduler
-#   ./install.sh --setup         also link our layouts (dg-workbench-layout, the right panel; dg-workbench-layout-rail, the left rail) and their keys, the setup the mods are built for
+#   ./install.sh --setup         also link our layouts (dg-workbench-layout, the right panel; dg-workbench-layout-rail, the left rail; dg-workbench-layout-chat, the Chat layout) and their keys, the setup the mods are built for
 #   ./install.sh --check         report mods not linked and dead links; changes nothing
 #   ./install.sh --uninstall     remove the links (and the herdr-tasks login service)
 #
@@ -100,7 +100,7 @@ link_mod() {
 install_setup() {
   mkdir -p "$home/layouts"
   local lname layout
-  for lname in dg-workbench-layout dg-workbench-layout-rail; do
+  for lname in dg-workbench-layout dg-workbench-layout-rail dg-workbench-layout-chat; do
     layout="$home/layouts/$lname.json"
     if [ -e "$layout" ] && [ ! -L "$layout" ]; then
       local backup="$home/.backups/layouts/$lname.json.$(date +%Y%m%d%H%M%S)"
@@ -110,7 +110,7 @@ install_setup() {
     fi
     ln -sfn "$root/dg-workbench-layout/layouts/$lname.json" "$layout"
   done
-  echo "  linked layouts dg-workbench-layout.json (right panel, default) and dg-workbench-layout-rail.json (left rail; pick one in Herdr's Settings: Ctrl+, then Native settings, Look page, or in dg-settings: Style > Layout)"
+  echo "  linked layouts dg-workbench-layout.json (right panel, default) and dg-workbench-layout-rail.json (left rail), dg-workbench-layout-chat.json (Chat: icon bar, agents by project, the agent's terminal; pick one in Herdr's Settings: Ctrl+, then Native settings, Look page, or in dg-settings: Style > Layout)"
   # the old name of the right panel: drop our link only (a real file of yours stays)
   local old="$home/layouts/dg-workbench-layout-panel.json"
   if [ -L "$old" ]; then
@@ -167,7 +167,7 @@ uninstall_all() {
     fi
   done
   # The layouts go only on a full uninstall: naming some mods must not pull the layout from under the others.
-  for lname in dg-workbench-layout dg-workbench-layout-rail dg-workbench-layout-panel; do
+  for lname in dg-workbench-layout dg-workbench-layout-rail dg-workbench-layout-chat dg-workbench-layout-panel; do
     [ "$named" -eq 0 ] || break
     if ours "$home/layouts/$lname.json"; then
       rm "$home/layouts/$lname.json" && echo "  unlinked layout $lname"

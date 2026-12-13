@@ -16,12 +16,19 @@
 // instead of the rail (no Spaces item: Spaces stays in the left column; Skills is a side there,
 // shown in the panel). The shape is re-read from
 // layout() every 500 ms, so a layout switch that keeps this instance redraws the right one.
+//
+// Chat layout (shapeOf = "chat", `sidebar-body` has a child `chat`): the rail's nodes and drawing
+// with CHAT_ITEMS (Chat, Files, Git, Tasks; Chat carries the blocked-agent pill of shared
+// "herd.blocked"), and the server button in place of Add machine: its popup picks the machine
+// (shared "space-folders.machine", servers.js), and the 500 ms timer follows the active space's
+// machine. In the other shapes dg-nav never writes that key (dg-spaces does).
 
 import { View, div, image, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
-import { theme, run, window, props as blockProps, layout, shared, setShared, nextCommand, checking, focused, updates, appHome, readTextFile, spaces } from "herdr";
+import { v_flex, h_flex, Popup } from "gpui-base";
+import { theme, run, window, props as blockProps, layout, shared, setShared, nextCommand, checking, focused, updates, appHome, readTextFile, spaces, machines } from "herdr";
 import { style, panel } from "./look.js";
-import { CAPS, shapeOf, hiddenOf, visibleItems, initialState, parseCommand, reduce, layoutOps, focusChanged, findNode, stateFromLayout, navView, sameView, tooltipOf, groupOf, inboxBadge, spacesBadge, usageCritical } from "./nav.js";
+import { CAPS, shapeOf, hiddenOf, visibleItems, initialState, parseCommand, reduce, layoutOps, focusChanged, findNode, stateFromLayout, navView, sameView, tooltipOf, groupOf, inboxBadge, spacesBadge, usageCritical, chatBadge } from "./nav.js";
+import { serverChoices, pendingOf, othersPending, pickValue, followFocus, profileList, currentProfile, nextProfile, profileLetters } from "./servers.js";
 
 const WC = "mods/workspace-chrome/";
 const stop = (_e, cx) => cx.stop_propagation();
@@ -36,6 +43,8 @@ const readRail = () => {
 };
 // The active tab of the shown space, the one ctrl-w closes when no page is shown.
 const activeTab = () => spaces().find((sp) => sp.active)?.tabs?.find((tb) => tb.active)?.id ?? null;
+// The selected machine ("" this computer, null no filter); dg-nav writes it in the chat shape only.
+const MACHINE_KEY = "space-folders.machine";
 
 export default class Rail extends View {
   init(_props, cx) {
@@ -82,6 +91,7 @@ export default class Rail extends View {
         cx.notify();
         return;
       }
+      if (this.shape === "chat" && this.chatTick()) cx.notify();
       let cur = this.current();
       if (cur.page !== null) {
         const now = focusNow();
@@ -109,6 +119,45 @@ export default class Rail extends View {
     this.settleUntil = moved ? Date.now() + 1000 : 0;
     this.setState({ ...base, page: null, pages: [], focus: null });
     this.publish(this.state);
+    this.prevMachine = undefined;
+    this.serverOpen = false;
+  }
+
+  // Chat shape, every 500 ms: follow focus (the active space's machine, when it changed since the
+  // previous tick, becomes the selected one; the first tick seeds it), and back to no filter when this
+  // computer is the only choice. True when the key or what the bar draws from changed.
+  chatTick() {
+    const sp = spaces();
+    const choices = serverChoices(machines(), sp);
+    if (choices.length < 2) {
+      this.prevMachine = undefined;
+      if (shared(MACHINE_KEY) != null) setShared(MACHINE_KEY, null);
+    } else {
+      const active = sp.find((x) => x.active);
+      if (active) {
+        const now = active.machine ?? "";
+        const next = followFocus(choices, this.prevMachine, now);
+        this.prevMachine = now;
+        if (next !== undefined && shared(MACHINE_KEY) !== next) setShared(MACHINE_KEY, next);
+      }
+    }
+    const key = JSON.stringify([shared(MACHINE_KEY) ?? null, shared("herd.blocked") ?? null, choices]);
+    if (key === this.chatKey) return false;
+    this.chatKey = key;
+    return true;
+  }
+
+  // A pick in the server popup: an offline (or unknown) machine does nothing; an online one becomes
+  // the selected machine (null with one choice) and its first space in spaces() order is selected.
+  pickServer(name) {
+    const sp = spaces();
+    const choices = serverChoices(machines(), sp);
+    const c = choices.find((x) => x.name === name);
+    if (!c?.online) return;
+    setShared(MACHINE_KEY, pickValue(choices, c.name));
+    const first = sp.find((x) => (x.machine ?? "") === c.name);
+    if (first) run("space.select", { id: first.id });
+    this.serverOpen = false;
   }
 
   // What the window shows now; this.state breaks the Files/Changes tie and keeps git, pages and focus.
@@ -191,6 +240,88 @@ export default class Rail extends View {
       .when(Boolean(extra), (el) => el.child(extra));
   }
 
+  // Chat shape: the 40x40 server button (two letters, a green dot when online, an accent pill with the
+  // blocked agents of every other machine) and, while open, its popup above it: one row per machine,
+  // then Add machine.
+  serverButton(t) {
+    const sel = shared(MACHINE_KEY) ?? null;
+    const blocked = shared("herd.blocked");
+    const choices = serverChoices(machines(), spaces());
+    const curName = sel ?? "";
+    const cur = choices.find((c) => c.name === curName) ?? choices[0];
+    const others = othersPending(blocked, sel);
+    const open = Boolean(this.serverOpen);
+    const trigger = div().id("rail-server").relative().size(40).flex_none().flex().items_center().justify_center()
+      .rounded(style().r(12)).border(1).border_color(open ? t.accent : t.border).bg(open ? t.hover : t.background)
+      .cursor_pointer().hover((s) => s.border_color(t.accent))
+      .text_size(13).font_bold().text_color(t.foreground)
+      .tooltip(`Server: ${cur.label}`)
+      .on_mouse_move((e) => { this.serverRect = e.bounds; })
+      .on_mouse_down("left", stop)
+      .on_click((_e, cx) => {
+        // Before its bounds are known, a press on the button while open was already a close.
+        if (Date.now() - (this.serverClosedAt ?? 0) < 400) return;
+        this.serverOpen = !open;
+        cx.notify();
+      })
+      .child(cur.letters)
+      .when(cur.online, (el) => el.child(div().absolute().right(-3).bottom(-3).size(9).rounded(5).bg(t.ansi2)))
+      .when(others > 0, (el) => el.child(div().absolute().top(-5).right(-5).min_w(14).h(14).px(3).rounded(style().r(7)).bg(t.accent)
+        .flex().items_center().justify_center().text_size(9.5).font_semibold().text_color(t.background).child(String(others))));
+    const row = (id, tileText, title, sub, dot, on, action) => h_flex().id(id).h(44).px(10).gap(10).items_center().rounded(style().r(8))
+      .cursor_pointer().when(on, (el) => el.bg(t.selected ?? t.hover)).hover((s) => s.bg(t.hover))
+      .on_mouse_down("left", stop)
+      .on_click((_e, cx) => { action(); cx.notify(); })
+      .child(div().size(28).flex_none().flex().items_center().justify_center().rounded(style().r(8)).border(1).border_color(t.border)
+        .text_size(11).font_bold().text_color(t.foreground).child(tileText))
+      .child(v_flex().flex_1().min_w(0)
+        .child(div().truncate().text_size(13).font_semibold().text_color(t.foreground).child(title))
+        .when(Boolean(sub), (el) => el.child(div().truncate().text_size(11).text_color(t.muted).child(sub))))
+      .when(Boolean(dot), (el) => el.child(div().size(8).flex_none().rounded(4).bg(dot)));
+    const rows = choices.map((c) => row(`server-${c.name || "local"}`, c.letters, c.label,
+      c.online ? `${pendingOf(blocked, c.name)} waiting · ${c.projects} projects` : "offline",
+      c.online ? t.ansi2 : t.dim, c.name === curName,
+      () => this.pickServer(c.name)));
+    const card = v_flex().id("server-popup").w(240).p(6).gap(2).bg(t.background).border(1).border_color(t.border).rounded(style().r(10))
+      .text_color(t.foreground)
+      .on_mouse_down_out((e, cx) => {
+        // A press on the button itself is the button's click (it toggles).
+        const r = this.serverRect, p = e?.position;
+        if (r && p && p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height) return;
+        this.serverOpen = false;
+        this.serverClosedAt = Date.now();
+        cx.notify();
+      })
+      .children(rows)
+      .child(div().h(1).my(4).bg(t.border))
+      .child(row("server-add", "+", "Add machine", "", null, false, () => { this.serverOpen = false; run("mod.open", { name: "machine-add" }); }));
+    return Popup.new("server-anchor", trigger).anchor("bottom_left")
+      .when(open, (el) => el.content(card));
+  }
+
+  // Chat shape: the profile switcher above the server button. A click cycles through the profiles
+  // (shared "space-folders.profile", the key dg-spaces writes; dg-herd filters its list by it). There is no "all": none picked means the first.
+  profileButton(t) {
+    const profiles = profileList(shared("space-folders"), shared(MACHINE_KEY) || null);
+    const saved = shared("space-folders.profile") ?? (localStorage.getItem("space-folders.profile") || null);
+    const cur = currentProfile(profiles, saved);
+    if (cur !== shared("space-folders.profile")) setShared("space-folders.profile", cur);
+    const tip = `Profile: ${profiles.find((p) => p.id === cur)?.name ?? cur}`;
+    return div().id("rail-profile").size(40).flex_none().flex().items_center().justify_center()
+      .rounded(style().r(12)).border(1).border_color(t.border).bg(t.background)
+      .cursor_pointer().hover((s) => s.border_color(t.accent))
+      .text_size(11).font_bold().text_color(t.accent)
+      .tooltip(tip)
+      .on_mouse_down("left", stop)
+      .on_click((_e, cx) => {
+        const next = nextProfile(profiles, cur);
+        localStorage.setItem("space-folders.profile", next ?? "");
+        setShared("space-folders.profile", next);
+        cx.notify();
+      })
+      .child(profileLetters(profiles, cur));
+  }
+
   footButton(t, id, icon, tip, action, extra) {
     return div().id(`foot-${id}`).relative().w(36).h(32).flex_none().flex().items_center().justify_center().rounded(5)
       .cursor_pointer().text_color(t.muted).hover((s) => s.text_color(t.foreground).bg(t.hover))
@@ -224,6 +355,7 @@ export default class Rail extends View {
     const counts = {
       spaces: spacesBadge(shared("agents.attention"), cur),
       inbox: inboxBadge(shared("inbox.count")),
+      chat: this.shape === "chat" ? chatBadge(shared("herd.blocked"), shared(MACHINE_KEY) ?? null) : 0,
     };
     const usageHot = usageCritical(shared("status.signals"));
     const dot = (color) => div().absolute().top(9).right(10).size(7).rounded(4).bg(color);
@@ -238,7 +370,8 @@ export default class Rail extends View {
         .children(visibleItems("panel", hidden).map((i) => this.stripIcon(t, i, cur, badgeOf(i.id))));
     }
 
-    const shown = visibleItems("rail", hidden);
+    const chat = this.shape === "chat";
+    const shown = visibleItems(chat ? "chat" : "rail", hidden);
     const items = (kind) => shown.filter((i) => i.kind === kind).map((i) => this.icon(t, i, cur, badgeOf(i.id)));
     const sides = items("side");
     const pages = items("page");
@@ -251,6 +384,8 @@ export default class Rail extends View {
       .child(div().flex_1())
       .child(this.button(t, "settings", WC + "settings.svg", "Settings (Ctrl+,)", () => run("mod.open", { name: "dg-settings" }),
         updates().app.ready ? dot(t.accent) : null))
-      .child(this.button(t, "machine", WC + "plus.svg", "Add machine", () => run("mod.open", { name: "machine-add" })));
+      .when(chat, (el) => el.child(div().flex_none().flex().justify_center().pb(6).child(this.profileButton(t))))
+      .child(chat ? this.serverButton(t)
+        : this.button(t, "machine", WC + "plus.svg", "Add machine", () => run("mod.open", { name: "machine-add" })));
   }
 }

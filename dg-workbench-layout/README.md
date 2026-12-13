@@ -4,13 +4,13 @@ Spaces, agents, files and git beside your terminals.
 
 ![Workbench: Spaces and agents on the left, terminals in the middle, a tools panel and a status bar](preview.png)
 
-Working on several projects with several agents means a lot of windows. Workbench is a Herdr layout that puts them in one place: your spaces and running agents, the tools for the folder you are in, your terminals, and a status bar. It comes in two shapes, a left icon rail and a right tools panel, both built from the `dg-*` mods of this repo.
+Working on several projects with several agents means a lot of windows. Workbench is a Herdr layout that puts them in one place: your spaces and running agents, the tools for the folder you are in, your terminals, and a status bar. It comes in three shapes, a left icon rail, a right tools panel and a Chat layout (an icon bar, your agents by project and the agent's own terminal), both built from the `dg-*` mods of this repo.
 
 ## Highlights
 
 - **Every project and agent in view.** The Spaces panel groups your spaces in folders and lists the running agents by urgency.
 - **Tools for the folder you are in.** Files, Git (changes, history and PRs), Tasks and Inbox follow the focused terminal.
-- **Two shapes, one switch.** Choose the left icon rail or the right tools panel in Settings, Style.
+- **Three shapes, one switch.** Choose the left icon rail, the right tools panel or the Chat layout in Settings, Style.
 - **Pages as tabs.** Dashboard, Usage and Skills open as page tabs under the tab bar, and a terminal brings you back.
 - **One status bar.** Branch, PR and CI state, agent count, usage, system load and listening ports sit along the bottom.
 - **Keys for everything.** `ctrl-space 1` to `8` open the rail's views and `ctrl-space 0` folds the side bar.
@@ -67,3 +67,13 @@ This links every `dg-*` mod into `~/.config/herdr-app/mods/`, links the layout a
 - Written against Herdr 0.1.10 layouts.
 
 See [RECIPE.md](RECIPE.md) for how it is built.
+
+## Chat layout
+
+`dg-workbench-layout-chat` (`layouts/dg-workbench-layout-chat.json`) reuses the rail's window, status bar and terminal pane and changes what surrounds them:
+
+- **Icon bar** (`dg-nav`, 44 px): Chat, Files, Git and Tasks, then Settings and a server switcher.
+- **Left panel** (300 px, 220 to 480): Chat (`dg-herd`, your agents grouped by project and ranked by urgency), Files and Git's changes (`dg-changes`), PRs (`dg-prs`) and Tasks (`dg-tasks`).
+- **Centre:** the active agent's header (`dg-herd`), the tab bar (`dg-tabs`, whose + opens the `dg-herd` new-agent popover), then the agent's real terminal pane.
+- **Bottom:** the status bar (`dg-status-bar`) and Ports (`dg-ports`).
+- **Keys:** `ctrl-space 1` Chat, `ctrl-tab` and `ctrl-shift-tab` next and previous tab, `ctrl-p` Quick Open.

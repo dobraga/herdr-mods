@@ -1,14 +1,16 @@
 // The rail model, pure (tested in Node): which items the rail lists, the state they drive and the
 // layout commands that reach it. main.js draws the rail and runs the commands.
 //
-// Two layout shapes (shapeOf): `rail` (the icon rail at the left, the side bar `sidebar` with its
-// stack `sidebar-body`) and `panel` (Spaces fixed at the left, an icon strip `nav` in the tab bar,
-// the tools in the right panel `panel` with its stack `panel-body`). The model is the same; SHAPES
-// names the stack, the node that folds and the side ids of each. Every function defaults to `rail`.
+// Three layout shapes (shapeOf): `rail` (the icon rail at the left, the side bar `sidebar` with its
+// stack `sidebar-body`), `panel` (Spaces fixed at the left, an icon strip `nav` in the tab bar,
+// the tools in the right panel `panel` with its stack `panel-body`) and `chat` (the rail's nodes,
+// with the agents by project, dg-herd, as the side bar's `chat` panel and no pages). The model is
+// the same; SHAPES names the stack, the node that folds and the side ids of each. Every function
+// defaults to `rail`.
 //
 // State: { side, git, page, pages, collapsed, focus }.
 // - side: the side panel shown in the side bar (spaces, files, changes, prs, tasks, inbox; skills
-//   in `panel`, where it sits in the right panel and is no page). Files
+//   in `panel`, where it sits in the right panel and is no page; chat in `chat`). Files
 //   and Changes share one panel (`changes`, the one dg-changes); the layout can't tell them apart,
 //   so the rail keeps which of the two was picked.
 // - git: the last Git side id (changes or prs); the Git icon and `view:git` open it.
@@ -36,6 +38,12 @@ export const SIDE_IDS = ["spaces", "files", "changes", "prs", "tasks", "inbox"];
 export const GIT_IDS = ["changes", "prs"];
 export const PAGE_IDS = ITEMS.filter((i) => i.kind === "page").map((i) => i.id);
 export const itemOf = (id) => ITEMS.find((i) => i.id === id) ?? null;
+// The chat shape's items (not in ITEMS, so the rail, the strip and Settings' switches are unchanged):
+// Chat, then Files, Git and Tasks as on the rail.
+export const CHAT_ITEMS = [
+  { id: "chat", label: "Chat", kind: "side", key: 1, icon: "mods/dg-nav/icons/chat.svg" },
+  ...ITEMS.filter((i) => ["files", "git", "tasks"].includes(i.id)),
+];
 
 // The rail item a side id belongs to: `git` for changes and prs, else the side itself.
 export const groupOf = (side) => (GIT_IDS.includes(side) ? "git" : side);
@@ -49,26 +57,32 @@ export const DEFAULT_WIDTH = 280;
 // Per shape: the stack that shows a side id, the node that folds, the side ids it can show and the
 // page ids it opens under the tab bar. In `panel` Spaces is not a side (it never leaves the left
 // column), so `panel-body` has no `spaces`; Skills is a side there (the last child of `panel-body`),
-// not a page.
+// not a page. `chat` uses the rail's nodes; its side bar has no `spaces` or `inbox` and it opens
+// no page (page ids, `view:spaces` and `view:inbox` are ignored there).
 export const SHAPES = {
   rail: { stack: "sidebar-body", fold: "sidebar", sides: SIDE_IDS, pages: PAGE_IDS },
   panel: { stack: "panel-body", fold: "panel", sides: ["files", "changes", "prs", "tasks", "inbox", "skills"], pages: ["dashboard", "usage"] },
+  chat: { stack: "sidebar-body", fold: "sidebar", sides: ["chat", "files", "changes", "prs", "tasks"], pages: [] },
 };
-const shapeKey = (shape) => (shape === "panel" ? "panel" : "rail");
+const shapeKey = (shape) => (shape === "panel" || shape === "chat" ? shape : "rail");
 
 // The page ids a shape opens in `views` (Skills is one only on the rail).
 export function pagesOf(shape = "rail") {
   return SHAPES[shapeKey(shape)].pages;
 }
 
-// `panel` when the tree has the panel stack and the strip node, else `rail` (any other tree).
+// `panel` when the tree has the panel stack and the strip node, else `chat` when `sidebar-body` has
+// a child `chat`, else `rail` (any other tree).
 export function shapeOf(tree) {
-  return findNode(tree, "panel-body") && findNode(tree, "nav") ? "panel" : "rail";
+  if (findNode(tree, "panel-body") && findNode(tree, "nav")) return "panel";
+  const body = findNode(tree, "sidebar-body");
+  return (body?.children ?? []).some((c) => c?.id === "chat") ? "chat" : "rail";
 }
 
 // The items a shape draws: all of them on the rail, all but Spaces on the strip, where Skills is
-// a side (it opens in the panel).
+// a side (it opens in the panel), CHAT_ITEMS in `chat`.
 export function itemsOf(shape = "rail") {
+  if (shapeKey(shape) === "chat") return CHAT_ITEMS;
   if (shapeKey(shape) !== "panel") return ITEMS;
   return ITEMS.filter((i) => i.id !== "spaces").map((i) => (i.id === "skills" ? { ...i, kind: "side" } : i));
 }
@@ -89,10 +103,10 @@ export const STRIP_WIDTH = 264;
 // The `sidebar-body` child that shows a side id.
 export const panelOf = (id) => (id === "files" ? "changes" : id);
 
-// `panel` starts on Changes with the panel folded (the layout file hides it).
+// `panel` starts on Changes with the panel folded (the layout file hides it); `chat` on Chat, open.
 export const initialState = (shape = "rail") => (shapeKey(shape) === "panel"
   ? { side: "changes", git: "changes", page: null, pages: [], collapsed: true, focus: null }
-  : { side: "spaces", git: "changes", page: null, pages: [], collapsed: false, focus: null });
+  : { side: shapeKey(shape) === "chat" ? "chat" : "spaces", git: "changes", page: null, pages: [], collapsed: false, focus: null });
 
 // A command from nextCommand() or run("dg-nav.<cmd>") as an action; null when it is none.
 // `close` is resolved by main.js (the shown page's close-page, else the active terminal tab).
@@ -255,3 +269,10 @@ export function spacesBadge(attention, state) {
   return seen ? 0 : n(attention?.count);
 }
 export const usageCritical = (signals) => Array.isArray(signals?.usage) && signals.usage.some((u) => u?.level === "critical");
+// Chat (chat shape): the blocked agents of shared("herd.blocked") ({"": n, vps: m}, from dg-herd);
+// `sel` (space-folders.machine) null sums every machine, else that machine's count.
+export function chatBadge(map, sel) {
+  if (!map || typeof map !== "object") return 0;
+  if (sel == null) return Object.values(map).reduce((sum, v) => sum + n(v), 0);
+  return n(map[sel]);
+}

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   ITEMS, SIDE_IDS, PAGE_IDS, CAPS, panelOf, groupOf, initialState, parseCommand, reduce, layoutOps,
   focusChanged, stateFromLayout, navView, sameView, tooltipOf, itemOf, inboxBadge, spacesBadge, usageCritical,
-  SHAPES, shapeOf, itemsOf, STRIP_WIDTH, pagesOf, hiddenOf, visibleItems,
+  SHAPES, shapeOf, itemsOf, STRIP_WIDTH, pagesOf, hiddenOf, visibleItems, CHAT_ITEMS, chatBadge,
 } from "../mods/dg-nav/nav.js";
 
 const S = (over = {}) => ({ ...initialState(), ...over });
@@ -538,4 +538,76 @@ test("rail defaults: reduce, layoutOps and stateFromLayout give what they did be
   assert.deepEqual(layoutOps(S({ collapsed: true }), S(), CAPS, "rail"), [["layout.show", { id: "sidebar" }]]);
   assert.deepEqual(stateFromLayout(tree({ body: "prs" }), null, "rail"), stateFromLayout(tree({ body: "prs" })));
   assert.equal(stateFromLayout(tree({ body: "nosuch" })).side, "spaces");
+});
+
+// The chat layout: the rail's nodes, `sidebar-body` with a `chat` child, no pages.
+const chatTree = ({ body = "chat", views = "terminals", hidden = false } = {}) => ({
+  id: "root", children: [
+    { id: "rail" },
+    { id: "sidebar", hidden, children: [{ id: "sidebar-body", active: body, children: [{ id: "chat" }, { id: "changes" }, { id: "prs" }, { id: "tasks" }] }] },
+    { id: "work", children: [{ id: "views", active: views, children: [{ id: "terminals" }] }] },
+  ],
+});
+const C = (over = {}) => ({ ...initialState("chat"), ...over });
+
+test("chat: shapeOf gives chat for sidebar-body > chat; a chat node elsewhere is still rail", () => {
+  assert.equal(shapeOf(chatTree()), "chat");
+  assert.equal(shapeOf({ id: "root", children: [{ id: "x", children: [{ id: "chat" }] }, { id: "sidebar-body", children: [] }] }), "rail");
+});
+
+test("chat: SHAPES.chat, itemsOf chat ids chat, files, git, tasks; Chat icon and key 1", () => {
+  assert.deepEqual(SHAPES.chat, { stack: "sidebar-body", fold: "sidebar", sides: ["chat", "files", "changes", "prs", "tasks"], pages: [] });
+  assert.equal(itemsOf("chat"), CHAT_ITEMS);
+  assert.deepEqual(itemsOf("chat").map((i) => i.id), ["chat", "files", "git", "tasks"]);
+  assert.deepEqual(CHAT_ITEMS[0], { id: "chat", label: "Chat", kind: "side", key: 1, icon: "mods/dg-nav/icons/chat.svg" });
+  assert.ok(!ITEMS.some((i) => i.id === "chat"));
+  assert.deepEqual(visibleItems("chat", ["git"]).map((i) => i.id), ["chat", "files", "tasks"]);
+  assert.deepEqual(pagesOf("chat"), []);
+});
+
+test("chat: initialState is Chat, open; panelOf leaves chat as is", () => {
+  assert.deepEqual(initialState("chat"), { side: "chat", git: "changes", page: null, pages: [], collapsed: false, focus: null });
+  assert.equal(panelOf("chat"), "chat");
+});
+
+test("chat: view:files selects changes in sidebar-body; view:chat comes back", () => {
+  const a = reduce(C(), { type: "view", id: "files" }, "chat");
+  assert.equal(a.side, "files");
+  assert.deepEqual(layoutOps(C(), a, CAPS, "chat"), [["layout.select", { stack: "sidebar-body", child: "changes" }]]);
+  const b = reduce(a, { type: "view", id: "chat" }, "chat");
+  assert.equal(b.side, "chat");
+  assert.deepEqual(layoutOps(a, b, CAPS, "chat"), [["layout.select", { stack: "sidebar-body", child: "chat" }]]);
+});
+
+test("chat: view:usage, view:ports, view:spaces and view:inbox change nothing", () => {
+  const s = C({ side: "tasks" });
+  for (const id of ["usage", "skills", "ports", "spaces", "inbox"]) {
+    assert.equal(reduce(s, { type: "view", id }, "chat"), s, id);
+    assert.equal(reduce(s, { type: "click", id }, "chat"), s, id);
+  }
+});
+
+test("chat: a click on Chat with Chat shown folds the side bar", () => {
+  const a = reduce(C(), { type: "click", id: "chat" }, "chat");
+  assert.equal(a.collapsed, true);
+  assert.deepEqual(layoutOps(C(), a, CAPS, "chat"), [["layout.hide", { id: "sidebar" }]]);
+});
+
+test("chat: stateFromLayout reads chat, Files over Changes from prev, and a views pick as Terminals", () => {
+  assert.equal(stateFromLayout(chatTree()).side, "chat");
+  assert.equal(stateFromLayout(chatTree({ body: "changes" }), { side: "files" }).side, "files");
+  assert.equal(stateFromLayout(chatTree({ body: "nosuch" }), { side: "spaces" }).side, "chat");
+  assert.equal(stateFromLayout(chatTree({ views: "usage" })).page, null);
+  assert.equal(stateFromLayout(chatTree({ hidden: true })).collapsed, true);
+});
+
+test("chatBadge: sel null sums every machine; a named sel is that machine's count", () => {
+  const map = { "": 2, vps: 3 };
+  assert.equal(chatBadge(map, null), 5);
+  assert.equal(chatBadge(map, undefined), 5);
+  assert.equal(chatBadge(map, "vps"), 3);
+  assert.equal(chatBadge(map, ""), 2);
+  assert.equal(chatBadge(map, "lab"), 0);
+  assert.equal(chatBadge(undefined, null), 0);
+  assert.equal(chatBadge({ "": -1, vps: "x" }, null), 0);
 });

@@ -1134,8 +1134,8 @@ export default class SettingsCustom extends View {
         this.row(
           t,
           "Layout",
-          shape ? "Right panel (the default): Spaces on the left, tools in a panel on the right. Left rail: every tool on the left." : "Only in the dg-workbench layouts",
-          shape ? segmented(t, "st-style-layout", [{ value: "rail", label: "Left rail" }, { value: "panel", label: "Right panel" }], shape, pickLayout) : div(),
+          shape ? "Right panel (the default): Spaces on the left, tools in a panel on the right. Left rail: every tool on the left. Chat: an icon bar, your agents by project, the agent's terminal in the centre." : "Only in the dg-workbench layouts",
+          shape ? segmented(t, "st-style-layout", [{ value: "rail", label: "Left rail" }, { value: "panel", label: "Right panel" }, { value: "chat", label: "Chat" }], shape, pickLayout) : div(),
         ),
       ]),
       this.group(t, "st-style-nav", "Rail and strip", NAV_ITEMS.map((i) =>

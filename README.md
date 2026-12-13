@@ -4,7 +4,7 @@ Run all your projects, agents, files, Git changes and pull requests from one [He
 
 ![The left-rail layout (dg-workbench-layout-rail): spaces in folders, agents by urgency, an icon rail with a side bar and a status bar](dg-workbench-layout/preview.png)
 
-**What you get.** The default layout, `dg-workbench-layout`, keeps Spaces on the left and puts the tools in a right panel, with the nav as a strip in the tab bar. The left-rail layout, `dg-workbench-layout-rail`, swaps that for an icon rail that switches a resizable side bar (spaces in folders, every running agent ranked by urgency, Files, Git, Tasks and Inbox), with Dashboard, Usage and Skills as closable page tabs. Both add a file viewer and editor and a status bar with branch, PR and CI state.
+**What you get.** The default layout, `dg-workbench-layout`, keeps Spaces on the left and puts the tools in a right panel, with the nav as a strip in the tab bar. The left-rail layout, `dg-workbench-layout-rail`, swaps that for an icon rail that switches a resizable side bar (spaces in folders, every running agent ranked by urgency, Files, Git, Tasks and Inbox), with Dashboard, Usage and Skills as closable page tabs. The Chat layout, `dg-workbench-layout-chat`, is a third shape: an icon bar, your agents listed by project (`dg-herd`) and the agent's own terminal in the centre. All three add a file viewer and editor and a status bar with branch, PR and CI state.
 
 [Install](#install) · [The layout](#the-layout) · [Mods](#whats-here) · [Tour](#the-tour) · [Development](#development)
 
@@ -24,6 +24,7 @@ Each mod is a top-level folder with a `README.md` (everything it does), a `RECIP
 | [`dg-skills`](dg-skills/README.md) | See every skill, MCP server and plugin your agents have here |
 | [`dg-tasks`](dg-tasks/README.md) | Run and schedule the work of your project from one panel |
 | [`dg-tabs`](dg-tabs/README.md) | See every tab and what its agent is doing |
+| [`dg-herd`](dg-herd/README.md) | Your agents by project in a Chat list, with the active agent's header above its terminal |
 | [`dg-nav`](dg-nav/README.md) | Switch panels and open full pages from one slim icon column |
 | [`dg-usage`](dg-usage/README.md) | See your plan limits and what Claude sessions cost |
 | [`dg-dashboard`](dg-dashboard/README.md) | Read every agent's conversation and answer it from one chat page |
@@ -120,7 +121,7 @@ Mods (`<name>/mods/<name>/`) are symlinked into `~/.config/herdr-app/mods/`, so 
 
 ### The layout
 
-The mods are built for [dg-workbench-layout](dg-workbench-layout/README.md). After `./install.sh --setup`, pick `dg-workbench-layout` in Herdr's own Settings, on its Look page (Ctrl+, then Native settings). `./install.sh --setup` also links `dg-workbench-layout-rail` (an icon rail with a side bar); `dg-workbench-layout` (Spaces on the left, the tools in a right panel) is the default and Settings > Style > Layout switches between them. If you already have a `keys.json`, merge `dg-workbench-layout/keys.json` into it by hand. `setup/` and `tools/sync-layout.sh` keep that folder in step with the dotfiles repo, which owns the default layout and `keys.json` (the rail layout lives in this repo).
+The mods are built for [dg-workbench-layout](dg-workbench-layout/README.md). After `./install.sh --setup`, pick `dg-workbench-layout` in Herdr's own Settings, on its Look page (Ctrl+, then Native settings). `./install.sh --setup` also links `dg-workbench-layout-rail` (an icon rail with a side bar) and `dg-workbench-layout-chat` (the Chat layout, see below); `dg-workbench-layout` (Spaces on the left, the tools in a right panel) is the default and Settings > Style > Layout switches between them. If you already have a `keys.json`, merge `dg-workbench-layout/keys.json` into it by hand. `setup/` and `tools/sync-layout.sh` keep that folder in step with the dotfiles repo, which owns the default layout and `keys.json` (the rail layout lives in this repo).
 
 ### The Tasks scheduler
 
@@ -139,6 +140,10 @@ A remote added with `hc machine add` needs a few things for each panel to follow
 - Tasks, Inbox task runs and skills consolidation: `herdr-tasks` there. Clone herdr-mods on the remote and run `./install.sh dg-tasks` (needs bun).
 - Skills maintenance: `~/.claude/hooks/skill_usage.py` there.
 - Fallback: each panel names what is missing and on which machine. An unreachable machine shows the error.
+
+### Chat layout
+
+`dg-workbench-layout-chat` is the third layout: a 44 px icon bar (`dg-nav`, with a server switcher at the bottom), a left panel with your agents grouped by project (`dg-herd`, plus Git, PRs and Tasks), and in the centre a header for the active agent (`dg-herd`), the tab bar and the agent's real terminal pane, with the status bar and Ports under it. The tab bar's + opens the new-agent popover of `dg-herd`. Keys: `ctrl-space 1` opens the Chat list, `ctrl-tab` and `ctrl-shift-tab` switch tabs, `ctrl-p` is Quick Open. Pick it in Settings > Style > Layout or in Herdr's Look settings.
 
 ## Repository layout
 
