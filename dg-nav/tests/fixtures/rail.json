@@ -122,6 +122,13 @@
               "content": {
                 "mod": "dg-inbox"
               }
+            },
+            {
+              "id": "notes",
+              "type": "block",
+              "content": {
+                "mod": "dg-notes"
+              }
             }
           ]
         }

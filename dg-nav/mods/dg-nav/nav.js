@@ -35,12 +35,13 @@ export const ITEMS = [
   { id: "git", label: "Git", kind: "side", key: 3, icon: "mods/dg-prs/pull-request.svg" },
   { id: "tasks", label: "Tasks", kind: "side", key: 4, icon: "mods/dg-tasks/tasks.svg" },
   { id: "inbox", label: "Inbox", kind: "side", key: 5, icon: "mods/dg-inbox/inbox.svg" },
+  { id: "notes", label: "Notes", kind: "side", key: "n", icon: "mods/dg-notes/notes.svg" },
   { id: "dashboard", label: "Dashboard", kind: "page", key: 6, icon: "mods/dg-nav/icons/dashboard.svg" },
   { id: "usage", label: "Usage", kind: "page", key: 7, icon: "mods/dg-nav/icons/usage.svg" },
   { id: "skills", label: "Skills", kind: "page", key: 8, icon: "mods/dg-nav/icons/skills.svg" },
 ];
 // The values of `side`: what the side bar can show.
-export const SIDE_IDS = ["spaces", "files", "changes", "prs", "tasks", "inbox"];
+export const SIDE_IDS = ["spaces", "files", "changes", "prs", "tasks", "inbox", "notes"];
 export const GIT_IDS = ["changes", "prs"];
 export const PAGE_IDS = ITEMS.filter((i) => i.kind === "page").map((i) => i.id);
 export const itemOf = (id) => ITEMS.find((i) => i.id === id) ?? null;
@@ -67,7 +68,7 @@ export const DEFAULT_WIDTH = 280;
 // no page (page ids, `view:spaces` and `view:inbox` are ignored there).
 export const SHAPES = {
   rail: { stack: "sidebar-body", fold: "sidebar", sides: SIDE_IDS, pages: PAGE_IDS },
-  panel: { stack: "panel-body", fold: "panel", sides: ["files", "changes", "prs", "tasks", "inbox", "skills"], pages: ["dashboard", "usage"] },
+  panel: { stack: "panel-body", fold: "panel", sides: ["files", "changes", "prs", "tasks", "inbox", "notes", "skills"], pages: ["dashboard", "usage"] },
   chat: { stack: "sidebar-body", fold: "sidebar", sides: ["chat", "files", "changes", "prs", "tasks"], pages: [] },
 };
 const shapeKey = (shape) => (shape === "panel" || shape === "chat" ? shape : "rail");
@@ -76,7 +77,7 @@ const shapeKey = (shape) => (shape === "panel" || shape === "chat" ? shape : "ra
 
 // The home list's node ids, and the panel blocks that may sit in a side bar or in `views`.
 const HOME_IDS = ["spaces", "chat"];
-const BLOCK_IDS = ["changes", "prs", "tasks", "inbox", "skills"];
+const BLOCK_IDS = ["changes", "prs", "tasks", "inbox", "notes", "skills"];
 
 // The ids of the ancestors of the first node `id` (document order), or null when absent.
 function pathOf(node, id, path = []) {
@@ -127,7 +128,7 @@ export function featuresOf(tree) {
     const slot = slotIn(pathOf(tree, id));
     if (slot && slot !== "page") where[id] = slot;
   }
-  const sides = ["files", "git", "tasks", "inbox", "skills"].filter((id) => (id === "files" ? where.changes
+  const sides = ["files", "git", "tasks", "inbox", "notes", "skills"].filter((id) => (id === "files" ? where.changes
     : id === "git" ? where.changes || where.prs : where[id]));
   const pages = PAGE_IDS.filter((id) => slotIn(pathOf(tree, id)) === "page");
   const leftStart = findNode(tree, "sidebar")?.hidden === true ? "hide" : "show";
@@ -183,7 +184,7 @@ function sideIds(f) {
   const ids = [];
   if (f.where.home?.stack) ids.push(f.home);
   if (f.where.changes) ids.push("files", "changes");
-  for (const id of ["prs", "tasks", "inbox", "skills"]) if (f.where[id]) ids.push(id);
+  for (const id of ["prs", "tasks", "inbox", "notes", "skills"]) if (f.where[id]) ids.push(id);
   return ids;
 }
 
@@ -250,8 +251,8 @@ export function hiddenOf(raw) {
 export function visibleItems(shape = "rail", hidden = []) {
   return itemsOf(shape).filter((i) => !hidden.includes(i.id));
 }
-// The strip's width in the tab bar: 7 items of 36 px plus 6 px padding each side.
-export const STRIP_WIDTH = 264;
+// The strip's width in the tab bar: 8 items of 36 px plus 6 px padding each side.
+export const STRIP_WIDTH = 300;
 
 // The `sidebar-body` child that shows a side id.
 export const panelOf = (id) => (id === "files" ? "changes" : id);

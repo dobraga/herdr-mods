@@ -25,7 +25,7 @@ function* combinations() {
                       for (const skills of ["left", "right", "main", "off"])
                         for (const usage of ["main", "off"])
                           for (const dashboard of ["main", "off"])
-                            yield { nav, list, header, selector, buttons, leftStart, place: { home, git, tasks, inbox, skills, usage, dashboard } };
+                            yield { nav, list, header, selector, buttons, leftStart, place: { home, git, tasks, inbox, notes: "right", skills, usage, dashboard } };
 }
 
 test("constants", () => {
@@ -114,6 +114,19 @@ test("every placement is a valid tree", () => {
   for (const o of combinations()) checkTree(compose(o), JSON.stringify(o));
 });
 
+test("notes placements round-trip and build valid trees", () => {
+  for (const nav of ["rail", "railR", "top", "off"])
+    for (const list of ["spaces", "chat"])
+      for (const home of ["left", "right"])
+        for (const leftStart of ["show", "hide"])
+          for (const notes of ["left", "right", "off"]) {
+            const o = { nav, list, header: true, selector: "top", buttons: "rail", leftStart, place: { home, git: "right", tasks: "right", inbox: "right", notes, skills: "right", usage: "main", dashboard: "off" } };
+            const tree = compose(o);
+            checkTree(tree, JSON.stringify(o));
+            assert.deepEqual(optionsOf(tree), normalize(o));
+          }
+});
+
 test("repair rules", () => {
   assert.deepEqual(normalize(null), PRESETS.workbench);
   assert.deepEqual(normalize({}), PRESETS.workbench);
@@ -139,6 +152,8 @@ test("repair rules", () => {
   assert.equal(normalize({ place: { git: "main" } }).place.git, "left");
   assert.equal(normalize({ place: { tasks: "main" } }).place.tasks, "left");
   assert.equal(normalize({ place: { inbox: "main" } }).place.inbox, "left");
+  assert.equal(normalize({ place: { notes: "main" } }).place.notes, "left");
+  assert.equal(normalize({ place: { notes: "x" } }).place.notes, "right");
   assert.equal(normalize({ place: { skills: "main" } }).place.skills, "main");
   // (d) the rail placements need a column
   for (const nav of ["top", "off"]) {
@@ -155,8 +170,9 @@ test("repair rules", () => {
   assert.equal(normalize({ header: "no" }).header, true);
   assert.equal(normalize({ header: false }).header, false);
   // (f) hidden left side bar with nothing on the left shows
-  const allRight = { home: "right", git: "right", tasks: "right", inbox: "right", skills: "right" };
+  const allRight = { home: "right", git: "right", tasks: "right", inbox: "right", notes: "right", skills: "right" };
   assert.equal(normalize({ leftStart: "hide", place: allRight }).leftStart, "show");
+  assert.equal(normalize({ leftStart: "hide", place: { ...allRight, notes: "left" } }).leftStart, "hide");
   assert.equal(normalize({ leftStart: "hide", place: { ...allRight, tasks: "left" } }).leftStart, "hide");
   assert.equal(normalize({ leftStart: "hide" }).leftStart, "hide");
   // normalize is idempotent and does not mutate

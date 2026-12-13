@@ -17,6 +17,7 @@ Each mod is a top-level folder with a `README.md` (everything it does), a `RECIP
 | [`dg-spaces`](dg-spaces/README.md) | Group your spaces into colored folders and filter them by profile |
 | [`dg-agents`](dg-agents/README.md) | See every running agent and which one needs you |
 | [`dg-inbox`](dg-inbox/README.md) | One ranked list of everything that needs you |
+| [`dg-notes`](dg-notes/README.md) | Per-space raw Markdown notes in the sidebar, with auto-save and one-click File View opening |
 | [`dg-files`](dg-files/README.md) | Browse the folder you work in as a tree beside your terminals |
 | [`dg-file-view`](dg-file-view/README.md) | Open any file in Herdr and see it the right way |
 | [`dg-changes`](dg-changes/README.md) | Stage, commit and push your Git changes without leaving Herdr |

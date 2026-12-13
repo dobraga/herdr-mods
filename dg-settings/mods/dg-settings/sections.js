@@ -4,7 +4,7 @@
 export const NAV_GROUPS = [
   { label: "ACCOUNT", ids: ["git"] },
   { label: "APPEARANCE & ORGANIZATION", ids: ["style", "spaces", "chat"] },
-  { label: "DAILY WORK", ids: ["files", "tasks", "inbox", "sessions"] },
+  { label: "DAILY WORK", ids: ["files", "tasks", "inbox", "notes", "sessions"] },
   { label: "STATUS BAR", ids: ["usage"] },
 ];
 

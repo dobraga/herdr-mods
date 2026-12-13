@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 const read = (mod) => readFileSync(new URL(`../../${mod}/mods/${mod}/look.js`, import.meta.url), "utf8");
 const src = read("dg-changes");
 
-for (const mod of ["dg-skills", "dg-inbox", "dg-prs", "dg-nav", "dg-workspace-chrome", "dg-tasks", "dg-agents", "dg-dashboard", "dg-herd"]) {
+for (const mod of ["dg-skills", "dg-inbox", "dg-notes", "dg-prs", "dg-nav", "dg-workspace-chrome", "dg-tasks", "dg-agents", "dg-dashboard", "dg-herd"]) {
   test(`${mod} keeps an identical copy of dg-changes look.js`, () => {
     expect(read(mod)).toBe(src);
   });

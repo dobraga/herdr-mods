@@ -13,6 +13,7 @@ export const NAV_ITEMS = [
   { id: "git", label: "Git", key: 3 },
   { id: "tasks", label: "Tasks", key: 4 },
   { id: "inbox", label: "Inbox", key: 5 },
+  { id: "notes", label: "Notes", key: "n" },
   { id: "dashboard", label: "Dashboard", key: 6 },
   { id: "usage", label: "Usage", key: 7 },
   { id: "skills", label: "Skills", key: 8 },

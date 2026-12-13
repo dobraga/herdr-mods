@@ -18,15 +18,16 @@ const tree = ({ body = "spaces", views = "terminals", hidden = false } = {}) => 
   ],
 });
 
-test("ITEMS: five side items (Git groups Changes and PRs) then three pages, keys 1..8, each with an icon", () => {
-  assert.deepEqual(ITEMS.map((i) => i.id), ["spaces", "files", "git", "tasks", "inbox", "dashboard", "usage", "skills"]);
-  assert.deepEqual(SIDE_IDS, ["spaces", "files", "changes", "prs", "tasks", "inbox"]);
+test("ITEMS: six side items (Git groups Changes and PRs) then three pages, keys 1..5, n, 6..8, each with an icon", () => {
+  assert.deepEqual(ITEMS.map((i) => i.id), ["spaces", "files", "git", "tasks", "inbox", "notes", "dashboard", "usage", "skills"]);
+  assert.deepEqual(SIDE_IDS, ["spaces", "files", "changes", "prs", "tasks", "inbox", "notes"]);
   assert.deepEqual(PAGE_IDS, ["dashboard", "usage", "skills"]);
-  assert.deepEqual(ITEMS.map((i) => i.key), [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.deepEqual(ITEMS.map((i) => i.key), [1, 2, 3, 4, 5, "n", 6, 7, 8]);
   for (const i of ITEMS) assert.ok(i.label && i.icon, i.id);
   for (const id of PAGE_IDS) assert.equal(itemOf(id).icon, `mods/dg-nav/icons/${id}.svg`);
   assert.equal(itemOf("git").icon, "mods/dg-prs/pull-request.svg");
   assert.equal(itemOf("git").kind, "side");
+  assert.equal(tooltipOf(itemOf("notes")), "Notes (Ctrl+Space n)");
 });
 
 test("groupOf: changes and prs are Git; the others are themselves", () => {
@@ -411,13 +412,13 @@ test("shapeOf: panel with panel-body and nav; rail otherwise", () => {
   assert.equal(shapeOf({ id: "root", children: [{ id: "panel", children: [{ id: "panel-body" }] }] }), "rail");
 });
 
-test("SHAPES, itemsOf and STRIP_WIDTH: the strip has 7 items without Spaces", () => {
+test("SHAPES, itemsOf and STRIP_WIDTH: the strip has 8 items without Spaces", () => {
   assert.deepEqual(SHAPES.rail, { stack: "sidebar-body", fold: "sidebar", sides: SIDE_IDS, pages: PAGE_IDS });
-  assert.deepEqual(SHAPES.panel, { stack: "panel-body", fold: "panel", sides: ["files", "changes", "prs", "tasks", "inbox", "skills"], pages: ["dashboard", "usage"] });
+  assert.deepEqual(SHAPES.panel, { stack: "panel-body", fold: "panel", sides: ["files", "changes", "prs", "tasks", "inbox", "notes", "skills"], pages: ["dashboard", "usage"] });
   assert.equal(itemsOf("rail"), ITEMS);
   assert.equal(itemsOf(), ITEMS);
-  assert.deepEqual(itemsOf("panel").map((i) => i.id), ["files", "git", "tasks", "inbox", "dashboard", "usage", "skills"]);
-  assert.equal(STRIP_WIDTH, 264);
+  assert.deepEqual(itemsOf("panel").map((i) => i.id), ["files", "git", "tasks", "inbox", "notes", "dashboard", "usage", "skills"]);
+  assert.equal(STRIP_WIDTH, 300);
   assert.equal(STRIP_WIDTH, itemsOf("panel").length * 36 + 2 * 6);
 });
 
@@ -483,9 +484,22 @@ test("panel: Skills is a side; pagesOf per shape; itemsOf panel turns Skills int
   assert.deepEqual(pagesOf("panel"), ["dashboard", "usage"]);
   assert.equal(pagesOf(), PAGE_IDS);
   assert.equal(pagesOf("rail"), PAGE_IDS);
-  assert.deepEqual(itemsOf("panel").map((i) => i.id), ["files", "git", "tasks", "inbox", "dashboard", "usage", "skills"]);
+  assert.deepEqual(itemsOf("panel").map((i) => i.id), ["files", "git", "tasks", "inbox", "notes", "dashboard", "usage", "skills"]);
   assert.equal(itemsOf("panel").find((i) => i.id === "skills").kind, "side");
   assert.equal(itemOf("skills").kind, "page");
+});
+
+test("panel: view:notes opens the panel on Notes; a second Notes click folds it", () => {
+  const a = reduce(P(), { type: "view", id: "notes" }, "panel");
+  assert.equal(a.side, "notes");
+  assert.equal(a.collapsed, false);
+  assert.deepEqual(layoutOps(P(), a, CAPS, "panel"), [
+    ["layout.select", { stack: "panel-body", child: "notes" }],
+    ["layout.show", { id: "panel" }],
+  ]);
+  const b = reduce(a, { type: "click", id: "notes" }, "panel");
+  assert.equal(b.collapsed, true);
+  assert.deepEqual(layoutOps(a, b, CAPS, "panel"), [["layout.hide", { id: "panel" }]]);
 });
 
 test("panel: view:skills opens the panel on Skills, no page; a second Skills click folds it", () => {
@@ -522,8 +536,8 @@ test("edge: stateFromLayout reads Skills as a panel side; a rail prev side skill
 
 test("hiddenOf and visibleItems: ids from style.settings.navHidden, in ITEMS order", () => {
   assert.deepEqual(hiddenOf({ navHidden: ["usage", "spaces"] }), ["spaces", "usage"]);
-  assert.equal(visibleItems("panel", ["skills"]).length, 6);
-  assert.deepEqual(visibleItems("rail", ["git", "usage"]).map((i) => i.id), ["spaces", "files", "tasks", "inbox", "dashboard", "skills"]);
+  assert.equal(visibleItems("panel", ["skills"]).length, 7);
+  assert.deepEqual(visibleItems("rail", ["git", "usage"]).map((i) => i.id), ["spaces", "files", "tasks", "inbox", "notes", "dashboard", "skills"]);
 });
 
 test("edge: hiddenOf of nothing, a non-array or unknown ids is []; visibleItems rail with none hidden is ITEMS", () => {
@@ -782,7 +796,7 @@ test("view:chat and view:spaces both open the home list", () => {
 
 test("an item placed off is not shown", () => {
   const f = featuresOf(compose(placed("rail", {}, { inbox: "off", usage: "off" })));
-  assert.deepEqual(itemsOf(f).map((i) => i.id), ["spaces", "files", "git", "tasks", "dashboard", "skills"]);
+  assert.deepEqual(itemsOf(f).map((i) => i.id), ["spaces", "files", "git", "tasks", "notes", "dashboard", "skills"]);
   assert.equal(f.where.inbox, undefined);
   // edge: its view: command leaves the state unchanged.
   const s = { ...initialState(f), side: "tasks" };
@@ -793,7 +807,7 @@ test("an item placed off is not shown", () => {
   assert.equal(reduce(s, { type: "view", id: "skills" }, chat), s);
   // No icons: no item is drawn, the keys still open the panels.
   const off = featuresOf(compose(placed("rail", { nav: "off" })));
-  assert.deepEqual(itemsOf(off).map((i) => i.id), ["files", "git", "tasks", "inbox", "dashboard", "usage", "skills"]);
+  assert.deepEqual(itemsOf(off).map((i) => i.id), ["files", "git", "tasks", "inbox", "notes", "dashboard", "usage", "skills"]);
   assert.equal(reduce(initialState(off), { type: "view", id: "tasks" }, off).side, "tasks");
 });
 

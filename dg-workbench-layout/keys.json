@@ -53,6 +53,7 @@
     "ctrl-space 3": "dg-nav.view:git",
     "ctrl-space 4": "dg-nav.view:tasks",
     "ctrl-space 5": "dg-nav.view:inbox",
+    "ctrl-space n": "dg-nav.view:notes",
     "ctrl-space 6": "dg-nav.view:dashboard",
     "ctrl-space 7": "dg-nav.view:usage",
     "ctrl-space 8": "dg-nav.view:skills",

@@ -6,7 +6,7 @@
 // Placements:
 //   { nav: "rail" | "railR" | "top" | "off", list: "spaces" | "chat", header: boolean,
 //     selector: "top" | "foot" | "rail", buttons: "foot" | "rail", leftStart: "show" | "hide",
-//     place: { home, git, tasks, inbox, skills, usage, dashboard } }
+//     place: { home, git, tasks, inbox, notes, skills, usage, dashboard } }
 // `selector` places the server and profile pickers, `buttons` Settings and Add machine. An old
 // `switcher` key ("rail" | "head" | "foot" | "sidebar") still reads: normalize turns it into the two.
 // The fragments below are copied from today's setup/main-folders*.json (the fixtures in
@@ -27,6 +27,7 @@ export const PANELS = {
   git: ["left", "right", "off"],
   tasks: ["left", "right", "off"],
   inbox: ["left", "right", "off"],
+  notes: ["left", "right", "off"],
   skills: ["left", "right", "main", "off"],
   usage: ["main", "off"],
   dashboard: ["main", "off"],
@@ -35,15 +36,15 @@ export const PANELS = {
 export const PRESETS = {
   workbench: {
     nav: "railR", list: "spaces", header: true, selector: "top", buttons: "rail", leftStart: "show",
-    place: { home: "left", git: "right", tasks: "right", inbox: "right", skills: "right", usage: "main", dashboard: "off" },
+    place: { home: "left", git: "right", tasks: "right", inbox: "right", notes: "right", skills: "right", usage: "main", dashboard: "off" },
   },
   rail: {
     nav: "rail", list: "spaces", header: true, selector: "top", buttons: "rail", leftStart: "show",
-    place: { home: "left", git: "left", tasks: "left", inbox: "left", skills: "main", usage: "main", dashboard: "main" },
+    place: { home: "left", git: "left", tasks: "left", inbox: "left", notes: "left", skills: "main", usage: "main", dashboard: "main" },
   },
   chat: {
     nav: "rail", list: "chat", header: false, selector: "rail", buttons: "rail", leftStart: "show",
-    place: { home: "left", git: "left", tasks: "left", inbox: "off", skills: "off", usage: "off", dashboard: "off" },
+    place: { home: "left", git: "left", tasks: "left", inbox: "off", notes: "off", skills: "off", usage: "off", dashboard: "off" },
   },
 };
 
@@ -82,11 +83,12 @@ export function normalize(raw) {
     git: side(rp.git, d.place.git),
     tasks: side(rp.tasks, d.place.tasks),
     inbox: side(rp.inbox, d.place.inbox),
+    notes: side(rp.notes, d.place.notes),
     skills: pick(rp.skills, PANELS.skills, d.place.skills),
     usage: pick(rp.usage, ["main", "off"], "main"),
     dashboard: pick(rp.dashboard, ["main", "off"], d.place.dashboard),
   };
-  const anyLeft = [place.home, place.git, place.tasks, place.inbox, place.skills].includes("left");
+  const anyLeft = [place.home, place.git, place.tasks, place.inbox, place.notes, place.skills].includes("left");
   if (leftStart === "hide" && !anyLeft) leftStart = "show";
   return { nav, list, header, selector, buttons, leftStart, place };
 }
@@ -158,7 +160,7 @@ const SIDEBAR_HEAD = {
 };
 
 const NAV = {
-  id: "nav", type: "block", size: { px: 264 }, window_drag: true,
+  id: "nav", type: "block", size: { px: 300 }, window_drag: true,
   content: { mod: "dg-nav" },
 };
 
@@ -199,7 +201,7 @@ const STATUS_ROW = {
 };
 
 const MODS = {
-  changes: "dg-changes", prs: "dg-prs", tasks: "dg-tasks", inbox: "dg-inbox", skills: "dg-skills",
+  changes: "dg-changes", prs: "dg-prs", tasks: "dg-tasks", inbox: "dg-inbox", notes: "dg-notes", skills: "dg-skills",
   usage: "dg-usage", dashboard: "dg-dashboard",
 };
 const panelBlock = (id) => ({ id, type: "block", content: { mod: MODS[id] } });
@@ -225,6 +227,7 @@ function sideBar(o, side, home) {
   if (pl.git === side) nodes.push(panelBlock("changes"), panelBlock("prs"));
   if (pl.tasks === side) nodes.push(panelBlock("tasks"));
   if (pl.inbox === side) nodes.push(panelBlock("inbox"));
+  if (pl.notes === side) nodes.push(panelBlock("notes"));
   if (pl.skills === side) nodes.push(panelBlock("skills"));
   if (!nodes.length) return null;
   const isHome = pl.home === side;
@@ -399,6 +402,7 @@ export function optionsOf(tree) {
       git: slotOf(tree, ["changes"]),
       tasks: slotOf(tree, ["tasks"]),
       inbox: slotOf(tree, ["inbox"]),
+      notes: slotOf(tree, ["notes"]),
       skills: slotOf(tree, ["skills"]),
       usage: slotOf(tree, ["usage"]),
       dashboard: slotOf(tree, ["dashboard"]),

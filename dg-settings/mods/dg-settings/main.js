@@ -37,6 +37,7 @@ const SECTIONS = [
   { id: "files", title: "Files & Explorer", icon: WC + "files.svg", about: "Folder tree, file tabs, the Diff view and ignored names" },
   { id: "tasks", title: "Tasks", icon: "mods/dg-tasks/tasks.svg", about: "Time limit, catch-up and notifications of runs" },
   { id: "inbox", title: "Inbox", icon: "mods/dg-inbox/inbox.svg", about: "Asks, the detection model and what the Inbox lists" },
+  { id: "notes", title: "Notes", icon: "mods/dg-notes/notes.svg", about: "Folder where per-space Markdown notes are saved" },
   { id: "sessions", title: "Sessions", icon: WC + "terminal.svg", about: "Resume and hibernate Claude sessions" },
   { id: "usage", title: "Status bar", icon: WC + "panel-bottom.svg", about: "What the bottom bar shows, how often it samples, and live ports" },
 ];
@@ -84,6 +85,11 @@ export default class SettingsCustom extends View {
     this.accentCustom = false;
     this.styleError = null;
 
+    this.notesDirInput = InputState.new({ placeholder: "~/.config/herdr-app/data/notes/spaces" });
+    this.notesDirInput.on("submit", (_e, cx) => this.saveNotesDir(cx));
+    this.notesSettings = { dir: "" };
+    this.notesError = null;
+
     this.chatState = { enabled: true, cliIntercept: true };
     this.chatBusy = false;
     this.chatStatus = null;
@@ -109,6 +115,7 @@ export default class SettingsCustom extends View {
     this.handle.focus();
     if (id === "git") this.profilesCtrl.ensureLoaded(cx);
     if (id === "inbox") { this.ensureInboxInputs(); cx.spawn(async (cx) => { await this.loadInboxSettings(); cx.notify(); }); }
+    if (id === "notes") cx.spawn(async (cx) => { await this.loadNotesSettings(); cx.notify(); });
     if (id === "sessions") cx.spawn(async (cx) => { await this.loadSessionsSettings(); cx.notify(); });
     if (id === "tasks") cx.spawn(async (cx) => { await this.loadTasksSettings(); cx.notify(); });
     if (id === "usage") cx.spawn(async (cx) => { await this.loadUsageSettings(); await this.loadPortsSettings(); cx.notify(); });
@@ -455,6 +462,83 @@ export default class SettingsCustom extends View {
         this.row(t, "Keep seen and dismissed", "How long the Inbox remembers what you handled.", segmented(t, "st-inbox-ret", [7, 14, 30, 90].map((d) => ({ value: d, label: `${d} days` })), get("retentionDays", 14), (v, cx) => this.updateInbox((o) => set(o, "retentionDays", v), cx))),
       ]),
     ], { error: this.inboxError, footer: `Settings file: ${this.inboxSettingsFile()}` });
+  }
+
+  // Notes ----------------------------------------------------------------
+
+  notesSettingsFile() {
+    return `${appHome()}/data/notes/settings.json`;
+  }
+
+  async loadNotesSettings() {
+    this.notesError = null;
+    try {
+      const raw = JSON.parse((await readTextFile(this.notesSettingsFile())) || "{}") ?? {};
+      const dir = typeof raw?.dir === "string" ? raw.dir.trim() : "";
+      this.notesSettings = { dir };
+      this.notesDirInput.set_value(dir);
+      setShared("notes.settings", this.notesSettings);
+    } catch (e) {
+      this.notesSettings = { dir: "" };
+      this.notesDirInput.set_value("");
+      this.notesError = String(e?.message ?? e);
+    }
+  }
+
+  saveNotesDir(cx) {
+    const dir = String(this.notesDirInput.value() ?? "").trim();
+    const next = { dir };
+    this.notesSettings = next;
+    this.notesError = null;
+    setShared("notes.settings", next);
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        await fs.mkdir(`${appHome()}/data/notes`, { recursive: true });
+        await writeJsonGuarded(this.notesSettingsFile(), next);
+        notify({ title: "Notes folder saved", body: dir || "Default (~/.config/herdr-app/data/notes/spaces)", level: "info" });
+      } catch (e) {
+        this.notesError = String(e?.message ?? e);
+        notify({ title: "Failed to save Notes settings", body: this.notesError, level: "error" });
+      } finally {
+        cx.notify();
+      }
+    });
+  }
+
+  resetNotesDir(cx) {
+    this.notesDirInput.set_value("");
+    this.saveNotesDir(cx);
+  }
+
+  notesTab(t) {
+    const hasCustom = Boolean(this.notesSettings?.dir);
+    return this.page(t, "notes", [
+      this.group(t, "st-notes-storage", "Storage", [
+        this.row(
+          t,
+          "Notes folder",
+          "Where per-space .md notes are saved. Leave empty for ~/.config/herdr-app/data/notes/spaces.",
+          h_flex()
+            .gap(8)
+            .items_center()
+            .child(
+              div()
+                .flex_none()
+                .w(260)
+                .h(28)
+                .px(8)
+                .rounded(7)
+                .border_1()
+                .border_color(t.border)
+                .bg(t.background)
+                .child(Input.new(this.notesDirInput).w_full().h_full().text_size(12.5).text_color(t.foreground)),
+            )
+            .child(button(t, "st-notes-save", "Save", (cx) => this.saveNotesDir(cx), { kind: "accent" }))
+            .when(hasCustom, (el) => el.child(button(t, "st-notes-reset", "Reset", (cx) => this.resetNotesDir(cx)))),
+        ),
+      ]),
+    ], { error: this.notesError, footer: `Settings file: ${this.notesSettingsFile()}` });
   }
 
   // Sessions -------------------------------------------------------------
@@ -1180,6 +1264,7 @@ export default class SettingsCustom extends View {
         placeRow("git", "Files and Git", LR),
         placeRow("tasks", "Tasks", LR),
         placeRow("inbox", "Inbox", LR),
+        placeRow("notes", "Notes", LR),
         placeRow("skills", "Skills", [["left", "Left"], ["right", "Right"], ["main", "Centre"], ["off", "Off"]]),
         placeRow("usage", "Usage", [["main", "Centre"], ["off", "Off"]]),
         placeRow("dashboard", "Dashboard", [["main", "Centre"], ["off", "Off"]]),
@@ -1343,7 +1428,9 @@ export default class SettingsCustom extends View {
                               ? this.tasksTab(t)
                               : this.section === "inbox"
                                 ? this.inboxTab(t)
-                                : this.section === "spaces"
+                                : this.section === "notes"
+                                  ? this.notesTab(t)
+                                  : this.section === "spaces"
                                   ? this.spacesTab(t)
                                   : this.section === "style"
                                     ? this.styleTab(t)

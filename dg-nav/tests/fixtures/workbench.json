@@ -207,6 +207,13 @@
                       }
                     },
                     {
+                      "id": "notes",
+                      "type": "block",
+                      "content": {
+                        "mod": "dg-notes"
+                      }
+                    },
+                    {
                       "id": "skills",
                       "type": "block",
                       "content": {

@@ -23,11 +23,12 @@ test("keys: layout:main-folders and layout:dg-workbench-layout are the only layo
   assert.equal(read("dg-workbench-layout/keys.json"), mapped);
 });
 
-test("keys: ctrl-space 1..8 in rail order, 9 is Git on PRs, 0 folds the side bar, no Terminals key", () => {
+test("keys: ctrl-space 1..8 and n in rail order, 9 is Git on PRs, 0 folds the side bar, no Terminals key", () => {
   ITEMS.forEach((item) => assert.equal(keys.global[`ctrl-space ${item.key}`], `dg-nav.view:${item.id}`));
-  assert.deepEqual(ITEMS.map((i) => i.key), [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.deepEqual(ITEMS.map((i) => i.key), [1, 2, 3, 4, 5, "n", 6, 7, 8]);
   assert.equal(keys.global["ctrl-space 1"], "dg-nav.view:spaces");
   assert.equal(keys.global["ctrl-space 3"], "dg-nav.view:git");
+  assert.equal(keys.global["ctrl-space n"], "dg-nav.view:notes");
   assert.equal(keys.global["ctrl-space 9"], "dg-nav.view:prs");
   assert.equal(keys.global["ctrl-space 0"], "dg-nav.toggle-side");
   assert.ok(!Object.values(keys.global).includes("dg-nav.view:terminals"));

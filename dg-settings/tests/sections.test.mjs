@@ -7,9 +7,9 @@ const flat = NAV_GROUPS.flatMap((g) => g.ids);
 
 test("NAV_GROUPS labels and ids", () => {
   assert.deepEqual(NAV_GROUPS.map((g) => g.label), ["ACCOUNT", "APPEARANCE & ORGANIZATION", "DAILY WORK", "STATUS BAR"]);
-  assert.deepEqual(NAV_GROUPS.map((g) => g.ids), [["git"], ["style", "spaces", "chat"], ["files", "tasks", "inbox", "sessions"], ["usage"]]);
-  assert.equal(flat.length, 9);
-  assert.equal(new Set(flat).size, 9);
+  assert.deepEqual(NAV_GROUPS.map((g) => g.ids), [["git"], ["style", "spaces", "chat"], ["files", "tasks", "inbox", "notes", "sessions"], ["usage"]]);
+  assert.equal(flat.length, 10);
+  assert.equal(new Set(flat).size, 10);
   assert.ok(!flat.includes("ports"));
 });
 
