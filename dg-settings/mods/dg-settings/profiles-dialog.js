@@ -4,7 +4,8 @@ import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
 import { appHome, closeOverlay, exec, home, props, readTextFile, setShared, shared, theme, checking } from "herdr";
 import * as fs from "fs/promises";
 import { onOf, pythonRunner, sh, writeOn, STAGE_DIR } from "./machine-io.js";
-import { profilesOn, machineLabel, mergeSpaceFolders } from "./machine.js";
+import { profilesOn, machineLabel, mergeSpaceFolders, foldersOf } from "./machine.js";
+import { segmented } from "./look.js";
 
 const SPACE_FOLDERS_FILE = "~/.config/herdr-space-folders.json";
 const DEFAULT_PROFILES = [
@@ -75,6 +76,7 @@ export class ProfilesDialogController {
     this.embedded = Boolean(options?.embedded);
     this.helperPath = `${appHome()}/mods/dg-prs/forge-helper.py`;
     this.machine = onOf(shared("space-folders.machine"));
+    this.tab = ["profiles", "accounts", "notifications"].includes(options?.tab) ? options.tab : "profiles";
     this.helpers = {};
     this.loaded = false;
     this.loading = !checking() && !options?.deferLoad;
@@ -905,7 +907,7 @@ export class ProfilesDialogController {
           .flex_1()
           .min_h(0)
           // Left profile rail
-          .child(
+          .when(this.tab !== "notifications", (elr) => elr.child(
             v_flex()
               .w(this.embedded ? 164 : 188)
               .flex_none()
@@ -965,14 +967,20 @@ export class ProfilesDialogController {
                   .on_click((_e, cx) => this.createProfile(cx))
                   .child("+")
                   .child("New profile"),
-              ),
+              )),
           )
           // Right scrollable editor
           .child(
+            v_flex().flex_1().min_w(0).h_full()
+            .child(
+              h_flex().flex_none().px(16).pt(12).pb(4).child(
+                segmented(t, "prof-tab", [{ value: "profiles", label: "Profiles" }, { value: "accounts", label: "Accounts" }, { value: "notifications", label: "Notifications" }], this.tab, (v, cx) => { this.tab = v; this.confirmDelete = false; cx.notify(); }),
+              ),
+            )
+            .child(
             div()
               .flex_1()
-              .min_w(0)
-              .h_full()
+              .min_h(0)
               .relative()
               .child(
                 v_flex()
@@ -984,29 +992,55 @@ export class ProfilesDialogController {
                   .gap(14)
                   .when(Boolean(this.machine), (el) => el.child(div().text_size(11).text_color(t.dim).child(`Profiles and accounts of ${machineLabel(this.machine)}`)))
                   .when(this.loading, (el) => el.child(div().text_size(12).text_color(t.dim).child("Loading configuration…")))
-                  // Profile name + delete + auto-detect
-                  .child(
+                  // Profile name + delete (Profiles tab)
+                  .when(this.tab === "profiles", (el) => el.child(
                     v_flex()
-                      .gap(8)
+                      .gap(4)
                       .child(
                         h_flex()
                           .gap(8)
                           .items_end()
                           .child(div().flex_1().min_w(0).child(field("Profile name", this.nameInput)))
-                          .when(!this.confirmDelete, (el) =>
-                            el.child(
+                          .when(!this.confirmDelete, (el2) =>
+                            el2.child(
                               btn("dlg-prof-del", "Delete", false, (_e, cx) => {
                                 this.confirmDelete = true;
                                 cx.notify();
                               }, this.profiles.length <= 1),
                             ),
                           )
-                          .when(this.confirmDelete, (el) =>
-                            el
+                          .when(this.confirmDelete, (el2) =>
+                            el2
                               .child(btn("dlg-prof-del-confirm", "Confirm delete", false, (_e, cx) => this.deleteSelectedProfile(cx)))
                               .child(btn("dlg-prof-del-cancel", "Cancel", false, (_e, cx) => { this.confirmDelete = false; cx.notify(); })),
                           ),
                       )
+                      .when(Boolean(prof), (el2) => el2.child(div().text_size(11).text_color(t.dim).child(`ID: ${prof.id}`))),
+                  ))
+                  // Space folders (Profiles tab, read-only)
+                  .when(this.tab === "profiles", (el) => {
+                    const folders = foldersOf(shared("space-folders")?.[this.machine ?? ""], this.selectedId, this.profiles[0]?.id ?? "personal");
+                    return el.child(
+                      v_flex()
+                        .p(12)
+                        .gap(8)
+                        .rounded(9)
+                        .bg(t.chrome)
+                        .border_1()
+                        .border_color(t.border)
+                        .child(div().text_size(13).font_semibold().child("Space folders"))
+                        .when(folders.length === 0, (e2) => e2.child(div().text_size(11.5).text_color(t.dim).child("No folders for this profile. Folders with no profile count for the first profile; assign them in Spaces.")))
+                        .children(folders.map((f) =>
+                          h_flex().gap(8).items_center().min_w(0)
+                            .child(div().flex_none().text_size(12).child(f.name))
+                            .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(f.path)),
+                        )),
+                    );
+                  })
+                  // Auto-detect (Accounts tab)
+                  .when(this.tab === "accounts", (el) => el.child(
+                    v_flex()
+                      .gap(8)
                       .child(
                         h_flex()
                           .gap(8)
@@ -1019,13 +1053,10 @@ export class ProfilesDialogController {
                               (_e, cx) => this.autoDetect(cx),
                               this.detecting,
                             ),
-                          )
-                          .when(Boolean(prof), (el) =>
-                            el.child(div().text_size(11).text_color(t.dim).child(`ID: ${prof.id}`)),
                           ),
                       )
-                      .when(Boolean(this.detectBanner), (el) =>
-                        el.child(
+                      .when(Boolean(this.detectBanner), (e2) =>
+                        e2.child(
                           div()
                             .p(8)
                             .rounded(6)
@@ -1037,9 +1068,9 @@ export class ProfilesDialogController {
                             .child(this.detectBanner),
                         ),
                       ),
-                  )
+                  ))
                   // GitHub card (100% gh CLI multi-account)
-                  .child(
+                  .when(this.tab === "accounts", (el) => el.child(
                     v_flex()
                       .p(12)
                       .gap(10)
@@ -1286,9 +1317,9 @@ export class ProfilesDialogController {
                           )
                           .when(Boolean(this.ghTestResult), (e2) => e2.child(testBadge(this.ghTestResult)));
                       }),
-                  )
+                  ))
                   // Bitbucket Cloud card
-                  .child(
+                  .when(this.tab === "accounts", (el) => el.child(
                     v_flex()
                       .p(12)
                       .gap(10)
@@ -1441,9 +1472,9 @@ export class ProfilesDialogController {
                           )
                           .when(Boolean(this.bbTestResult), (e2) => e2.child(testBadge(this.bbTestResult))),
                       ),
-                  )
+                  ))
                   // Global Sync & Notifications card
-                  .child(
+                  .when(this.tab === "notifications", (el) => el.child(
                     v_flex()
                       .p(12)
                       .gap(10)
@@ -1487,9 +1518,10 @@ export class ProfilesDialogController {
                               .child(chip("notif-req", "Review requests", this.notifications.reviewRequests, (_e, cx) => { this.notifications.reviewRequests = !this.notifications.reviewRequests; cx.notify(); })),
                           ),
                       ),
-                  ),
+                  )),
               )
               .child(Scrollbar.vertical("prof-editor-scroll").absolute().inset_0()),
+            ),
           ),
       )
       // Footer

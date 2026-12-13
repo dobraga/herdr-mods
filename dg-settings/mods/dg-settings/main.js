@@ -24,21 +24,21 @@ import { ProfilesDialogController } from "./profiles-dialog.js";
 import { onOf, readOn, writeOn } from "./machine-io.js";
 import { profilesOn, machineLabel } from "./machine.js";
 import { WC, tint, tile, header, segmented, pill, caption, cardRow, button, styleOf } from "./look.js";
-import { normalize, optionsOf, presetOf, layoutText, PRESETS, LAYOUT_NAME } from "./compose.js";
+import { normalize, optionsOf, layoutText, LAYOUT_NAME } from "./compose.js";
 import { cleanStyle, STYLE_KEYS, isHex, parseSettingsText, withAccent, THEMES, themeOf } from "./style.js";
 import { STATIC_MODELS, listsModels, shape, baseOf, pickModel as pickModelFor, pickEffort as pickEffortFor, effortOf, levelsOf } from "./agent-models.js";
+import { NAV_GROUPS, sectionOf, profilesTabFor } from "./sections.js";
 
 const SECTIONS = [
+  { id: "git", title: "Profiles & Accounts", icon: "mods/dg-prs/pull-request.svg", about: "Profiles, their GitHub and Bitbucket accounts, sync and alerts" },
+  { id: "style", title: "Layout & Style", icon: "frame/settings/palette.svg", about: "Window layout, and the corners, density, header and accent of every panel" },
+  { id: "spaces", title: "Spaces", icon: WC + "sidebar.svg", about: "How the space sidebar is listed" },
+  { id: "chat", title: "Herdr Chat", icon: "frame/welcome/messages.svg", about: "Native chat for AI agents and the Ctrl+T key" },
   { id: "files", title: "Files & Explorer", icon: WC + "files.svg", about: "Folder tree, file tabs, the Diff view and ignored names" },
-  { id: "usage", title: "Status bar", icon: WC + "panel-bottom.svg", about: "What the bottom bar shows and how often it samples" },
-  { id: "ports", title: "Ports", icon: "mods/dg-ports/plug.svg", about: "Live ports of your spaces in the status bar" },
   { id: "tasks", title: "Tasks", icon: "mods/dg-tasks/tasks.svg", about: "Time limit, catch-up and notifications of runs" },
   { id: "inbox", title: "Inbox", icon: "mods/dg-inbox/inbox.svg", about: "Asks, the detection model and what the Inbox lists" },
   { id: "sessions", title: "Sessions", icon: WC + "terminal.svg", about: "Resume and hibernate Claude sessions" },
-  { id: "spaces", title: "Spaces", icon: WC + "sidebar.svg", about: "How the space sidebar is listed" },
-  { id: "style", title: "Style", icon: "frame/settings/palette.svg", about: "Corners, density, header and accent of every panel" },
-  { id: "chat", title: "Herdr Chat", icon: "frame/welcome/messages.svg", about: "Native chat for AI agents and the Ctrl+T key" },
-  { id: "git", title: "GitHub & Bitbucket", icon: "mods/dg-prs/pull-request.svg" },
+  { id: "usage", title: "Status bar", icon: WC + "panel-bottom.svg", about: "What the bottom bar shows, how often it samples, and live ports" },
 ];
 
 // Rows of one card, a 1 px divider between them (none after the last).
@@ -66,8 +66,7 @@ async function writeJsonGuarded(file, value, merge) {
 export default class SettingsCustom extends View {
   init(_props, cx) {
     const p = props() ?? {};
-    const asked = p.section;
-    this.section = SECTIONS.some((s) => s.id === asked) ? asked : "files";
+    this.section = sectionOf(p.section);
     this.ignoreInput = InputState.new({ placeholder: "Add a name or glob and press Enter: node_modules, *.pyc" });
     this.ignoreInput.on("change", (_e, cx) => {
       if (this.ignoreInput.value().includes(",")) this.addIgnored(cx);
@@ -93,6 +92,7 @@ export default class SettingsCustom extends View {
     this.profilesCtrl = new ProfilesDialogController(cx, {
       embedded: true,
       selectProfile: p.selectProfile,
+      tab: profilesTabFor(p.section),
       deferLoad: this.section !== "git",
     });
 
@@ -110,9 +110,8 @@ export default class SettingsCustom extends View {
     if (id === "git") this.profilesCtrl.ensureLoaded(cx);
     if (id === "inbox") { this.ensureInboxInputs(); cx.spawn(async (cx) => { await this.loadInboxSettings(); cx.notify(); }); }
     if (id === "sessions") cx.spawn(async (cx) => { await this.loadSessionsSettings(); cx.notify(); });
-    if (id === "ports") cx.spawn(async (cx) => { await this.loadPortsSettings(); cx.notify(); });
     if (id === "tasks") cx.spawn(async (cx) => { await this.loadTasksSettings(); cx.notify(); });
-    if (id === "usage") cx.spawn(async (cx) => { await this.loadUsageSettings(); cx.notify(); });
+    if (id === "usage") cx.spawn(async (cx) => { await this.loadUsageSettings(); await this.loadPortsSettings(); cx.notify(); });
     if (id === "files") cx.spawn(async (cx) => { await this.loadFilesSettings(); cx.notify(); });
     if (id === "chat") cx.spawn(async (cx) => { await this.loadChatState(); cx.notify(); });
     if (id === "spaces") cx.spawn(async (cx) => { await this.loadSpacesSettings(); cx.notify(); });
@@ -247,7 +246,8 @@ export default class SettingsCustom extends View {
           this.row(t, "Folder scan every", "How often the Disk card re-measures the biggest folders in your home (slow du, about 40s). Runs only while the popup is open, independent of the refresh above.", diskIntervals),
         ),
       ]),
-    ], { error: this.usageError, footer: `Settings file: ${this.usageSettingsFile()} · applied on the next usage refresh` });
+          this.portsGroup(t),
+    ], { error: this.usageError ?? this.portsError, footer: `Settings files: ${this.usageSettingsFile()} (applied on the next usage refresh) · Ports: ${this.portsSettingsFile()}` });
   }
 
   filesSettingsFile() {
@@ -558,17 +558,15 @@ export default class SettingsCustom extends View {
       .child(div().w_full().h(28).px(8).rounded(6).border_1().border_color(t.border).bg(t.background).child(Input.new(this.portsIgnoreInput).w_full().h_full().text_size(12.5).text_color(t.foreground)));
   }
 
-  portsTab(t) {
+  portsGroup(t) {
     const on = this.portsRaw?.enabled !== false;
     const every = [2, 4, 10].includes(this.portsRaw?.interval) ? this.portsRaw.interval : 4;
     const ignore = Array.isArray(this.portsRaw?.ignore) ? this.portsRaw.ignore.map(String) : [];
-    return this.page(t, "ports", [
-      this.group(t, "st-ports", "Live ports", [
-        this.row(t, "Show live ports", "A plug button at the right end of the status bar counts the TCP ports listening in your spaces; click it for the list, Open in browser and Stop. Off: no scanning and no button.", this.toggle(t, "st-ports-on", on, (_e, cx) => this.updatePorts((o) => { o.enabled = !on; }, cx))),
-        div().w_full().opacity(on ? 1 : 0.55).child(this.row(t, "Scan every", "How often the ports are listed while the window is active.", segmented(t, "st-ports-interval", [2, 4, 10].map((n) => ({ value: n, label: `${n} s` })), every, (v, cx) => this.updatePorts((o) => { o.interval = v; }, cx)))),
-        div().w_full().opacity(on ? 1 : 0.55).child(this.portsIgnoredNames(t, ignore)),
-      ]),
-    ], { error: this.portsError, footer: `Settings file: ${this.portsSettingsFile()}` });
+    return this.group(t, "st-ports", "Ports", [
+      this.row(t, "Show live ports", "A plug button at the right end of the status bar counts the TCP ports listening in your spaces; click it for the list, Open in browser and Stop. Off: no scanning and no button.", this.toggle(t, "st-ports-on", on, (_e, cx) => this.updatePorts((o) => { o.enabled = !on; }, cx))),
+      div().w_full().opacity(on ? 1 : 0.55).child(this.row(t, "Scan every", "How often the ports are listed while the window is active.", segmented(t, "st-ports-interval", [2, 4, 10].map((n) => ({ value: n, label: `${n} s` })), every, (v, cx) => this.updatePorts((o) => { o.interval = v; }, cx)))),
+      div().w_full().opacity(on ? 1 : 0.55).child(this.portsIgnoredNames(t, ignore)),
+    ]);
   }
 
   // Ignored names: chips + add input. Matching is per path segment, so an entry with "/" can never match.
@@ -1172,12 +1170,11 @@ export default class SettingsCustom extends View {
     const LR = [["left", "Left"], ["right", "Right"], ["off", "Off"]];
     return [
       this.group(t, "st-layout", "Layout", [
-        this.row(t, "Start from", "Sets every row below; none is lit once you change one.", segmented(t, "st-layout-preset", [{ value: "workbench", label: "Workbench" }, { value: "rail", label: "Rail" }, { value: "chat", label: "Chat" }], presetOf(cur), (v, cx) => this.applyLayout(PRESETS[v], cx))),
         this.row(t, "Where the panel icons sit", "No icons: open panels with Ctrl+Space 1-9", segmented(t, "st-layout-icons", [{ value: "rail", label: "Left column" }, { value: "railR", label: "Right column" }, { value: "top", label: "Tab bar" }, { value: "off", label: "No icons" }], cur.nav, patch("nav"))),
         this.row(t, "Home list", "Spaces and Agents, or the Chat list.", segmented(t, "st-layout-list", [{ value: "spaces", label: "Spaces" }, { value: "chat", label: "Chat" }], cur.list, patch("list"))),
         this.row(t, "List header", "The brand block above the home list.", segmented(t, "st-layout-header", [{ value: true, label: "Shown" }, { value: false, label: "Hidden" }], cur.header, patch("header"))),
-        this.row(t, "Where the server and profile pickers sit", "The machine picker (Local or a server) and the profile picker (Personal, Work). Top keeps them at the top of the Spaces list, or above the Chat list. Without an icon column, Bottom of the icon column means the foot of the side bar.", segmented(t, "st-layout-selector", [{ value: "top", label: "Top of the side bar" }, { value: "foot", label: "Foot of the side bar" }, { value: "rail", label: "Bottom of the icon column" }], cur.selector, patch("selector"))),
-        this.row(t, "Where Settings and Add machine sit", "The gear and the + button. Next to the server picker, Add machine is in its menu. Without an icon column they sit at the foot of the side bar.", segmented(t, "st-layout-buttons", [{ value: "foot", label: "Foot of the side bar" }, { value: "rail", label: "Bottom of the icon column" }], cur.buttons, patch("buttons"))),
+        this.row(t, "Where the server and profile pickers sit", "Local or a server, Personal or Work.", segmented(t, "st-layout-selector", [{ value: "top", label: "Top of the side bar" }, { value: "foot", label: "Foot of the side bar" }, { value: "rail", label: "Bottom of the icon column" }], cur.selector, patch("selector"))),
+        this.row(t, "Where Settings and Add machine sit", "The gear and the + button.", segmented(t, "st-layout-buttons", [{ value: "foot", label: "Foot of the side bar" }, { value: "rail", label: "Bottom of the icon column" }], cur.buttons, patch("buttons"))),
         this.row(t, "Left side bar at start", "", segmented(t, "st-layout-leftstart", [{ value: "show", label: "Shown" }, { value: "hide", label: "Hidden" }], cur.leftStart, patch("leftStart"))),
         this.row(t, "List side (Spaces/Chat)", "", segmented(t, "st-layout-home", [{ value: "left", label: "Left" }, { value: "right", label: "Right" }], cur.place.home, (v, cx) => this.applyLayout({ place: { home: v } }, cx))),
         placeRow("git", "Files and Git", LR),
@@ -1270,7 +1267,7 @@ export default class SettingsCustom extends View {
       .border_color(t.border)
       .bg(t.chrome ?? t.background)
       .child(
-        h_flex().px(4).pt(4).pb(12).gap(10).items_center()
+        h_flex().px(4).pt(4).pb(4).gap(10).items_center()
           .child(tile(t, WC + "settings.svg", t.accent, 26, 14))
           .child(
             v_flex()
@@ -1279,7 +1276,10 @@ export default class SettingsCustom extends View {
           ),
       )
       .children(
-        SECTIONS.map((s) => navRow(h_flex().id(`st-s-${s.id}`), s.icon, s.title, (_e, cx) => this.openSection(s.id, cx), null, s.id === this.section)),
+        NAV_GROUPS.flatMap((g, i) => [
+          caption(t, g.label, 0, { px: 10, id: `st-g-${i}` }),
+          ...g.ids.map((id) => SECTIONS.find((s) => s.id === id)).map((s) => navRow(h_flex().id(`st-s-${s.id}`), s.icon, s.title, (_e, cx) => this.openSection(s.id, cx), null, s.id === this.section)),
+        ]),
       );
 
     return h_flex()
@@ -1347,9 +1347,7 @@ export default class SettingsCustom extends View {
                                   ? this.spacesTab(t)
                                   : this.section === "style"
                                     ? this.styleTab(t)
-                                    : this.section === "ports"
-                                      ? this.portsTab(t)
-                                      : this.sessionsTab(t),
+                                    : this.sessionsTab(t),
                     ),
                 ),
             )

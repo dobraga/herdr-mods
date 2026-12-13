@@ -1,4 +1,4 @@
-// Settings of dg-ports, saved by Settings > Ports in data/dg-ports/settings.json and shared as "ports.settings".
+// Settings of dg-ports, saved by Settings > Status bar > Ports in data/dg-ports/settings.json and shared as "ports.settings".
 export const INTERVALS = [2, 4, 10];
 export function portsSettings(raw) {
   const o = raw && typeof raw === "object" ? raw : {};
