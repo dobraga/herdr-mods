@@ -217,7 +217,8 @@ export function itemsOf(shape = "rail") {
         return kind === i.kind ? i : { ...i, kind };
       });
     const homeItem = f.home === "chat" ? CHAT_ITEMS[0] : ITEMS[0];
-    return f.nav === "rail" || f.nav === "railR" ? [homeItem, ...rest] : rest;
+    // the home icon only where it picks among panels: the home shares its side bar with one of them
+    return (f.nav === "rail" || f.nav === "railR") && f.where.home?.stack ? [homeItem, ...rest] : rest;
   }
   if (shapeKey(shape) === "chat") return CHAT_ITEMS;
   if (shapeKey(shape) !== "panel") return ITEMS;

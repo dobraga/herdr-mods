@@ -793,3 +793,11 @@ test("an item placed off is not shown", () => {
   assert.deepEqual(itemsOf(off).map((i) => i.id), ["files", "git", "tasks", "inbox", "dashboard", "usage", "skills"]);
   assert.equal(reduce(initialState(off), { type: "view", id: "tasks" }, off).side, "tasks");
 });
+
+test("the home icon shows only when the home shares its side bar with a panel", () => {
+  const ids = (o) => itemsOf(featuresOf(compose(o))).map((i) => i.id);
+  assert.ok(!ids(PRESETS.workbench).includes("spaces"), "home alone on the left, panels on the right");
+  assert.ok(ids(PRESETS.rail).includes("spaces"), "rail: panels share the left side bar");
+  assert.equal(ids(PRESETS.chat)[0], "chat");
+  assert.ok(ids({ ...PRESETS.workbench, place: { ...PRESETS.workbench.place, home: "right" } }).includes("spaces"));
+});
