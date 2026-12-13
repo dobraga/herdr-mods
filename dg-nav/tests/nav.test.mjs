@@ -692,7 +692,7 @@ test("featuresOf matches the string shapes", () => {
   assert.equal(chatTop.selector, "head");
   assert.equal(chatTop.buttons, "foot");
   assert.equal(featuresOf(compose(PRESETS.workbench)).selector, "list");
-  assert.equal(featuresOf(compose(PRESETS.workbench)).buttons, "foot");
+  assert.equal(featuresOf(compose(PRESETS.workbench)).buttons, "rail");
   // A folded side bar is a click, not a layout change.
   const folded = compose(PRESETS.rail);
   findNode(folded, "sidebar").hidden = true;
@@ -808,11 +808,11 @@ test("the home icon shows only when the home shares its side bar with a panel", 
 test("hostParts: what each host draws", () => {
   const f = (o) => featuresOf(compose(o));
   assert.deepEqual(hostParts(f(PRESETS.chat), "rail", false), { settings: true, profile: true, server: true, plus: false });
-  assert.deepEqual(hostParts(f(PRESETS.workbench), "foot", false), { settings: true, profile: false, server: false, plus: true });
+  assert.deepEqual(hostParts(f({ ...PRESETS.workbench, buttons: "foot" }), "foot", false), { settings: true, profile: false, server: false, plus: true });
   const spacesRail = f({ ...PRESETS.rail, selector: "rail" });
   assert.deepEqual(hostParts(spacesRail, "rail", false), { settings: true, profile: true, server: false, plus: true });
   assert.deepEqual(hostParts(spacesRail, "rail", true), { settings: true, profile: true, server: true, plus: false });
-  assert.deepEqual(hostParts(f(PRESETS.workbench), "rail", true), { settings: false, profile: false, server: false, plus: false });
+  assert.deepEqual(hostParts(f({ ...PRESETS.workbench, buttons: "foot" }), "rail", true), { settings: false, profile: false, server: false, plus: false });
 });
 
 test("rowActs: one main row without icons", () => {

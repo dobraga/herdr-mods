@@ -263,7 +263,7 @@ test("marks only where they differ", () => {
       if (p) assert.ok(!("buttons" in p) && !("selector" in p), `${x} ${n.id}`);
     });
   }
-  assert.deepEqual(findId(compose({ ...PRESETS.workbench, selector: "foot" }), "sidebar-foot").content.props,
+  assert.deepEqual(findId(compose({ ...PRESETS.workbench, buttons: "foot", selector: "foot" }), "sidebar-foot").content.props,
     { part: "foot", selector: true });
   assert.deepEqual(findId(compose({ ...PRESETS.rail, selector: "rail" }), "rail").content.props, { selector: true });
   assert.deepEqual(findId(compose({ ...PRESETS.chat, buttons: "foot" }), "sidebar-foot").content.props,

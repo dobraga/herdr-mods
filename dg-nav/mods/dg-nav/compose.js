@@ -34,7 +34,7 @@ export const PANELS = {
 
 export const PRESETS = {
   workbench: {
-    nav: "railR", list: "spaces", header: true, selector: "top", buttons: "foot", leftStart: "show",
+    nav: "railR", list: "spaces", header: true, selector: "top", buttons: "rail", leftStart: "show",
     place: { home: "left", git: "right", tasks: "right", inbox: "right", skills: "right", usage: "main", dashboard: "off" },
   },
   rail: {
