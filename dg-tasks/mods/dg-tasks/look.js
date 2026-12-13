@@ -67,10 +67,13 @@ const glyph = (icon, size, color, spin = 0) => {
   return spin > 0 ? el.spin(spin) : el;
 };
 
-/** A rounded square tinted with `color`, the icon centred in `color`. Header 26/14, row 28/14, empty state 36/18. */
+/** A rounded square, the icon (or a short text) centred in `color`. Header 26/14, row 28/14, empty state 36/18.
+ *  Header style "tile": filled with a tint of `color`; "plain": the raised colour and a 1 px border (the Chat list's letter tiles). */
 export function tile(t, icon, color = t.accent, size = 28, iconSize = 14) {
   const s = style();
-  return div().size(size).flex_none().flex().items_center().justify_center().rounded(s.r(size >= 36 ? 10 : 8)).bg(tint(color, "1f"))
+  return div().size(size).flex_none().flex().items_center().justify_center().rounded(s.r(size >= 36 ? 10 : 8))
+    .when(s.header === "plain", (el) => el.bg(t.raised).border_1().border_color(t.border))
+    .when(s.header !== "plain", (el) => el.bg(tint(color, "1f")))
     .child(glyph(icon, iconSize, color));
 }
 
@@ -194,12 +197,17 @@ export function button(t, id, label, onClick, { kind = "plain", icon = null, tip
     .child(wide ? div().flex_1().min_w(0).child(label) : label);
 }
 
-/** A card: 9 px radius by default, surface background. A row (items centred) by default, `col` for a column; `hover`: the border darkens. */
+/** A list row. Frame "card": a card, 9 px radius by default, 1 px border, surface background (`hover`: the border darkens).
+ *  "flat": a flat full-width row, 12 by 5 px padding, no border (`hover`: the hover background), like the Chat list.
+ *  A row (items centred) by default, `col` for a column. */
 export function cardRow(t, id, { col = false, hover = true } = {}) {
   const s = style();
+  if (s.frame === "flat") return (col ? v_flex().id(id).gap(6) : h_flex().id(id).gap(9).items_center())
+    .flex_none().w_full().px(12).py(5)
+    .when(hover, (el) => el.hover((h) => h.bg(t.hover)));
   return (col ? v_flex().id(id).gap(6) : h_flex().id(id).gap(10).items_center())
     .flex_none().mx(8).my(3).px(10).py(8).rounded(s.r(9)).border_1().border_color(t.border).bg(t.surface ?? t.raised)
-    .when(hover, (el) => el.hover((s) => s.border_color(t.input)));
+    .when(hover, (el) => el.hover((h) => h.border_color(t.input)));
 }
 
 /** The frame of a one-line field, 28 px by default, with an optional leading icon; add the Input as its child. */

@@ -10,7 +10,7 @@ Each mod keeps its options in its own file, and editing JSON by hand gets old fa
 
 - **One page per mod.** Files & Explorer, Status bar, Ports, Tasks, Inbox, Sessions, Spaces, Style, Herdr Chat and GitHub & Bitbucket.
 - **Changes apply as you click.** Toggles, pills and steppers take effect at once and are written to disk.
-- **Restyle every panel together.** Pick the Workbench or Herdr look, or set Corners, Density, Header, Frame, Surface and Accent yourself.
+- **Restyle every panel together.** Pick the Workbench or Herdr look (the Look presets also restyle list rows and tiles), or set Corners, Density, Header, Frame, Surface and Accent yourself.
 - **Switch layout live.** Style moves between Right panel and Left rail without a restart.
 - **GitHub login from the browser.** Log in with a one-time code, filter orgs and repos, then Save & Sync.
 
@@ -48,7 +48,7 @@ The mod is an overlay dialog (`place: none`), so it needs no layout slot. Bind a
 - Sections: Files & Explorer, Status bar, Ports, Tasks, Inbox, Sessions, Spaces, Style, Herdr Chat, GitHub & Bitbucket. "Native settings" at the bottom of the nav opens Herdr's own settings; its dot shows when an update is ready.
 - Files & Explorer: accordion, follow active, material icons, close previews, tab width, diff tint, the Diff layout default (Auto, Unified, Split), and "Ignored names".
 - Spaces: the sidebar style (Tree or Compact) the machine switcher (Auto, Chips, Dropdown) and Folders (Manual, Accordion).
-- Style: Layout (Right panel, the default, Left rail, or Chat; switches the active dg-workbench layout live with `layout.switch`); "Rail and strip": a switch per rail/strip icon (Spaces, Files, Git, Tasks, Inbox, Dashboard, Usage, Skills) to hide it (`navHidden`; Ctrl+Space still opens it); Look (Workbench or Herdr: a preset that sets Corners, Density, Header, Frame and Surface at once; neither is lit when the five differ from both); Corners, Density, Header, Frame (Card, Flat) and Surface (Background, Chrome, Surface, Raised: a colour of the current theme) for every panel's shared look (`data/style/settings.json`, shared `style.settings`); Accent: Theme or a custom `#rrggbb`, written to Herdr's `settings.json` as `colors.accent`.
+- Style: Layout (Right panel, the default, Left rail, or Chat; switches the active dg-workbench layout live with `layout.switch`); "Rail and strip": a switch per rail/strip icon (Spaces, Files, Git, Tasks, Inbox, Dashboard, Usage, Skills) to hide it (`navHidden`; Ctrl+Space still opens it); Look (Workbench or Herdr: a preset that sets Corners, Density, Header, Frame and Surface at once; neither is lit when the five differ from both; Frame also makes list rows cards or flat rows, and Header tinted or outlined tiles); Corners, Density, Header, Frame (Card, Flat) and Surface (Background, Chrome, Surface, Raised: a colour of the current theme) for every panel's shared look (`data/style/settings.json`, shared `style.settings`); Accent: Theme or a custom `#rrggbb`, written to Herdr's `settings.json` as `colors.accent`.
 - Ports: Show live ports (on unless turned off) and Scan every 2, 4 or 10 s, for dg-ports.
 - Sessions: resume sessions after a restart, and hibernate idle Claude sessions after 10, 20, 30 or 60 minutes.
 - GitHub & Bitbucket: edit profiles, log in to GitHub from the browser with a one-time code, filter orgs and repos, Test, then "Save & Sync".

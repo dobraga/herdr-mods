@@ -1,7 +1,7 @@
 import { test, expect, mock } from "bun:test";
 
 const store = {};
-mock.module("gpui-kit", () => ({ div: () => null, svg: () => null }));
+mock.module("gpui-kit", () => ({ div: (...a) => chain(...a), svg: () => null }));
 const calls = [];
 const chain = () => {
   const self = new Proxy({}, {
@@ -9,10 +9,10 @@ const chain = () => {
   });
   return self;
 };
-mock.module("gpui-base", () => ({ h_flex: () => null, v_flex: chain }));
+mock.module("gpui-base", () => ({ h_flex: (...a) => chain(...a), v_flex: chain }));
 mock.module("herdr", () => ({ shared: (k) => store[k] }));
 
-const { styleOf, style, panel, surface } = await import("../mods/dg-changes/look.js");
+const { styleOf, style, panel, surface, cardRow, tile } = await import("../mods/dg-changes/look.js");
 
 test("defaults match today's numbers", () => {
   const s = styleOf(undefined);
@@ -106,4 +106,43 @@ test("round corners scale the card radius; unknown frame and surface fall back",
     const s = styleOf({ frame: v, surface: v });
     expect([s.frame, s.surface]).toEqual(["card", "background"]);
   }
+});
+
+test("cardRow: frame card draws a card, flat a flat row", () => {
+  const names = (r) => r.map((c) => c[0]);
+  calls.length = 0; delete store["style.settings"];
+  cardRow({ border: "b", input: "i", raised: "r" }, "x");
+  expect(calls).toContainEqual(["mx", 8]);
+  expect(names(calls)).toContain("border_1");
+  store["style.settings"] = { frame: "flat" };
+  calls.length = 0;
+  cardRow({ hover: "h" }, "x");
+  expect(calls).toContainEqual(["w_full"]);
+  expect(calls).toContainEqual(["px", 12]);
+  expect(calls).toContainEqual(["py", 5]);
+  expect(names(calls)).not.toContain("border_1");
+  expect(names(calls)).not.toContain("mx");
+  calls.length = 0;
+  cardRow({ hover: "h" }, "x", { col: true, hover: false });
+  expect(names(calls)).not.toContain("hover");
+  delete store["style.settings"];
+});
+
+test("tile: header tile tints, plain outlines", () => {
+  const t = { raised: "r", border: "b", accent: "a" };
+  const names = (r) => r.map((c) => c[0]);
+  calls.length = 0; delete store["style.settings"];
+  tile(t, "AB", "#112233");
+  expect(calls).toContainEqual(["bg", "#1122331f"]);
+  expect(names(calls)).not.toContain("border_1");
+  store["style.settings"] = { header: "plain" };
+  calls.length = 0;
+  tile(t, "AB", "#112233");
+  expect(calls).toContainEqual(["bg", t.raised]);
+  expect(calls).toContainEqual(["border_1"]);
+  store["style.settings"] = { frame: "flat" };
+  calls.length = 0;
+  tile(t, "AB", "#112233");
+  expect(calls).toContainEqual(["bg", "#1122331f"]);
+  delete store["style.settings"];
 });

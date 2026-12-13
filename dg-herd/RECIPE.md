@@ -6,13 +6,12 @@ The agent parts of the Chat layout (`dg-workbench-layout-chat`), one mod with th
 
 - **List** (`list.js`, on `panel(t, { id: "herd-list" })`, 13px text):
   - header (look.js `header`): tile `WC + "layers.svg"`, title "Chat", subtitle `<machine label> · <n> agents · <m> projects` (`machineLabel(sel)`: `""` or null is "This PC"), and an accent **New** button (`WC + "plus.svg"`).
-  - rows (`v_flex().id("herd-rows")`, scrolls), one per `projectsOf(spaces(), agents(), sel)` row, `px 14 py 9`, gap 10; the active space's row on `t.selected`, the others `t.hover` on hover:
-    - a 34px lead tile (`agentTile`): the lead's `program.icon`, `svg(icon)` in `t.foreground` when `program.tint`, else `image(icon)` (as dg-tabs), `WC + "terminal.svg"` without an icon, and an 11px state dot bottom-right (blocked `ansi1`, working `t.working`, done `t.done`, idle `t.muted`) ringed in the row's background;
+  - rows (`v_flex().id("herd-rows")`, scrolls), one per `projectsOf(spaces(), agents(), sel)` row, drawn by look.js `cardRow` (a card under Frame card, a flat 12 by 5 px row under Flat; the active space's row on `t.selected` with an accent border, the others hover):
+    - a 28px letter `tile` (the space's initials, tinted, or outlined under Header plain) with a 9px state dot bottom-right (blocked `ansi1`, working `t.working`, done `t.done`, idle `t.muted`) ringed in the row's own fill;
     - the space name (13px semibold) and the lead's age right (`ageOf(since, now)`, 11.5px muted);
-    - one muted 12.5px line, `rowLine(lead, live)`;
-    - with 2+ agents, a row of 24px agent tiles (no dot);
-    - a 24px dashed `+` on the right, drawn only while the row is hovered (`on_hover` keeps `this.hovered`; gpui has no group hover).
-  - a space with no agent: a 34px tile with `WC + "folder.svg"` and "No agent".
+    - with 2+ agents, a row of 20px agent tiles (`agentTile`, no dot);
+    - a 22px dashed `+` on the right, drawn only while the row is hovered (`on_hover` keeps `this.hovered`; gpui has no group hover).
+  - closed folders: `cardRow` at 60 % opacity with the same letter tile and the name.
   - no row: look.js `emptyState`, "No projects on this server." / "Use New to open an agent."
 - **Header** (`header.js`, `h_flex().id("herd-header")`, full block, `px 14`, on the Style surface): a 42px agent tile with a 12px state dot (no agent: `WC + "terminal.svg"` dim), the space name (14px semibold), the muted `tab_name || program.name`, and a muted 12px line `meta.join(" · ")` = `State · age · branch · PR #n · machine label`. No agent: muted "No agent in this tab". No usage line.
 

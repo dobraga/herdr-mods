@@ -7,7 +7,7 @@
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, checking, exec, hc, home, openOverlay, panes, run, setShared, shared, spaces, theme } from "herdr";
-import { WC, header, button, emptyState, panel, style } from "./look.js";
+import { WC, header, button, emptyState, panel, style, tile, cardRow } from "./look.js";
 import { limited, isBusy } from "./exec-limit.js";
 import { parseChat } from "./chat.js";
 import { lastLine } from "./live.js";
@@ -181,11 +181,10 @@ export class List {
       const hover = this.hovered === id;
       const tiles = tabTiles(all.find((x) => x.id === r.space), allPanes, r.agents);
       const lt = letterTile(r.name || id);
-      const tile = div().relative().size(28).flex_none().flex().items_center().justify_center().rounded(s.r(8))
-        .bg(t.raised).border_1().border_color(t.border).text_color(t[`ansi${lt.slot + 1}`] ?? t.foreground).text_size(12).font_semibold()
-        .child(lt.letters)
+      const ring = on ? t.selected : s.frame === "flat" ? bg : t.surface ?? t.raised; // the row's own fill
+      const avatar = tile(t, lt.letters, t[`ansi${lt.slot + 1}`] ?? t.foreground, 28, 11).relative().font_semibold()
         .when(Boolean(r.lead?.status), (el) => el.child(div().absolute().right(-2).bottom(-2).size(9).rounded_full()
-          .bg(stateColor(t, r.lead.status)).border(2).border_color(on ? t.selected : bg)));
+          .bg(stateColor(t, r.lead.status)).border(2).border_color(ring)));
       const plus = div().id(`herd-add-${id}`).size(22).flex_none().flex().items_center().justify_center().rounded(s.r(6))
         .when(hover, (el) => el.border_1().border_dashed().border_color(t.border).text_color(t.muted).cursor_pointer()
           .tooltip("New agent here")
@@ -193,15 +192,15 @@ export class List {
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click((_e, cx) => { cx.stop_propagation(); this.popover(r.space); })
           .child(div().text_size(14).child("+")));
-      return h_flex().id(`herd-row-${id}`).w_full().flex_none().gap(9).px(12).py(5).items_center().cursor_pointer()
-        .when(on, (el) => el.bg(t.selected)).when(!on, (el) => el.hover((h) => h.bg(t.hover)))
+      return cardRow(t, `herd-row-${id}`, { hover: !on }).cursor_pointer()
+        .when(on, (el) => el.bg(t.selected).border_color(t.accent))
         .on_hover((over, cx) => {
           if (over) this.hovered = id;
           else if (this.hovered === id) this.hovered = null;
           cx.notify();
         })
         .on_click((_e, cx) => { cx.stop_propagation(); this.open(r); })
-        .child(tile)
+        .child(avatar)
         .child(v_flex().flex_1().min_w(0).gap(1)
           .child(h_flex().gap(6).items_center()
             .child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().child(r.name || id))
@@ -213,11 +212,9 @@ export class List {
     const machine = onOf(sel);
     const closed = closedFolders(all.filter((x) => (x.machine ?? "") === (machine ?? "")), (shared("space-folders") ?? {})[machine ?? ""], shared("space-folders.profile") || null).map((f) => {
       const lt = letterTile(f.name);
-      return h_flex().id(`herd-folder-${f.id}`).w_full().flex_none().gap(9).px(12).py(5).items_center().cursor_pointer().opacity(0.6)
-        .hover((h) => h.bg(t.hover))
+      return cardRow(t, `herd-folder-${f.id}`).cursor_pointer().opacity(0.6)
         .on_click((_e, cx) => { cx.stop_propagation(); this.openFolder(f, machine, cx); })
-        .child(div().size(28).flex_none().flex().items_center().justify_center().rounded(s.r(8)).bg(t.raised).border_1().border_color(t.border)
-          .text_color(t[`ansi${lt.slot + 1}`] ?? t.foreground).text_size(12).font_semibold().child(lt.letters))
+        .child(tile(t, lt.letters, t[`ansi${lt.slot + 1}`] ?? t.foreground, 28, 11).font_semibold())
         .child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().child(f.name));
     });
     return root.child(head).child(v_flex().id("herd-rows").flex_1().min_h(0).overflow_y_scrollbar().py(4).children([...items, ...closed]));

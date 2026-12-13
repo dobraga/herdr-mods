@@ -7,6 +7,7 @@ Herd is the agent part of the Chat layout (`dg-workbench-layout-chat`). The side
 ## Highlights
 
 - **Projects by urgency.** Blocked first, then waiting (finished while you were away), working and idle, each row led by its most urgent agent.
+- **Follows the Look choice.** Settings > Style > Look draws the rows as cards with tinted tiles (Workbench) or flat rows with outlined tiles (Herdr), like every other panel.
 - **One line per project.** The first line of the lead agent's last answer, else its last screen line, else its state.
 - **The real terminal.** A click selects the space and the lead agent's tab and shows the terminals: no copy of the conversation, the agent's own pane.
 - **Follows the server.** Only the projects of the server picked in the icon bar (dg-nav) are listed.
