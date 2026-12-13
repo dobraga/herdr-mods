@@ -2962,6 +2962,7 @@ export default class FileView extends View {
     const showingOpenWith = this.isShowingOpenWith();
     const isMd = Boolean(this.markdownText) && mode === "file" && !showingOpenWith;
     const isSvg = this.isSvgFile && mode === "file" && !showingOpenWith;
+    const isHtml = /\.x?html?$/i.test(slot.path) && mode === "file";
     const chip = (id, label, active, onClick) =>
       div()
         .id(id)
@@ -3299,6 +3300,25 @@ export default class FileView extends View {
                 .border_color(t.border)
                 .child(chip("fv-mode-diff", "Diff", (this.modeWanted ?? mode) === "diff", (_e, cx) => this.switchMode("diff", cx)))
                 .child(chip("fv-mode-file", "File", (this.modeWanted ?? mode) === "file", (_e, cx) => this.switchMode("file", cx))),
+            ),
+          )
+          .when(isHtml && !slot.on, (el) =>
+            el.child(
+              div()
+                .id("fv-open-browser-btn")
+                .h(24)
+                .px(8)
+                .flex()
+                .items_center()
+                .rounded(6)
+                .cursor_pointer()
+                .text_size(11.5)
+                .bg(t.chrome)
+                .text_color(t.muted)
+                .hover((s) => s.bg(t.hover).text_color(t.foreground))
+                .tooltip("Open in the default browser")
+                .on_click((_e, cx) => this.launchExternal(null, cx))
+                .child("Open"),
             ),
           )
           .when(!slot.on, (el) =>
