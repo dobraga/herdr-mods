@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  PRESETS, LEGACY, LAYOUT_NAME, normalize, compose, optionsOf, presetOf, layoutText,
+  PRESETS, LEGACY, LAYOUT_NAME, normalize, compose, optionsOf, hostsOf, presetOf, layoutText,
 } from "../mods/dg-nav/compose.js";
 
 const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), "utf8"));
@@ -15,16 +15,17 @@ function* combinations() {
   for (const nav of ["rail", "railR", "top", "off"])
     for (const list of ["spaces", "chat"])
       for (const header of [true, false])
-        for (const switcher of ["rail", "head", "foot"])
-          for (const leftStart of ["show", "hide"])
-            for (const home of ["left", "right"])
-              for (const git of ["left", "right", "off"])
-                for (const tasks of ["left", "right", "off"])
-                  for (const inbox of ["left", "right", "off"])
-                    for (const skills of ["left", "right", "main", "off"])
-                      for (const usage of ["main", "off"])
-                        for (const dashboard of ["main", "off"])
-                          yield { nav, list, header, switcher, leftStart, place: { home, git, tasks, inbox, skills, usage, dashboard } };
+        for (const selector of ["top", "foot", "rail"])
+          for (const buttons of ["foot", "rail"])
+            for (const leftStart of ["show", "hide"])
+              for (const home of ["left", "right"])
+                for (const git of ["left", "right", "off"])
+                  for (const tasks of ["left", "right", "off"])
+                    for (const inbox of ["left", "right", "off"])
+                      for (const skills of ["left", "right", "main", "off"])
+                        for (const usage of ["main", "off"])
+                          for (const dashboard of ["main", "off"])
+                            yield { nav, list, header, selector, buttons, leftStart, place: { home, git, tasks, inbox, skills, usage, dashboard } };
 }
 
 test("constants", () => {
@@ -63,8 +64,14 @@ test("every placement round-trips", () => {
     n++;
     assert.deepEqual(optionsOf(compose(o)), normalize(o), JSON.stringify(o));
   }
-  assert.equal(n, 4 * 2 * 2 * 3 * 2 * 2 * 27 * 4 * 4);
+  assert.equal(n, 4 * 2 * 2 * 3 * 2 * 2 * 2 * 27 * 4 * 4);
 });
+
+const findId = (node, id) => {
+  let hit = null;
+  walk(node, (n) => { if (n.id === id && !hit) hit = n; });
+  return hit;
+};
 
 function walk(node, fn) {
   fn(node);
@@ -111,10 +118,14 @@ test("repair rules", () => {
   assert.deepEqual(normalize(null), PRESETS.workbench);
   assert.deepEqual(normalize({}), PRESETS.workbench);
   assert.deepEqual(normalize(undefined), PRESETS.workbench);
-  // (a) unknown values take the workbench value; the old switcher name "sidebar" reads as foot
+  // (a) unknown values take the workbench value; the old switcher name "sidebar" reads as buttons at the foot
   assert.equal(normalize({ nav: "bottom" }).nav, "railR");
   assert.equal(normalize({ list: 3 }).list, "spaces");
-  assert.equal(normalize({ switcher: "sidebar" }).switcher, "foot");
+  {
+    const r = normalize({ switcher: "sidebar" });
+    assert.equal(r.selector, "top");
+    assert.equal(r.buttons, "foot");
+  }
   assert.equal(normalize({ place: { skills: "bogus", tasks: "x" } }).place.skills, "right");
   assert.equal(normalize({ place: { tasks: "x" } }).place.tasks, "right");
   // (b) home is left or right
@@ -129,11 +140,17 @@ test("repair rules", () => {
   assert.equal(normalize({ place: { tasks: "main" } }).place.tasks, "left");
   assert.equal(normalize({ place: { inbox: "main" } }).place.inbox, "left");
   assert.equal(normalize({ place: { skills: "main" } }).place.skills, "main");
-  // (d) the rail switcher needs a column
-  assert.equal(normalize({ nav: "top", switcher: "rail" }).switcher, "foot");
-  assert.equal(normalize({ nav: "off", switcher: "rail" }).switcher, "foot");
-  assert.equal(normalize({ nav: "rail", switcher: "rail" }).switcher, "rail");
-  assert.equal(normalize({ nav: "railR", switcher: "rail" }).switcher, "rail");
+  // (d) the rail placements need a column
+  for (const nav of ["top", "off"]) {
+    const r = normalize({ nav, selector: "rail", buttons: "rail" });
+    assert.equal(r.selector, "foot", nav);
+    assert.equal(r.buttons, "foot", nav);
+  }
+  for (const nav of ["rail", "railR"]) {
+    const r = normalize({ nav, selector: "rail", buttons: "rail" });
+    assert.equal(r.selector, "rail", nav);
+    assert.equal(r.buttons, "rail", nav);
+  }
   // (e) header is a boolean, anything else true
   assert.equal(normalize({ header: "no" }).header, true);
   assert.equal(normalize({ header: false }).header, false);
@@ -143,7 +160,7 @@ test("repair rules", () => {
   assert.equal(normalize({ leftStart: "hide", place: { ...allRight, tasks: "left" } }).leftStart, "hide");
   assert.equal(normalize({ leftStart: "hide" }).leftStart, "hide");
   // normalize is idempotent and does not mutate
-  const raw = { nav: "top", switcher: "rail", place: { git: "main" } };
+  const raw = { nav: "top", selector: "rail", place: { git: "main" } };
   const copy = JSON.parse(JSON.stringify(raw));
   const once = normalize(raw);
   assert.deepEqual(raw, copy);
@@ -162,15 +179,16 @@ test("optionsOf reads a right rail, no icons, a head and a hidden left side bar"
   assert.ok(!seen.includes("rail") && !seen.includes("nav"));
   const offRead = optionsOf(off);
   assert.equal(offRead.nav, "off");
-  assert.equal(offRead.switcher, "foot");
+  assert.equal(offRead.selector, "top");
+  assert.equal(offRead.buttons, "foot");
 
-  const head = compose({ ...PRESETS.workbench, switcher: "head" });
-  const spaces = head.children[0].children[0];
-  assert.equal(spaces.id, "spaces");
-  assert.equal(spaces.children[0].id, "sidebar-head");
-  assert.equal(spaces.children[0].content.props.part, "head");
-  assert.equal(spaces.children[spaces.children.length - 1].id, "sidebar-lists");
-  assert.equal(optionsOf(head).switcher, "head");
+  const head = compose({ ...PRESETS.chat, selector: "top" });
+  const headRow = findId(head, "sidebar-head");
+  assert.ok(headRow);
+  assert.deepEqual(headRow.content.props, { part: "head", buttons: false });
+  const headRead = optionsOf(head);
+  assert.equal(headRead.selector, "top");
+  assert.equal(headRead.buttons, "rail");
 
   const hidden = compose({ ...PRESETS.rail, leftStart: "hide" });
   assert.equal(hidden.children.find((c) => c.id === "sidebar").hidden, true);
@@ -191,4 +209,65 @@ test("optionsOf: not a workbench tree", () => {
   assert.equal(presetOf({ ...PRESETS.rail, nav: "railR" }), null);
   assert.equal(presetOf({ ...PRESETS.rail, place: { ...PRESETS.rail.place, git: "right" } }), null);
   assert.equal(presetOf(null), null);
+});
+
+test("old switcher placements read as the two options", () => {
+  const at = (raw) => { const r = normalize(raw); return `${r.selector}/${r.buttons}`; };
+  assert.equal(at({ switcher: "rail" }), "top/rail");
+  assert.equal(at({ switcher: "foot" }), "top/foot");
+  assert.equal(at({ switcher: "head" }), "top/foot");
+  assert.equal(at({ list: "chat", switcher: "rail" }), "rail/rail");
+  assert.equal(at({ list: "chat", switcher: "foot" }), "foot/foot");
+  assert.equal(at({ list: "chat", switcher: "head" }), "top/foot");
+  assert.equal(at({ list: "chat", nav: "off", switcher: "rail" }), "foot/foot");
+  assert.equal(at({ switcher: "head", selector: "rail", buttons: "rail", nav: "rail" }), "rail/rail");
+});
+
+// An old Spaces head tree: the workbench tree with its foot row replaced by an unmarked head row.
+function oldSpacesHead(o = PRESETS.workbench) {
+  const tree = compose(o);
+  const drop = (n) => {
+    if (!Array.isArray(n.children)) return;
+    n.children = n.children.filter((c) => c.id !== "sidebar-foot");
+    n.children.forEach(drop);
+  };
+  drop(tree);
+  const spaces = findId(tree, "spaces");
+  spaces.children.unshift({ id: "sidebar-head", type: "block", size: { px: 36 }, content: { mod: "dg-nav", props: { part: "head" } } });
+  return tree;
+}
+
+test("old layout trees read", () => {
+  const spacesHead = oldSpacesHead();
+  const r = optionsOf(spacesHead);
+  assert.equal(r.selector, "top");
+  assert.equal(r.buttons, "foot");
+  assert.deepEqual(hostsOf(spacesHead), { selector: "list", buttons: "head" });
+
+  const chatOff = compose({ ...PRESETS.chat, nav: "off" });
+  assert.deepEqual(hostsOf(chatOff), { selector: "foot", buttons: "foot" });
+  const rows = findId(chatOff, "sidebar-foot");
+  assert.deepEqual(rows.content.props, { part: "foot" });
+  rows.id = "sidebar-head";
+  rows.content.props = { part: "head" };
+  assert.deepEqual(hostsOf(chatOff), { selector: "head", buttons: "head" });
+  const read = optionsOf(chatOff);
+  assert.equal(read.selector, "top");
+  assert.equal(read.buttons, "foot");
+});
+
+test("marks only where they differ", () => {
+  for (const x of NAMES) {
+    walk(compose(PRESETS[x]), (n) => {
+      const p = n.content?.props;
+      if (p) assert.ok(!("buttons" in p) && !("selector" in p), `${x} ${n.id}`);
+    });
+  }
+  assert.deepEqual(findId(compose({ ...PRESETS.workbench, selector: "foot" }), "sidebar-foot").content.props,
+    { part: "foot", selector: true });
+  assert.deepEqual(findId(compose({ ...PRESETS.rail, selector: "rail" }), "rail").content.props, { selector: true });
+  assert.deepEqual(findId(compose({ ...PRESETS.chat, buttons: "foot" }), "sidebar-foot").content.props,
+    { part: "foot", selector: false });
+  assert.deepEqual(findId(compose({ ...PRESETS.chat, selector: "foot" }), "sidebar-foot").content.props,
+    { part: "foot", buttons: false });
 });

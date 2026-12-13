@@ -13,7 +13,7 @@
 import { rule, reach, deepest } from "./rules.js";
 import { groupTabs, tabKey, worktreesFirst } from "./groups.js";
 import { iconFor, iconPath } from "./icon-for.js"; // copy of files-tabs' (as tabs-folders keeps one)
-import { foldedView, machineChoices, showMachinePicker, pickMachine, profilesFor, machineSwitch, chipLabel } from "./machines.js";
+import { foldedView, machineChoices, showMachinePicker, pickMachine, profilesFor, machineSwitch, chipLabel, selectorElsewhere } from "./machines.js";
 import { WC, panel, tint, tile, iconButton, segmented, cardRow, emptyState, button, tag } from "./look.js";
 import { readExtras, isPinned, pin, unpin, addSection, renameSection, toggleSection, moveSection, deleteSection, setFolderSection, sidebarOrder } from "./pins.js";
 import { View, div, svg, image } from "gpui-kit";
@@ -1755,7 +1755,9 @@ export default class Spaces extends View {
     if (this.editingSection) return this.editSectionView(t);
     if (this.editing) return this.editView(t);
     const collapsed = narrow();
-    const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
+    // A dg-nav block holds the pickers (foot row or icon column): the header and the profile row leave them out.
+    const elsewhere = selectorElsewhere(layout());
+    const palette =["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
     const sp = spaces();
     const ps = panes();
     this.panes = ps;
@@ -1769,6 +1771,9 @@ export default class Spaces extends View {
     if (pick != null) { setShared("space-folders.machinePick", null); if (picker) this.pickMachine(pick); }
     const published = picker ? pickMachine(this.machineWanted, choices) : null;
     if (shared("space-folders.machine") !== published) setShared("space-folders.machine", published);
+    // The profile pick, from dg-nav's profile button in a Spaces home (a pick from the popup is `pickProfile` here too).
+    const ppick = shared("space-folders.profilePick");
+    if (ppick != null) { setShared("space-folders.profilePick", null); this.pickProfile(ppick); }
     // Follow focus: when the focused pane or the shown space changes to one under another profile
     // (work/personal), switch the selected profile to it. Only on a change, so clicking a profile
     // chip isn't undone while the old space still has focus.
@@ -1847,11 +1852,11 @@ export default class Spaces extends View {
     }
     return panel(t, { part: "middle" }).text_size(13)
       .when(!collapsed, (el) => el.child(h_flex().id("spaces-header").h(34).flex_none().pl(12).pr(8).gap(4).items_center()
-        .child(picker ? (chips ? this.machineChips(t, choices) : this.machineRow(t, choices)) : div().text_size(11.5).font_medium().text_color(t.dim).child("Spaces"))
+        .child(picker && !elsewhere ? (chips ? this.machineChips(t, choices) : this.machineRow(t, choices)) : div().text_size(11.5).font_medium().text_color(t.dim).child("Spaces"))
         .child(div().flex_1())
         .child(iconButton(t, "folder-new", WC + "folder-plus.svg", "New folder", () => this.newFolder(picker ? selMachine() : null)))
         .child(iconButton(t, "profile-manage", WC + "settings.svg", "Profiles and GitHub/Bitbucket", () => openOverlay({ mod: "dg-settings", kind: "dialog", width: 900, height: 640, props: { section: "git", selectProfile: prof } })))))
-      .when(!collapsed, (el) => el.child(h_flex().id("profile-switch").flex_none().px(10).pb(8).overflow_x_scroll()
+      .when(!collapsed && !elsewhere, (el) => el.child(h_flex().id("profile-switch").flex_none().px(10).pb(8).overflow_x_scroll()
         .child(segmented(t, "profile-chip", profOptions, prof, (v) => this.pickProfile(v)))))
       .child(v_flex().flex_1().min_h(0).px(8).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
         // A block above growing, or the window resizing, shrinks this list and can push the active space out.

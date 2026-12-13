@@ -4,7 +4,7 @@ import {
   ITEMS, SIDE_IDS, PAGE_IDS, CAPS, panelOf, groupOf, initialState, parseCommand, reduce, layoutOps,
   focusChanged, stateFromLayout, navView, sameView, tooltipOf, itemOf, inboxBadge, spacesBadge, usageCritical,
   SHAPES, shapeOf, itemsOf, STRIP_WIDTH, pagesOf, hiddenOf, visibleItems, CHAT_ITEMS, chatBadge,
-  featuresOf, featuresKey, findNode,
+  featuresOf, featuresKey, findNode, hostParts, rowActs,
 } from "../mods/dg-nav/nav.js";
 import { compose, PRESETS } from "../mods/dg-nav/compose.js";
 
@@ -635,7 +635,7 @@ test("featuresOf: every placement opens each panel where it sits", () => {
     placed("rail", { nav: "railR" }),
     placed("rail", { nav: "off" }),
     placed("workbench", {}, { home: "right", git: "left" }),
-    placed("chat", { header: true, switcher: "head" }),
+    placed("chat", { header: true, selector: "top", buttons: "foot" }),
   ];
   for (const o of cases) {
     const tree = compose(o);
@@ -688,8 +688,11 @@ test("featuresOf matches the string shapes", () => {
   assert.equal(shapeOf(right), "custom");
   assert.equal(featuresOf(right).nav, "railR");
   assert.equal(featuresOf(compose(placed("rail", { nav: "off" }))).nav, "off");
-  assert.equal(featuresOf(compose(placed("chat", { header: true, switcher: "head" }))).switcher, "head");
-  assert.equal(featuresOf(compose(PRESETS.workbench)).switcher, "foot");
+  const chatTop = featuresOf(compose(placed("chat", { header: true, selector: "top", buttons: "foot" })));
+  assert.equal(chatTop.selector, "head");
+  assert.equal(chatTop.buttons, "foot");
+  assert.equal(featuresOf(compose(PRESETS.workbench)).selector, "list");
+  assert.equal(featuresOf(compose(PRESETS.workbench)).buttons, "foot");
   // A folded side bar is a click, not a layout change.
   const folded = compose(PRESETS.rail);
   findNode(folded, "sidebar").hidden = true;
@@ -800,4 +803,36 @@ test("the home icon shows only when the home shares its side bar with a panel", 
   assert.ok(ids(PRESETS.rail).includes("spaces"), "rail: panels share the left side bar");
   assert.equal(ids(PRESETS.chat)[0], "chat");
   assert.ok(ids({ ...PRESETS.workbench, place: { ...PRESETS.workbench.place, home: "right" } }).includes("spaces"));
+});
+
+test("hostParts: what each host draws", () => {
+  const f = (o) => featuresOf(compose(o));
+  assert.deepEqual(hostParts(f(PRESETS.chat), "rail", false), { settings: true, profile: true, server: true, plus: false });
+  assert.deepEqual(hostParts(f(PRESETS.workbench), "foot", false), { settings: true, profile: false, server: false, plus: true });
+  const spacesRail = f({ ...PRESETS.rail, selector: "rail" });
+  assert.deepEqual(hostParts(spacesRail, "rail", false), { settings: true, profile: true, server: false, plus: true });
+  assert.deepEqual(hostParts(spacesRail, "rail", true), { settings: true, profile: true, server: true, plus: false });
+  assert.deepEqual(hostParts(f(PRESETS.workbench), "rail", true), { settings: false, profile: false, server: false, plus: false });
+});
+
+test("rowActs: one main row without icons", () => {
+  const f = (tree) => featuresOf(tree);
+  const chatOff = compose({ ...PRESETS.chat, nav: "off", selector: "top" });
+  assert.ok(findNode(chatOff, "sidebar-head") && findNode(chatOff, "sidebar-foot"));
+  assert.equal(rowActs(f(chatOff), "foot"), true);
+  assert.equal(rowActs(f(chatOff), "head"), false);
+  const chatRail = compose({ ...PRESETS.chat, nav: "rail", selector: "top" });
+  assert.equal(rowActs(f(chatRail), "foot"), false);
+  assert.equal(rowActs(f(chatRail), "head"), false);
+  // An old Spaces tree with one unmarked head row and no icons: that row acts, as before.
+  const old = compose({ ...PRESETS.workbench, nav: "off" });
+  const strip = (n) => {
+    if (!Array.isArray(n.children)) return;
+    n.children = n.children.filter((c) => c.id !== "sidebar-foot" && c.id !== "rail");
+    n.children.forEach(strip);
+  };
+  strip(old);
+  findNode(old, "spaces").children.unshift({ id: "sidebar-head", type: "block", size: { px: 36 }, content: { mod: "dg-nav", props: { part: "head" } } });
+  assert.equal(rowActs(f(old), "head"), true);
+  assert.equal(rowActs(f(old), "foot"), false);
 });

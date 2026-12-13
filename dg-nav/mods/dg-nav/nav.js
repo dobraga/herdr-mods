@@ -2,7 +2,7 @@
 // layout commands that reach it. main.js draws the rail and runs the commands.
 //
 // The layout is read as features (featuresOf): where the icons sit (`nav`), the home list
-// (`home`), where the switcher sits, and for each panel the stack that shows it and the column
+// (`home`), where the pickers and the buttons sit, and for each panel the stack that shows it and the column
 // that folds (`where`). Any placement compose.js builds works: a left side bar `sidebar` (stack
 // `sidebar-body`, or a lone node), a right one `panel` (stack `panel-body`), or both.
 // The older shape names still work everywhere a features object does: `rail` (the icon rail at the
@@ -25,7 +25,7 @@
 // - focus: the {space, tab} seen when the shown page was opened or re-shown; a change of either
 //   returns to Terminals. null while Terminals is shown.
 
-import { compose, optionsOf, presetOf, PRESETS } from "./compose.js";
+import { compose, hostsOf, optionsOf, presetOf, PRESETS } from "./compose.js";
 
 // In rail order; `key` is the n of `ctrl-space <n>`. Side icons are other mods' assets, by path.
 // Git is a rail item, not a side id: it groups the side ids `changes` and `prs` (groupOf).
@@ -105,7 +105,9 @@ function slotIn(path) {
 // - nav: "rail" (a `rail` node), "railR" (that node is the root's last child), "top" (the strip
 //   `nav` in the tab bar) or "off";
 // - home: "chat" when a `chat` node exists, else "spaces";
-// - switcher: "head" (`sidebar-head`), "foot" (`sidebar-foot`) or "rail";
+// - selector: where the server and profile pickers are drawn, "head" (`sidebar-head`), "foot"
+//   (`sidebar-foot`), "rail" or "list" (a Spaces home: dg-spaces' pills); buttons: where Settings
+//   and Add machine are, "head", "foot" or "rail" (both from hostsOf, which reads the marks);
 // - where: per panel block (changes, prs, tasks, inbox, skills; the home list as `home`) the stack
 //   that shows it and the column that folds, absent when it is not in a side bar;
 // - sides / pages: the item ids in side bars / in `views`, in ITEMS order, the home item excluded;
@@ -117,7 +119,7 @@ export function featuresOf(tree) {
   const nav = findNode(tree, "rail") ? (kids.at(-1)?.id === "rail" ? "railR" : "rail")
     : findNode(tree, "nav") ? "top" : "off";
   const home = findNode(tree, "chat") ? "chat" : "spaces";
-  const switcher = findNode(tree, "sidebar-head") ? "head" : findNode(tree, "sidebar-foot") ? "foot" : "rail";
+  const { selector, buttons } = hostsOf(tree);
   const where = {};
   const homeSlot = slotIn(pathOf(tree, home));
   if (homeSlot && homeSlot !== "page") where.home = homeSlot;
@@ -129,8 +131,21 @@ export function featuresOf(tree) {
     : id === "git" ? where.changes || where.prs : where[id]));
   const pages = PAGE_IDS.filter((id) => slotIn(pathOf(tree, id)) === "page");
   const leftStart = findNode(tree, "sidebar")?.hidden === true ? "hide" : "show";
-  return { nav, home, switcher, sides, pages, where, homeKeys: HOME_IDS, leftStart };
+  return { nav, home, selector, buttons, sides, pages, where, homeKeys: HOME_IDS, leftStart };
 }
+
+// What one host (`at`: "head", "foot" or "rail"; `many`: 2+ server choices) draws of Settings, the
+// profile button, the server button and Add machine.
+export function hostParts(f, at, many) {
+  const settings = f.buttons === at;
+  const profile = f.selector === at;
+  const server = profile && (f.home === "chat" || many);
+  return { settings, profile, server, plus: settings && !server };
+}
+
+// Whether a head or foot row is the main instance (keys, layout commands, chat tick): only without
+// icons, and then the row that holds the buttons.
+export const rowActs = (f, at) => f.nav === "off" && f.buttons === at;
 
 // What main.js compares to see the layout change: the features without leftStart (a fold click).
 export const featuresKey = (f) => JSON.stringify({ ...f, leftStart: undefined });

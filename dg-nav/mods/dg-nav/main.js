@@ -24,20 +24,21 @@
 // machine. In the other shapes dg-nav never writes that key (dg-spaces does).
 //
 // Any placement (compose.js; Settings > Style > Layout writes dg-workbench-layout.json): dg-nav
-// reads the layout's features (featuresOf: where the icons sit, the home list, where the switcher
-// sits, the stack and fold of each panel) every 500 ms and starts over when they change. The rail
-// sits at the left (`rail`) or right edge (`railR`), the strip in the tab bar (`top`), or there are
-// no icons (`off`). The switcher (Settings; profile and server in a Chat home, else Add machine)
-// sits at the rail's bottom, or in a 36 px row at the head (`props.part` "head") or foot ("foot")
-// of the home side bar. That row acts as the main instance (keys, layout commands, the chat tick)
-// only while there are no icons. At start the main instance moves a window still on an old layout
+// reads the layout's features (featuresOf: where the icons sit, the home list, where the pickers
+// and the buttons sit, the stack and fold of each panel) every 500 ms and starts over when they
+// change. The rail sits at the left (`rail`) or right edge (`railR`), the strip in the tab bar
+// (`top`), or there are no icons (`off`). The rail's bottom and the 36 px rows at the head
+// (`props.part` "head") or foot ("foot") of the home side bar each draw what hostParts says:
+// Settings, the profile and server pickers (a Chat home, or a Spaces home with a machine besides
+// this computer) and Add machine. One row acts as the main instance (keys, layout commands, the
+// chat tick), the one holding the buttons, and only while there are no icons (rowActs). At start the main instance moves a window still on an old layout
 // name (LEGACY) to dg-workbench-layout, written from that layout's placements.
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, Popup } from "gpui-base";
 import { theme, run, window, props as blockProps, layout, shared, setShared, nextCommand, checking, focused, updates, appHome, readTextFile, writeTextFile, spaces, machines } from "herdr";
 import { style, panel } from "./look.js";
-import { CAPS, featuresOf, featuresKey, hiddenOf, visibleItems, initialState, parseCommand, reduce, layoutOps, focusChanged, findNode, stateFromLayout, navView, sameView, tooltipOf, groupOf, inboxBadge, spacesBadge, usageCritical, chatBadge } from "./nav.js";
+import { CAPS, hostParts, rowActs, featuresOf, featuresKey, hiddenOf, visibleItems, initialState, parseCommand, reduce, layoutOps, focusChanged, findNode, stateFromLayout, navView, sameView, tooltipOf, groupOf, inboxBadge, spacesBadge, usageCritical, chatBadge } from "./nav.js";
 import { compose, optionsOf, layoutText, PRESETS, LEGACY, LAYOUT_NAME } from "./compose.js";
 import { serverChoices, pendingOf, othersPending, pickValue, followFocus, profileList, currentProfile, nextProfile, profileLetters } from "./servers.js";
 
@@ -61,21 +62,23 @@ export default class Rail extends View {
   init(_props, cx) {
     const props = blockProps() ?? _props ?? {};
     // content.props.part: "window" the window buttons at the far right of the tab bar; "head" and
-    // "foot" the switcher row at the top or the foot of the home side bar; none the rail or strip.
+    // "foot" a row at the top or the foot of the home side bar (it draws what hostParts says);
+    // none the rail or strip.
     this.part = props.part ?? null;
     this.winPart = this.part === "window";
     this.head = this.part === "head";
     this.switchRow = this.head || this.part === "foot";
+    this.at = this.head ? "head" : "foot";
     this.features = featuresOf(compose(PRESETS.rail));
     this.featuresKey = featuresKey(this.features);
     this.state = initialState(this.features);
     if (this.winPart || checking()) return;
-    // The switcher row is the main instance only while the layout has no icons.
+    // A row is the main instance only while the layout has no icons, and then only the one holding the buttons.
     if (this.switchRow) {
       this.features = featuresOf(layout());
       this.featuresKey = featuresKey(this.features);
     }
-    this.acting = !this.switchRow || this.features.nav === "off";
+    this.acting = !this.switchRow || rowActs(this.features, this.at);
     // rail.state breaks the Files/Changes tie after a restart and brings back the last Git side.
     const saved = readRail();
     this.railJson = saved ? JSON.stringify({ side: saved.side, git: saved.git }) : null;
@@ -105,8 +108,8 @@ export default class Rail extends View {
     // a change of space or tab returns to Terminals.
     cx.timer.every(500, (cx) => {
       const f = featuresOf(layout());
-      if (this.switchRow && f.nav !== "off") {
-        // Icons exist: the rail or the strip is the main instance; this row only draws its buttons.
+      if (this.switchRow && !rowActs(f, this.at)) {
+        // Icons exist (the rail or the strip is the main instance) or another row is the main one; this row only draws.
         this.acting = false;
         if (featuresKey(f) !== this.featuresKey) {
           this.features = f;
@@ -214,6 +217,12 @@ export default class Rail extends View {
   // A pick in the server popup: an offline (or unknown) machine does nothing; an online one becomes
   // the selected machine (null with one choice) and its first space in spaces() order is selected.
   pickServer(name) {
+    if (this.features.home !== "chat") {
+      // A Spaces home: dg-spaces owns the machine key and takes the pick (any choice, online or not).
+      setShared("space-folders.machinePick", name);
+      this.serverOpen = false;
+      return;
+    }
     const sp = spaces();
     const choices = serverChoices(machines(), sp);
     const c = choices.find((x) => x.name === name);
@@ -309,14 +318,16 @@ export default class Rail extends View {
   // Chat home: the server button (two letters, a green dot when online, an accent pill with the
   // blocked agents of every other machine; 40x40 on the rail, smaller in the 36 px switcher row) and,
   // while open, its popup: one row per machine, then Add machine. `anchor` "bottom_left" opens it
-  // above the button (the rail, the foot row), "top_left" below it (the head row).
+  // above the button (the rail, the foot row), "top_left" below it (the head row). In a Spaces home
+  // the button has no pending pill and no waiting counts (herd.blocked belongs to the Chat home).
   serverButton(t, size = 40, anchor = "bottom_left") {
     const sel = shared(MACHINE_KEY) ?? null;
     const blocked = shared("herd.blocked");
     const choices = serverChoices(machines(), spaces());
     const curName = sel ?? "";
     const cur = choices.find((c) => c.name === curName) ?? choices[0];
-    const others = othersPending(blocked, sel);
+    const inChat = this.features.home === "chat";
+    const others = inChat ? othersPending(blocked, sel) : 0;
     const open = Boolean(this.serverOpen);
     const trigger = div().id("rail-server").relative().size(size).flex_none().flex().items_center().justify_center()
       .rounded(style().r(12)).border(1).border_color(open ? t.accent : t.border).bg(open ? t.hover : t.background)
@@ -346,7 +357,7 @@ export default class Rail extends View {
         .when(Boolean(sub), (el) => el.child(div().truncate().text_size(11).text_color(t.muted).child(sub))))
       .when(Boolean(dot), (el) => el.child(div().size(8).flex_none().rounded(4).bg(dot)));
     const rows = choices.map((c) => row(`server-${c.name || "local"}`, c.letters, c.label,
-      c.online ? `${pendingOf(blocked, c.name)} waiting · ${c.projects} projects` : "offline",
+      c.online ? (inChat ? `${pendingOf(blocked, c.name)} waiting · ${c.projects} projects` : `${c.projects} projects`) : "offline",
       c.online ? t.ansi2 : t.dim, c.name === curName,
       () => this.pickServer(c.name)));
     const card = v_flex().id("server-popup").w(240).p(6).gap(2).bg(t.background).border(1).border_color(t.border).rounded(style().r(10))
@@ -370,9 +381,12 @@ export default class Rail extends View {
   // (shared "space-folders.profile", the key dg-spaces writes; dg-herd filters its list by it). There is no "all": none picked means the first.
   profileButton(t, size = 40) {
     const profiles = profileList(shared("space-folders"), shared(MACHINE_KEY) || null);
+    // Chat home: dg-nav owns the profile key. Spaces home: dg-spaces does; dg-nav only shows it and
+    // asks for a pick through space-folders.profilePick.
+    const inChat = this.features.home === "chat";
     const saved = shared("space-folders.profile") ?? (localStorage.getItem("space-folders.profile") || null);
-    const cur = currentProfile(profiles, saved);
-    if (cur !== shared("space-folders.profile")) setShared("space-folders.profile", cur);
+    const cur = inChat ? currentProfile(profiles, saved) : (shared("space-folders.profile") ?? null);
+    if (inChat && cur !== shared("space-folders.profile")) setShared("space-folders.profile", cur);
     const tip = `Profile: ${profiles.find((p) => p.id === cur)?.name ?? cur}`;
     return div().id("rail-profile").size(size).flex_none().flex().items_center().justify_center()
       .rounded(style().r(12)).border(1).border_color(t.border).bg(t.background)
@@ -381,9 +395,13 @@ export default class Rail extends View {
       .tooltip(tip)
       .on_mouse_down("left", stop)
       .on_click((_e, cx) => {
-        const next = nextProfile(profiles, cur);
-        localStorage.setItem("space-folders.profile", next ?? "");
-        setShared("space-folders.profile", next);
+        if (inChat) {
+          const next = nextProfile(profiles, cur);
+          localStorage.setItem("space-folders.profile", next ?? "");
+          setShared("space-folders.profile", next);
+        } else {
+          setShared("space-folders.profilePick", cur == null ? (profiles[0]?.id ?? null) : nextProfile(profiles, cur));
+        }
         cx.notify();
       })
       .child(profileLetters(profiles, cur));
@@ -415,14 +433,16 @@ export default class Rail extends View {
     const f = this.features;
     const chat = f.home === "chat";
     if (this.switchRow) {
-      // The switcher row: Settings, then profile and server in a Chat home, else Add machine; one
-      // 36 px row, its border towards the list (below the head, above the foot).
+      // A head or foot row: what hostParts says (Settings, profile, server, Add machine); one 36 px
+      // row, its border towards the list (below the head, above the foot).
+      const parts = hostParts(f, this.at, serverChoices(machines(), spaces()).length > 1);
       return h_flex().id(this.head ? "rail-head" : "rail-foot").size_full().px(6).items_center().gap(2).bg(t.chrome)
         .when(this.head, (el) => el.border_b(1)).when(!this.head, (el) => el.border_t(1)).border_color(t.border)
-        .child(this.footButton(t, "settings", WC + "settings.svg", "Settings (Ctrl+,)", () => run("mod.open", { name: "dg-settings" }),
-          updates().app.ready ? div().absolute().top(7).right(7).size(7).rounded(4).bg(t.accent) : null))
-        .when(chat, (el) => el.child(this.profileButton(t, 28)).child(this.serverButton(t, 28, this.head ? "top_left" : "bottom_left")))
-        .when(!chat, (el) => el.child(this.footButton(t, "machine", WC + "plus.svg", "Add machine", () => run("mod.open", { name: "machine-add" }))));
+        .when(parts.settings, (el) => el.child(this.footButton(t, "settings", WC + "settings.svg", "Settings (Ctrl+,)", () => run("mod.open", { name: "dg-settings" }),
+          updates().app.ready ? div().absolute().top(7).right(7).size(7).rounded(4).bg(t.accent) : null)))
+        .when(parts.profile, (el) => el.child(this.profileButton(t, 28)))
+        .when(parts.server, (el) => el.child(this.serverButton(t, 28, this.head ? "top_left" : "bottom_left")))
+        .when(parts.plus, (el) => el.child(this.footButton(t, "machine", WC + "plus.svg", "Add machine", () => run("mod.open", { name: "machine-add" }))));
     }
     const cur = checking() || !this.acting ? this.state : this.current();
     const counts = {
@@ -443,12 +463,13 @@ export default class Rail extends View {
         .children(visibleItems(f, hidden).map((i) => this.stripIcon(t, i, cur, badgeOf(i.id))));
     }
 
-    // The rail (either edge; the layout's divider draws its border towards `work`). The switcher
-    // sits at its bottom only when the layout has no head or foot row.
+    // The rail (either edge; the layout's divider draws its border towards `work`). Its bottom
+    // draws what hostParts says for "rail".
     const shown = visibleItems(f, hidden);
     const items = (kind) => shown.filter((i) => i.kind === kind).map((i) => this.icon(t, i, cur, badgeOf(i.id)));
     const sides = items("side");
     const pages = items("page");
+    const parts = hostParts(f, "rail", serverChoices(machines(), spaces()).length > 1);
     return panel(t, { id: "rail" }).pb(8).items_center().text_size(13)
       .child(div().h(style().headerH).flex_none().flex().items_center().justify_center()
         .child(image("frame/welcome/herdr.png").size(22).rounded(5)))
@@ -456,11 +477,11 @@ export default class Rail extends View {
       .when(sides.length > 0 && pages.length > 0, (el) => el.child(div().w(20).h(1).my(6).flex_none().bg(t.border)))
       .children(pages)
       .child(div().flex_1())
-      .when(f.switcher === "rail", (el) => el
+      .when(parts.settings, (el) => el
         .child(this.button(t, "settings", WC + "settings.svg", "Settings (Ctrl+,)", () => run("mod.open", { name: "dg-settings" }),
-          updates().app.ready ? dot(t.accent) : null))
-        .when(chat, (e) => e.child(div().flex_none().flex().justify_center().pb(6).child(this.profileButton(t))))
-        .child(chat ? this.serverButton(t)
-          : this.button(t, "machine", WC + "plus.svg", "Add machine", () => run("mod.open", { name: "machine-add" }))));
+          updates().app.ready ? dot(t.accent) : null)))
+      .when(parts.profile, (el) => el.child(div().flex_none().flex().justify_center().pb(6).child(this.profileButton(t))))
+      .when(parts.server, (el) => el.child(this.serverButton(t)))
+      .when(parts.plus, (el) => el.child(this.button(t, "machine", WC + "plus.svg", "Add machine", () => run("mod.open", { name: "machine-add" }))));
   }
 }

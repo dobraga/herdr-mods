@@ -32,3 +32,10 @@ export const profilesFor = (all, machine, defaults) =>
 // the active space. The stored state is only read here, never changed by the setting.
 export const foldedView = (setting, stored, holdsActive) =>
   setting === "accordion" ? !holdsActive : Boolean(stored);
+
+// Whether the layout puts the server and profile pickers in a dg-nav block (the foot row or the icon column;
+// compose.js marks it with content.props.selector === true): then the Spaces header does not draw them.
+export const selectorElsewhere = (node) =>
+  Boolean(node && typeof node === "object" && (
+    (node.content?.mod === "dg-nav" && node.content?.props?.selector === true)
+    || (Array.isArray(node.children) && node.children.some(selectorElsewhere))));

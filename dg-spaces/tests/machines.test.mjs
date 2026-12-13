@@ -69,7 +69,18 @@ test("chipLabel: Local, short names whole, long ones cut", () => {
   expect(chipLabel("0123456789")).toBe("0123456789");
 });
 
-import { foldedView } from "../mods/dg-spaces/machines.js";
+import { foldedView, selectorElsewhere } from "../mods/dg-spaces/machines.js";
+
+test("selectorElsewhere: a dg-nav block with selector true", () => {
+  const block = (content) => ({ id: "b", content });
+  const foot = (props) => block({ mod: "dg-nav", props });
+  expect(selectorElsewhere(null)).toBe(false);
+  expect(selectorElsewhere(foot({ part: "foot" }))).toBe(false);
+  expect(selectorElsewhere({ children: [{ children: [foot({ part: "foot", selector: true })] }] })).toBe(true);
+  expect(selectorElsewhere({ children: [block({ mod: "dg-nav", props: { selector: true } })] })).toBe(true);
+  expect(selectorElsewhere({ children: [block({ mod: "dg-spaces", props: { selector: true } })] })).toBe(false);
+  expect(selectorElsewhere(foot({ part: "foot", selector: false }))).toBe(false);
+});
 
 test("foldedView manual: the stored state, whatever else", () => {
   for (const st of ["manual", undefined, "x"]) {
