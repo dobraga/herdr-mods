@@ -184,6 +184,18 @@ export default class Usage extends View {
     return this.lm;
   }
 
+  // The period-cut ledger and the table's grouped rows walk every session (~2300 here), and render also runs on every click,
+  // so they are kept until the ledger, Period, Provider, Group, the spaces or the minute changes.
+  pageModel(now, ctx, slot, on) {
+    const sig = ctx.spaces.map((s) => `${s.id}|${s.name}|${s.folder}|${s.machine ?? ""}`).join(";");
+    const key = [slot.ledger, this.period, this.provider, this.group, slot.names, ctx.home, ctx.machine, sig, on ?? "", Math.floor(now / 60000)];
+    if (this.pmKey?.every((k, i) => k === key[i])) return this.pm;
+    const view = filterProvider(filterPeriod(slot.ledger, this.period, new Date(now)), this.provider);
+    this.pmKey = key;
+    this.pm = { view, rows: groupBy(view, this.group, ctx), unpriced: unpricedModels(view) };
+    return this.pm;
+  }
+
   // unread: the label of the machine the status bar has not read yet (its data was for another machine), else null.
   computeLimits(ud, critical, now, ctx, slot, unread) {
     const ledger = slot.ledger;
@@ -240,8 +252,7 @@ export default class Usage extends View {
     const on = onOf(shared("space-folders.machine"));
     const slot = slotOf(this.slots, on);
     const ctx = { spaces: spaces(), home: on ? (slot.home ?? "") : home(), machine: on ?? "", names: slot.names };
-    const view = filterProvider(filterPeriod(slot.ledger, this.period, new Date(now)), this.provider);
-    const unpriced = unpricedModels(view);
+    const { view, rows, unpriced } = this.pageModel(now, ctx, slot, on);
     const m = this.limitModel(now, ctx, slot, on);
     const lm = { ...m, colorOf: spaceColors(t, m.ranked) };
     return v_flex().id("usage-scroll").size_full().overflow_y_scroll().bg(t.background).text_color(t.foreground).text_size(13)
@@ -259,7 +270,7 @@ export default class Usage extends View {
         .child(h_flex().gap(10).items_start()
           .child(this.shareCard(t, view, slot, "tokens").w("50%").flex_none())
           .child(this.shareCard(t, view, slot, "cost").flex_1().min_w(0)))
-        .child(this.table(t, view, now, ctx, slot))
+        .child(this.table(t, view, rows, now, ctx, slot))
         .when(Boolean(lm.cov), (el) => el.child(this.coverageCard(t, lm.cov)))
         .when(Boolean(slot.ledger?.source), (el) => el.child(this.sourceLine(t, slot.ledger, ctx))));
   }
@@ -446,9 +457,8 @@ export default class Usage extends View {
       .child(`! ${list.length} unpriced model${list.length === 1 ? "" : "s"}: ${shown.join(", ")}${more} — tokens are counted; cost is unknown.`);
   }
 
-  table(t, view, now, ctx, slot) {
+  table(t, view, all, now, ctx, slot) {
     const skills = this.group === "skill";
-    const all = groupBy(view, this.group, ctx);
     const rows = all.slice(0, ROW_CAP); // every row is ~10 elements; an unbounded sessions table outlives the render budget ("interrupted")
     const na = []; // agents without data are listed in the Coverage card, not as empty table rows
     const provCell = (p) => h_flex().gap(6).items_center().child(square(PROVIDER_COLORS[p] ?? t.muted, 8, 3)).child(providerLabel(p));
