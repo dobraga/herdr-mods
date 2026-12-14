@@ -1,5 +1,6 @@
 // windows.js: limit windows, pace projection, space shares, curves and headline texts for the Usage page. Pure.
 // Times are epoch milliseconds; `now` is a Date or a number. Decision 9 of docs/tasks/plan-usage-all-agents.md.
+// Partly adapted from herdr-powertools (github.com/stefanoginella/herdr-powertools, packages/agent-usage, Apache-2.0, Copyright 2026 Stefano Ginella): areaPoints() band polygons; changed: percent coordinates, samples from cumulative().
 import { WINDOW_MS } from "./pace.js";
 import { spaceOfCwd, providerLabel, lastDays, dayKey } from "./ledger.js";
 
@@ -171,14 +172,24 @@ export function shares(ledger, q, ctx = {}) {
   return [...by].map(([space, weight]) => ({ space, weight, share: weight / total })).sort((a, b) => b.weight - a.weight);
 }
 
+/** Columns per slot for the per-day view: a day; 7 days for a 20+ day window; a fifth of the window under a day. */
+export function dayCount(w) {
+  const len = w.end - w.start;
+  return len >= 20 * DAY ? Math.max(1, Math.round(len / (7 * DAY))) : len >= DAY ? Math.max(1, Math.round(len / DAY)) : 5;
+}
+
 /**
- * The curve of one limit window: n + 1 columns {t, parts: {space: value} | null, total, future, even}. Up to now: cumulative
- * weight per space scaled so the column at now equals w.pct (the last past column is evaluated at now). After now: one
- * value rising from pct to min(projected, 100) (flat at pct when projected is null). `even` = 100 * i / n.
+ * The curve of one limit window: n columns (default about one an hour: 12 to 180), each {t (slot end), at (time its value was
+ * taken: min(t, now) for a past column, t for a future one), parts: {space: value} | null, total, future, even}. A slot that has
+ * started is "past": cumulative weight per space at min(slot end, now), scaled so the value at now equals w.pct. A slot after
+ * now is "future": one value on the line from pct to min(projected, 100) (flat at pct when projected is null).
+ * `even` = 100 * i / n at the slot end. Pass dayCount(w) as n for one column per day.
  * w: a limitWindows entry; its agent is the provider, agy windows filter models by group.
  */
-export function cumulative(ledger, w, ctx, now, n = 40) {
+export function cumulative(ledger, w, ctx, now, n) {
   now = ms(now);
+  const len = w.end - w.start;
+  n ??= Math.min(180, Math.max(12, Math.round(len / H)));
   const provider = w.agent;
   const items = buckets(ledger, { provider, models: provider === "antigravity" ? agyModels(w.group) : null }, ctx).filter((i) => i.to > w.start && i.from < w.end && i.weight > 0);
   const { kept } = keptSpaces(items);
@@ -194,19 +205,17 @@ export function cumulative(ledger, w, ctx, now, n = 40) {
   const totalNow = Object.values(upTo(now)).reduce((a, b) => a + b, 0);
   const p = project(w.pct, w.start, w.end, now);
   const target = p.projected == null ? w.pct : Math.min(p.projected, 100);
-  const step = (w.end - w.start) / n;
-  let lastPast = -1;
-  for (let i = 0; i <= n; i++) if (w.start + i * step <= now) lastPast = i;
+  const step = len / n;
   const cols = [];
-  for (let i = 0; i <= n; i++) {
+  for (let i = 1; i <= n; i++) {
     const t = w.start + i * step;
     const even = (100 * i) / n;
-    if (i > lastPast) {
+    if (w.start + (i - 1) * step >= now && i > 1) {
       const f = w.end > now ? (t - now) / (w.end - now) : 1;
-      cols.push({ t, parts: null, total: w.pct + (target - w.pct) * Math.min(1, Math.max(0, f)), future: true, even });
+      cols.push({ t, parts: null, total: w.pct + (target - w.pct) * Math.min(1, Math.max(0, f)), at: t, future: true, even });
       continue;
     }
-    const T = i === lastPast ? now : t;
+    const T = Math.min(t, now);
     let parts;
     if (totalNow > 0) {
       parts = upTo(T);
@@ -214,9 +223,35 @@ export function cumulative(ledger, w, ctx, now, n = 40) {
     } else {
       parts = { [NOT_LOCAL]: now > w.start ? (w.pct * (T - w.start)) / (now - w.start) : w.pct };
     }
-    cols.push({ t, parts, total: Object.values(parts).reduce((a, b) => a + b, 0), future: false, even });
+    cols.push({ t, at: T, parts, total: Object.values(parts).reduce((a, b) => a + b, 0), future: false, even });
   }
   return cols;
+}
+
+/**
+ * Outlines of the area chart, in percent of the chart box: x from the window start (0) to its end (100), y downward
+ * (0 = 100 % used, 100 = 0 %), clamped to 0..100 and rounded to 3 decimals. cols: cumulative()'s result.
+ * {bands: [{name, pts}] (bottom band first, each a closed polygon: its top edge from [0, 100], then the band below in
+ * reverse, then [0, 100]), projection: [[x, y], [x, y]] from now to the reset | null, even: [[0, 100], [100, 0]]}.
+ */
+export function areaPoints(cols, w, now) {
+  now = ms(now);
+  const clamp = (v) => Math.round(Math.min(100, Math.max(0, v)) * 1000) / 1000;
+  const x = (t) => clamp(((t - w.start) / (w.end - w.start)) * 100);
+  const y = (pct) => clamp(100 - pct);
+  const even = [[0, 100], [100, 0]];
+  const past = [];
+  for (const c of cols.filter((c) => !c.future)) if (!past.length || c.at !== past[past.length - 1].at) past.push(c);
+  if (!past.length) return { bands: [], projection: null, even };
+  const names = Object.keys(past[0].parts);
+  const bands = names.map((name, b) => {
+    const top = (c) => [x(c.at), y(names.slice(0, b + 1).reduce((a, k) => a + (c.parts[k] ?? 0), 0))];
+    const under = (c) => (b === 0 ? [x(c.at), 100] : [x(c.at), y(names.slice(0, b).reduce((a, k) => a + (c.parts[k] ?? 0), 0))]);
+    return { name, pts: [[0, 100], ...past.map(top), ...past.map(under).reverse(), [0, 100]] };
+  });
+  const last = cols[cols.length - 1];
+  const projection = last.future ? [[x(now), y(w.pct)], [x(last.t), y(last.total)]] : null;
+  return { bands, projection, even };
 }
 
 /** Top 3 spaces by weight in the last `hours` hours: [{space, weight, share}], empty when quiet. */

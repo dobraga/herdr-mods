@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { limitWindows, project, verdict, shares, cumulative, burningNow, monthSpend, headline, fmtDuration, pickWindows, agyModels, NOT_LOCAL } from "../mods/dg-usage/windows.js";
+import { limitWindows, project, verdict, shares, cumulative, dayCount, areaPoints, burningNow, monthSpend, headline, fmtDuration, pickWindows, agyModels, NOT_LOCAL } from "../mods/dg-usage/windows.js";
 
 const H = 3600000;
 const NOW = new Date(2026, 11, 10, 15, 0, 0).getTime();
@@ -86,8 +86,8 @@ test("cumulative: columns end at the used percent and project after now, one ban
   const hours = [];
   for (let i = 0; i < 24; i++) hours.push([hk(start + i * H), bucket(1)]);
   const ledger = { sessions: { s1: sess("claude", "/w/api", "m", hours.slice(0, 12)), s2: sess("claude", "/w/web", "m", hours.slice(12)) } };
-  const cols = cumulative(ledger, w, ctx, NOW, 42); // 4 h per column
-  expect(cols).toHaveLength(43);
+  const cols = cumulative(ledger, w, ctx, NOW, dayCount(w)); // one column per day
+  expect(cols).toHaveLength(7);
   const past = cols.filter((c) => !c.future);
   expect(past[past.length - 1].total).toBeCloseTo(30, 6); // the column at now equals pct
   expect(past[past.length - 1].parts.api).toBeCloseTo(15, 6);
@@ -95,14 +95,19 @@ test("cumulative: columns end at the used percent and project after now, one ban
   const future = cols.filter((c) => c.future);
   expect(future[future.length - 1].total).toBeCloseTo(Math.min(30 * 7, 100), 6); // capped at 100
   expect(future[0].total).toBeGreaterThan(30);
-  expect(cols[0].even).toBe(0);
-  expect(cols[42].even).toBe(100);
+  expect(cols[0].even).toBeCloseTo(100 / 7, 6);
+  expect(cols[6].even).toBe(100);
+  expect(past).toHaveLength(1); // day 1 ends at now
+  expect(past[0].at).toBe(NOW);
+  expect(dayCount(w)).toBe(7);
+  expect(dayCount({ start: 0, end: 5 * H })).toBe(5);
+  expect(dayCount({ start: 0, end: 30 * 24 * H })).toBe(4);
   // no local weight: one band rising to pct at now
-  const none = cumulative({ sessions: {} }, w, ctx, NOW, 42);
+  const none = cumulative({ sessions: {} }, w, ctx, NOW, dayCount(w));
   const np = none.filter((c) => !c.future);
   expect(Object.keys(np[0].parts)).toEqual([NOT_LOCAL]);
   expect(np[np.length - 1].total).toBeCloseTo(30, 6);
-  expect(np[0].total).toBeCloseTo(0, 6);
+  expect(np[0].total).toBeCloseTo(30, 6); // the first day ends at now
   // too early: nothing projected, columns after now stay at pct
   const e = { ...w, start: NOW - 10 * 60000, end: NOW - 10 * 60000 + 168 * H, pct: 4 };
   const early = cumulative({ sessions: {} }, e, ctx, NOW, 40);
@@ -212,4 +217,48 @@ test("shares: a remote session lands in its remote space", () => {
   const spaces = [{ id: "r", name: "rproj", folder: "/r/proj", machine: "pc" }];
   expect(shares(ledger, q, { spaces, home: "/r/home", machine: "pc" }).map((x) => x.space)).toEqual(["rproj"]);
   expect(shares(ledger, q, { spaces, home: "/home/me", machine: "" }).map((x) => x.space)).toEqual(["Other"]);
+});
+
+const hourlyFixture = () => {
+  const start = NOW - 24 * H;
+  const w = { agent: "claude", key: "claude:weekly", window: "weekly", pct: 30, start, end: start + 168 * H, group: null };
+  const hours = [];
+  for (let i = 0; i < 24; i++) hours.push([hk(start + i * H), bucket(1)]);
+  const ledger = { sessions: { s1: sess("claude", "/w/api", "m", hours.slice(0, 12)), s2: sess("claude", "/w/web", "m", hours.slice(12)) } };
+  return { w, ledger, start };
+};
+
+test("cumulative: hourly samples by default, each past column taken at min(slot end, now)", () => {
+  const { w, ledger, start } = hourlyFixture();
+  const cols = cumulative(ledger, w, ctx, NOW);
+  expect(cols).toHaveLength(168);
+  const past = cols.filter((c) => !c.future);
+  expect(past).toHaveLength(24);
+  expect(past[11].parts.api).toBeCloseTo(15, 6);
+  expect(past[11].parts.web).toBeCloseTo(0, 6);
+  expect(past[23].total).toBeCloseTo(30, 6);
+  expect(past[23].at).toBe(NOW);
+  expect(past[0].at).toBe(start + H);
+  expect(cols[24].at).toBe(cols[24].t);
+  expect(cumulative(ledger, { ...w, end: w.start + 5 * H }, ctx, NOW)).toHaveLength(12);
+  expect(cumulative(ledger, { ...w, end: w.start + 30 * 24 * H }, ctx, NOW)).toHaveLength(180);
+});
+
+test("areaPoints: stacked bands from the window start, projection from now to the reset, even pace corner to corner", () => {
+  const { w, ledger } = hourlyFixture();
+  const cols = cumulative(ledger, w, ctx, NOW);
+  const r = areaPoints(cols, w, NOW);
+  const xn = Math.round((24 / 168) * 100 * 1000) / 1000;
+  expect(r.bands.map((b) => b.name)).toEqual(["api", "web"]);
+  for (const b of r.bands) {
+    expect(b.pts[0]).toEqual([0, 100]);
+    expect(b.pts[b.pts.length - 1]).toEqual([0, 100]);
+  }
+  expect(r.bands[0].pts[24]).toEqual([xn, 85]);
+  expect(r.bands[1].pts[24]).toEqual([xn, 70]);
+  expect(r.projection).toEqual([[xn, 70], [100, 0]]);
+  expect(r.even).toEqual([[0, 100], [100, 0]]);
+  const empty = areaPoints(cumulative({ sessions: {} }, w, ctx, NOW), w, NOW);
+  expect(empty.bands.map((b) => b.name)).toEqual([NOT_LOCAL]);
+  expect(areaPoints([{ t: 1, at: 1, parts: null, total: 5, future: true, even: 100 }], w, NOW).bands).toEqual([]);
 });

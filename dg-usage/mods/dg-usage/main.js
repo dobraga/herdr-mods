@@ -13,9 +13,9 @@ import { v_flex, h_flex } from "gpui-base";
 import { agents, appHome, checking, exec, hc, home, readTextFile, shared, spaces, theme } from "herdr";
 import { PERIODS, GROUPS, PROVIDER_COLORS, filterPeriod, filterProvider, groupBy, totals, dailyByProvider, shareByProvider, naProviders, providerLabel, spaceOfCwd, fmtTokens, fmtCost } from "./ledger.js";
 import { parseAgyUsage } from "./agy-limits.js";
-import { limitWindows, pickWindows, verdict, shares, cumulative, burningNow, monthSpend, headline, agyModels } from "./windows.js";
+import { limitWindows, pickWindows, verdict, shares, cumulative, areaPoints, dayCount, burningNow, monthSpend, headline, agyModels } from "./windows.js";
 import { coverage, opencodeHasLimits } from "./coverage.js";
-import { PROVIDER_ORDER, spaceColors, verdictColor, square, dot, grid4, track, windowTicks, axis, yAxis, niceMax, curve, columns, shareBar, legend, coverageGrid, hhmm, dayTime } from "./charts.js";
+import { PROVIDER_ORDER, spaceColors, verdictColor, square, dot, grid4, track, windowTicks, axis, yAxis, niceMax, area, columns, shareBar, legend, coverageGrid, hhmm, dayTime } from "./charts.js";
 import { onOf, sh, readOn, pythonRunner } from "./machine-io.js";
 import { slotOf, usageFor, agentsOn, machineLabel } from "./machine.js";
 
@@ -204,7 +204,8 @@ export default class Usage extends View {
       const sh = shares(ledger, { provider: r.agent, from: r.w.start, to: Math.min(now, r.w.end), models }, ctx);
       // An Antigravity group burns only its own models (burningNow has no model filter).
       const own = models ? { ...ledger, sessions: Object.fromEntries(Object.entries(ledger?.sessions ?? {}).filter(([, s]) => models(s.model))) } : ledger;
-      return { ...r, v: verdict(r.p, critical), sh, cols: cumulative(ledger, r.w, ctx, now), burn: burningNow(own, r.agent, now, ctx) };
+      const cols = cumulative(ledger, r.w, ctx, now);
+      return { ...r, v: verdict(r.p, critical), sh, cols, pts: areaPoints(cols, r.w, now), dayCols: () => cumulative(ledger, r.w, ctx, now, dayCount(r.w)), burn: burningNow(own, r.agent, now, ctx, 1) };
     });
     // One color per space across the page: spaces ranked by their summed share in the drawn windows.
     const weight = new Map();
@@ -324,17 +325,17 @@ export default class Usage extends View {
           .child(h_flex().gap(10).items_center().text_size(11).text_color(t.muted)
             .child(div().child(VERDICT_WORD[v] ?? v))
             .child(div().text_size(14).font_semibold().text_color(t.foreground).child(`${Math.round(w.pct)}%`))
-            .when(projected != null, (e) => e.child(div().child(`ends at ${Math.round(projected)}%`)))
-            .child(div().child(`resets ${dayTime(w.end)}`))))
+            .when(projected != null, (e) => e.child(div().text_color(t.dim).child(`· ends at ${Math.round(projected)}%`)))
+            .child(div().text_color(t.dim).child(`· resets ${dayTime(w.end)}`))))
         .child(track(t, segs, projected != null ? { from: pct, to: projected, color: verdictColor(t, v) } : null, (now - w.start) / (w.end - w.start)))
         .child(axis(t, windowTicks(w, now))));
     });
     return box;
   }
 
-  // One cumulative curve per agent for the same window, then the spaces burning in the last 2 hours.
+  // One cumulative curve per agent for the same window, then the spaces burning in the last hour.
   curves(t, lm) {
-    return grid4(lm.rows.map(({ agent, w, v, cols, burn }) => {
+    return grid4(lm.rows.map(({ agent, w, v, p, pts, dayCols, burn }) => {
       return v_flex().id(`cv-${agent}`).gap(6).p(10).rounded(10).border_1().border_color(t.border).bg(t.surface ?? t.raised)
         .child(h_flex().gap(6).items_center().text_size(12)
           .child(square(PROVIDER_COLORS[agent] ?? t.muted, 8))
@@ -342,15 +343,17 @@ export default class Usage extends View {
           .child(div().flex_1())
           .child(div().text_size(10.5).text_color(t.dim).child("by space")))
         .child(h_flex().gap(4).items_start()
-          .child(yAxis(t, [{ text: "100%", frac: 1 }, { text: "50%", frac: 0.5 }, { text: "0", frac: 0 }]))
-          .child(div().flex_1().min_w(0).child(curve(t, cols, lm.colorOf, verdictColor(t, v)))))
+          .child(yAxis(t, [{ text: "100%", frac: 1 }, { text: "50%", frac: 0.5 }]))
+          .child(div().flex_1().min_w(0).child(area(t, { pts, dayCols, w, now: lm.now, projected: p.projected, tone: verdictColor(t, v), colorOf: lm.colorOf }))))
         .child(h_flex().gap(4)
           .child(div().flex_none().w(30))
           .child(div().flex_1().min_w(0).child(axis(t, windowTicks(w, lm.now), 9))))
-        .child(h_flex().gap(6).items_center().flex_wrap().text_size(11).text_color(t.muted)
-          .child(div().text_color(t.dim).child("Burning now"))
+        .child(v_flex().gap(3).text_size(11).text_color(t.muted)
+          .child(h_flex().gap(6).items_baseline()
+            .child(div().child("Burning now"))
+            .child(div().text_size(10.5).text_color(t.dim).child("last hour")))
           .when(!burn.length, (e) => e.child(div().text_color(t.dim).child("quiet")))
-          .children(burn.map((b) => h_flex().gap(4).items_center().child(dot(lm.colorOf(b.space))).child(b.space))));
+          .children(burn.slice(0, 3).map((b) => h_flex().gap(4).items_center().child(dot(lm.colorOf(b.space))).child(b.space))));
     }));
   }
 

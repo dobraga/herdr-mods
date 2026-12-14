@@ -1,8 +1,9 @@
-// charts.js: drawing pieces of the Usage page (main.js): colors, the window track, axis labels, curve and day columns,
-// the share bar, the Coverage grid and a 4-per-row layout. Decision 11 of docs/tasks/plan-usage-all-agents.md.
+// Partly adapted from herdr-powertools (github.com/stefanoginella/herdr-powertools, packages/agent-usage, Apache-2.0, Copyright 2026 Stefano Ginella): area() and the track hatch; changed: percent coordinates, shapes kept per data object in a WeakMap, no nights, dry stretch, burst line or hover.
+// charts.js: drawing pieces of the Usage page (main.js): colors, the window track, axis labels, the area chart, curve and day
+// columns, the share bar, the Coverage grid and a 4-per-row layout. Decision 11 of docs/tasks/plan-usage-all-agents.md.
 // No data logic here: main.js computes the values (windows.js, coverage.js, ledger.js) and passes them in.
 
-import { div } from "gpui-kit";
+import { div, PathBuilder, Background } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { NOT_LOCAL } from "./windows.js";
 
@@ -17,6 +18,16 @@ const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct
 const p2 = (n) => String(n).padStart(2, "0");
 export const hhmm = (d) => `${p2(d.getHours())}:${p2(d.getMinutes())}`;
 export const dayTime = (ms) => { const d = new Date(ms); return `${DOW[d.getDay()]} ${hhmm(d)}`; };
+
+// Shapes are drawn with window.paint_path (the global `window`) when it is there; else, or if building or painting a shape
+// throws, area() draws curve()'s columns and track() a translucent block (the same guard as dg-changes history-view.js).
+let paintBroken = false;
+const painter = () => (!paintBroken && typeof window !== "undefined" && typeof window?.paint_path === "function" ? window : null);
+const pc = (v) => `${v}%`;
+const full = (w, path, bg) => w.paint_path(path, bg).absolute().top(0).left(0).size_full();
+// The track hatch: one rectangle filling its block, made on first use.
+let HATCH = null;
+const hatchPath = () => (HATCH ??= PathBuilder.fill().add_polygon([["0%", "0%"], ["100%", "0%"], ["100%", "100%"], ["0%", "100%"]], true).build());
 
 const isMuted = (name) => name === "Other" || name === "other" || name === NOT_LOCAL;
 
@@ -59,7 +70,8 @@ export function grid4(items, gap = 10) {
 
 /**
  * The 16 px window track: segments [{text, pct, color}] (pct of the track, text may be empty), the projection
- * {from, to, color} (percent, or null) and the white tick at nowFrac (0..1).
+ * {from, to, color} (percent, or null; hatched in its color, a translucent block without a painter) and the white tick
+ * at nowFrac (0..1).
  */
 export function track(t, segments, proj, nowFrac) {
   const el = h_flex().relative().h(16).w_full().rounded(4).bg(t.raised).overflow_hidden();
@@ -69,7 +81,18 @@ export function track(t, segments, proj, nowFrac) {
       .bg(s.color).border_r(1).border_color(INK).text_size(10).text_color(INK)
       .when(Boolean(s.text), (e) => e.px(5).child(s.text)));
   }
-  if (proj && proj.to > proj.from) el.child(div().h_full().flex_none().w(`${proj.to - proj.from}%`).bg(proj.color).opacity(0.35));
+  if (proj && proj.to > proj.from) {
+    const block = div().relative().h_full().flex_none().w(`${proj.to - proj.from}%`);
+    const w = painter();
+    let hatched = false;
+    if (w) {
+      try {
+        block.child(full(w, hatchPath(), Background.pattern_slash(proj.color, 1.5, 6).opacity(0.75)));
+        hatched = true;
+      } catch { paintBroken = true; }
+    }
+    el.child(hatched ? block : block.bg(proj.color).opacity(0.35));
+  }
   return el.child(div().absolute().top(0).h_full().w(2).left(`${Math.max(0, Math.min(1, nowFrac)) * 100}%`).bg("#ffffff"));
 }
 
@@ -141,7 +164,64 @@ export function curve(t, cols, colorOf, futureColor, H = 96) {
   return div().relative().h(H).w_full()
     .child(line(0))
     .child(line(Math.round(H / 2)))
-    .child(h_flex().absolute().top(0).left(0).size_full().gap(1).items_end().children(columns));
+    .child(h_flex().absolute().top(0).left(0).size_full().gap(columns.length > 12 ? 1 : 4).items_end().children(columns));
+}
+
+// area()'s shapes, made once per outline object (windows.js areaPoints()): a new limit model makes new objects, so old
+// shapes go with them. Percent coordinates fit any box width.
+const shapes = new WeakMap();
+const polyline = (pts, width, dash) => {
+  const b = PathBuilder.stroke(width).move_to(pc(pts[0][0]), pc(pts[0][1]));
+  for (let i = 1; i < pts.length; i++) b.line_to(pc(pts[i][0]), pc(pts[i][1]));
+  if (dash) b.dash_array(dash);
+  return b.build();
+};
+function shapesOf(pts) {
+  let s = shapes.get(pts);
+  if (!s) {
+    s = {
+      bands: pts.bands.map((band) => PathBuilder.fill().add_polygon(band.pts.map(([x, y]) => [pc(x), pc(y)]), true).build()),
+      even: polyline(pts.even, 1, [3, 3]),
+      projection: pts.projection ? polyline(pts.projection, 1.5, [4, 3]) : null,
+    };
+    shapes.set(pts, s);
+  }
+  return s;
+}
+
+/**
+ * The area chart of a limit window: a = {pts (areaPoints()), dayCols (a function returning cumulative()'s per-day
+ * columns), w, now, projected, tone, colorOf}. Back to front: every second day shaded, the top and 50 % lines, one
+ * filled band per space, the even pace dashed in t.dim, the projection dashed in tone, then "heading for N%" and
+ * "even pace". Without a painter (or when painting throws) it is curve() over the per-day columns.
+ */
+export function area(t, a, H = 96) {
+  const w = painter();
+  if (w && a.pts) {
+    try {
+      const s = shapesOf(a.pts);
+      const box = div().relative().h(H).w_full();
+      windowTicks(a.w, a.now).forEach((k, i) => {
+        if (k.span && i % 2 === 1) box.child(div().absolute().top(0).h_full().left(pc(k.frac * 100)).w(pc(k.span * 100)).bg(t.hover).opacity(0.5));
+      });
+      const gridLine = (top) => div().absolute().left(0).w_full().h(1).top(top).bg(t.border);
+      box.child(gridLine(0)).child(gridLine(Math.round(H / 2)));
+      a.pts.bands.forEach((band, i) => box.child(full(w, s.bands[i], Background.solid(a.colorOf(band.name)).opacity(0.85))));
+      box.child(full(w, s.even, t.dim));
+      if (s.projection) box.child(full(w, s.projection, a.tone));
+      const label = (text, color) => div().absolute().whitespace_nowrap().text_size(9.5).text_color(color).bg(t.background).px(3).rounded(3).child(text);
+      let headTop = null;
+      if (s.projection && a.projected != null) {
+        const yEnd = a.pts.projection[1][1];
+        headTop = Math.max(0, Math.min(H - 12, Math.round((yEnd / 100) * H) - 13));
+        box.child(label(`heading for ${Math.round(a.projected)}%`, a.tone).right(0).top(headTop));
+      }
+      let evenTop = Math.round(0.28 * H) + 2;
+      if (headTop != null && Math.abs(headTop - evenTop) < 13) evenTop += 13;
+      return box.child(label("even pace", t.muted).left("72%").top(evenTop));
+    } catch { paintBroken = true; }
+  }
+  return curve(t, a.dayCols(), a.colorOf, a.tone, H);
 }
 
 /** Day columns: [{id, segs: [{color, frac}] (bottom first, frac of H), tip}]. */

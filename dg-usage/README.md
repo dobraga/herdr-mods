@@ -9,7 +9,7 @@ You find out about a plan limit when it stops you. Usage shows, for each agent, 
 ## Highlights
 
 - **Limits with a projection.** Claude, Codex, OpenCode and Antigravity windows, with a headline such as "runs dry in 1d 6h" and a curve of use so far.
-- **Which space burns it.** Each window is split by space, and "Burning now" lists the spaces active in the last 2 hours.
+- **Which space burns it.** Each window is split by space, and "Burning now" lists the spaces active in the last hour.
 - **Four agents, one ledger.** Tokens (input, output, reasoning, cache) and est. cost across Claude Code, Codex, OpenCode and Antigravity.
 - **A Coverage card.** It shows what each agent lets us read, and why a cell is partial or missing, never a silent zero.
 - **Group it your way.** By space, session, model, skill or provider.
