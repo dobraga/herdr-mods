@@ -46,6 +46,10 @@ export function launchApp(desktopIdOrDefault, fullPath) {
   return runPythonHelper("open-with.py", ["launch", desktopIdOrDefault, fullPath], { timeout: 10000 });
 }
 
+export function launchCopy(fullPath) {
+  return runPythonHelper("open-with.py", ["launch-copy", fullPath], { timeout: 10000 });
+}
+
 export function setDefaultApp(mime, desktopId) {
   return runPythonHelper("open-with.py", ["set-default", mime, desktopId], { timeout: 10000 });
 }

@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 try:
@@ -274,6 +275,9 @@ def cmd_launch(target, path):
         raise FileNotFoundError(f"File not found: {path}")
 
     if target == "--default":
+        if sys.platform == "win32":
+            spawn_detached(["explorer.exe", os.path.normpath(path)])
+            return {"ok": True, "app": "System Default"}
         spawn_detached(_default_opener() + [path])
         return {"ok": True, "app": "System Default"}
 
@@ -296,6 +300,17 @@ def cmd_launch(target, path):
         spawn_detached(["gtk-launch", target, path])
         return {"ok": True, "app": target}
     raise RuntimeError("Cannot launch application without gi or gtk-launch")
+
+
+def cmd_launch_copy(path):
+    """Copy a file into the system temp folder and open the copy with the default app."""
+    if not os.path.exists(path):
+        raise FileNotFoundError(f"File not found: {path}")
+    dest_dir = Path(tempfile.gettempdir()) / "herdr-file-view"
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / Path(path).name
+    shutil.copyfile(path, dest)
+    return cmd_launch("--default", str(dest))
 
 
 def cmd_set_default(mime, desktop_id):
@@ -367,6 +382,8 @@ def main(argv=None):
             emit(cmd_inspect(args[1]))
         elif cmd == "launch" and len(args) == 3:
             emit(cmd_launch(args[1], args[2]))
+        elif cmd == "launch-copy" and len(args) == 2:
+            emit(cmd_launch_copy(args[1]))
         elif cmd == "set-default" and len(args) == 3:
             emit(cmd_set_default(args[1], args[2]))
         elif cmd == "reveal" and len(args) == 2:

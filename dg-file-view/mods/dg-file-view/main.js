@@ -10,7 +10,7 @@ import { diffArgs as buildDiffArgs, countSpec, slotKey as keyOfSlot } from "./di
 import { words, markTokens, newBudget } from "./diff-words.js";
 import { layoutUnified, layoutSplit, colsFor, pickLayout, DIFF_LINE_H } from "./diff-layout.js";
 import { jumpFromProps, pendingJump, lineStart, consumeJump } from "./jump.js";
-import { inspectFile, launchApp, setDefaultApp, revealInFolder, visibleApps, renderOpenWithScreen } from "./open-with-ui.js";
+import { inspectFile, launchApp, launchCopy, setDefaultApp, revealInFolder, visibleApps, renderOpenWithScreen } from "./open-with-ui.js";
 import {
   AUDIO_RATES,
   loadImagePreview,
@@ -1680,7 +1680,7 @@ export default class FileView extends View {
           const previous = await readTextFile(target).catch(() => null);
           await writeTextFile(target, text, previous);
         }
-        const res = await launchApp(app?.id || "--default", target);
+        const res = slot.on ? await launchCopy(target) : await launchApp(app?.id || "--default", target);
         if (seq !== this.loadSeq) return;
         const appLabel = res.app || app?.name || "System Default";
         notify({ title: `Opened ${slot.name || slot.path}`, body: appLabel, level: "info", timeout: 2500 });
