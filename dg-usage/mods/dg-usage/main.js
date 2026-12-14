@@ -24,6 +24,7 @@ const SCAN_TIMEOUT_MS = 180000; // the first, cold scan reads 30 days of logs (a
 const AGY_TIMEOUT_MS = 25000;
 const TRACK_W = 1040; // about the track width at the page's max width: a segment gets its label from 40 px
 const LIVE_MS = 15 * 60 * 1000;
+const ROW_CAP = 60;
 const VERDICT_WORD = { dry: "runs dry", tight: "tight", ok: "under pace", unknown: "too early", stale: "stale" };
 const HIGHLIGHT = /(\d+d \d+h|\d+h \d+m|\d+m|\d+(?:\.\d+)?%|\$[\d.,]+)/;
 
@@ -427,7 +428,8 @@ export default class Usage extends View {
 
   table(t, view, now, ctx, slot) {
     const skills = this.group === "skill";
-    const rows = groupBy(view, this.group, ctx);
+    const all = groupBy(view, this.group, ctx);
+    const rows = all.slice(0, ROW_CAP); // every row is ~10 elements; an unbounded sessions table outlives the render budget ("interrupted")
     const na = []; // agents without data are listed in the Coverage card, not as empty table rows
     const provCell = (p) => h_flex().gap(6).items_center().child(square(PROVIDER_COLORS[p] ?? t.muted, 8, 3)).child(providerLabel(p));
     const out = v_flex().rounded(10).border_1().border_color(t.border).overflow_hidden();
@@ -468,6 +470,7 @@ export default class Usage extends View {
         r.partial && r.cost != null ? `${fmtCost(r.cost)}+` : fmtCost(r.cost),
       ])));
     }
+    if (all.length > rows.length) out.child(div().id("usage-more").p(10).text_size(11.5).text_color(t.dim).child(`+ ${all.length - rows.length} more rows hidden, shown by cost or recency: pick a shorter Period to see them`));
     if (!rows.length && !na.length) out.child(div().p(10).text_size(12).text_color(t.dim).child(slot.ledger ? "No usage in this period." : slot.scanning ? "Reading the logs…" : "No data yet."));
     na.forEach((p) => out.child(h_flex().id(`na-${p.provider}`).h(28).px(8).gap(8).items_center().border_b(1).border_color(t.border).text_size(12.5)
       .child(div().w(104).flex_none().child(provCell(p.provider)))
