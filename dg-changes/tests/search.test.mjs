@@ -9,7 +9,7 @@ import { rgArgs, gitGrepArgs, parseOutput, groupByFile, highlightRanges, ignoreM
 test("rgArgs full flag list and toggles", () => {
   assert.deepEqual(rgArgs({ query: "foo", ignore: [] }), [
     "--no-config", "--null", "--line-number", "--column", "--no-heading", "--color", "never",
-    "--hidden", "--glob", "!.git", "--max-count", "100", "--max-columns", "300", "--max-columns-preview",
+    "--hidden", "--no-ignore", "--glob", "!.git", "--max-count", "100", "--max-columns", "300", "--max-columns-preview",
     "-i", "-F", "-e", "foo"]);
   assert.ok(rgArgs({ query: "foo", matchCase: true }).includes("-s"));
   assert.ok(!rgArgs({ query: "foo", matchCase: true }).includes("-i"));
@@ -20,7 +20,7 @@ test("rgArgs full flag list and toggles", () => {
 
 test("gitGrepArgs mirrors rgArgs", () => {
   assert.deepEqual(gitGrepArgs({ query: "foo", ignore: [] }), [
-    "--no-optional-locks", "grep", "--no-color", "-z", "-n", "--column", "-I", "--untracked", "-i", "-F", "-e", "foo", "--"]);
+    "--no-optional-locks", "grep", "--no-color", "-z", "-n", "--column", "-I", "--untracked", "--no-exclude-standard", "-i", "-F", "-e", "foo", "--"]);
   const c = gitGrepArgs({ query: "foo", matchCase: true, regex: true, word: true, ignore: [] });
   assert.ok(c.includes("-E") && c.includes("-w") && !c.includes("-i") && !c.includes("-F"));
 });
@@ -109,8 +109,12 @@ function repo() {
   const dir = mkdtempSync(join(tmpdir(), "psearch-"));
   const git = (...a) => execFileSync("git", ["-C", dir, ...a], { encoding: "utf8" });
   git("init", "-q");
-  mkdirSync(join(dir, "src")); mkdirSync(join(dir, "node_modules/p"), { recursive: true });
+  writeFileSync(join(dir, ".gitignore"), "cache/\n*.json\nnode_modules/\n");
+  mkdirSync(join(dir, "src"));
+  mkdirSync(join(dir, "cache"));
+  mkdirSync(join(dir, "node_modules/p"), { recursive: true });
   writeFileSync(join(dir, "src/a.js"), "const needle = 1;\n");
+  writeFileSync(join(dir, "cache/data.json"), "{\"needle\": 3}\n");
   writeFileSync(join(dir, "node_modules/p/i.js"), "const needle = 2;\n");
   return dir;
 }
@@ -121,11 +125,14 @@ test("integration: git grep", () => {
   const list = ["node_modules"];
   const none = run("git", gitGrepArgs({ query: "needle", ignore: [] }), dir);
   assert.equal(none.status, 0);
-  assert.equal(parseOutput(none.stdout, "git", { ignore: [] }).matches.length, 2);
+  assert.equal(parseOutput(none.stdout, "git", { ignore: [] }).matches.length, 3);
   const r = run("git", gitGrepArgs({ query: "needle", ignore: list }), dir);
   assert.equal(r.status, 0);
   const p = parseOutput(r.stdout, "git", { ignore: list });
-  assert.deepEqual(p.matches.map((m) => [m.path, m.line, m.col]), [["src/a.js", 1, 7]]);
+  assert.deepEqual(
+    p.matches.map((m) => [m.path, m.line, m.col]).sort((a, b) => a[0].localeCompare(b[0])),
+    [["cache/data.json", 1, 3], ["src/a.js", 1, 7]],
+  );
   const nm = run("git", gitGrepArgs({ query: "zzzzqq", ignore: list }), dir);
   assert.equal(nm.status, 1);
   assert.deepEqual(parseOutput(nm.stdout, "git").matches, []);
@@ -138,8 +145,11 @@ test("integration: rg", { skip: !hasRg && "rg not on PATH" }, () => {
   const r = run("rg", rgArgs({ query: "needle", ignore: list }), dir);
   assert.equal(r.status, 0);
   const p = parseOutput(r.stdout, "rg", { ignore: list });
-  assert.deepEqual(p.matches.map((m) => [m.path, m.line, m.col]), [["src/a.js", 1, 7]]);
-  assert.equal(parseOutput(run("rg", rgArgs({ query: "needle", ignore: [] }), dir).stdout, "rg", { ignore: [] }).matches.length, 2);
+  assert.deepEqual(
+    p.matches.map((m) => [m.path, m.line, m.col]).sort((a, b) => a[0].localeCompare(b[0])),
+    [["cache/data.json", 1, 3], ["src/a.js", 1, 7]],
+  );
+  assert.equal(parseOutput(run("rg", rgArgs({ query: "needle", ignore: [] }), dir).stdout, "rg", { ignore: [] }).matches.length, 3);
   const nm = run("rg", rgArgs({ query: "zzzzqq", ignore: list }), dir);
   assert.equal(nm.status, 1);
   assert.deepEqual(parseOutput(nm.stdout, "rg").matches, []);

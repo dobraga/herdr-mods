@@ -6,9 +6,15 @@ export const MAX_SHOWN = 80;
 // Settings > Files > "Ignored names". Names match any path segment; "*.ext" style globs match the file name.
 export const DEFAULT_IGNORE = ["*.pyc", "__pycache__", ".venv", "venv", "node_modules", ".git", ".DS_Store", ".mypy_cache", ".pytest_cache", ".ruff_cache"];
 
+function cleanIgnore(list) {
+  return (Array.isArray(list) ? list : DEFAULT_IGNORE)
+    .map((x) => String(x).trim().replace(/\/+$/, ""))
+    .filter(Boolean);
+}
+
 // list: undefined or not an array = DEFAULT_IGNORE; [] keeps everything.
 export function ignoreFilter(list) {
-  const pats = (Array.isArray(list) ? list : DEFAULT_IGNORE).map((x) => String(x).trim().replace(/\/+$/, "")).filter(Boolean);
+  const pats = cleanIgnore(list);
   const names = new Set(), globs = [];
   for (const x of pats) {
     if (x.includes("*")) globs.push(new RegExp("^" + x.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*") + "$"));
@@ -154,10 +160,12 @@ export function buildEntries(filePaths) {
 }
 
 export async function listFiles(exec, cwd, on, { ignore, windows = false } = {}) {
+  const pats = cleanIgnore(ignore);
   const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on }).catch(() => null);
   if (top?.code === 0) {
     const root = top.stdout.trim();
-    const res = await exec("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", "ls-files", "--cached", "--others", "--exclude-standard", "-z"], { cwd: root, on });
+    const gitExclude = pats.flatMap((p) => ["-x", p]);
+    const res = await exec("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", "ls-files", "--cached", "--others", ...gitExclude, "-z"], { cwd: root, on });
     if (res.code === 0) {
       // `--cached` still lists a file removed from the working tree: leave those out, opening one would fail.
       const gone = await exec("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", "ls-files", "--deleted", "-z"], { cwd: root, on }).then((r) => (r.code === 0 ? new Set(r.stdout.split("\0").filter(Boolean)) : new Set()), () => new Set());
@@ -166,13 +174,14 @@ export async function listFiles(exec, cwd, on, { ignore, windows = false } = {})
       const found = await exec("sh", ["-c", 'cd "$1" && find . -maxdepth 3 -name .git -not -path "./.git" -not -path "*/node_modules/*" -not -path "*/.venv/*" 2>/dev/null | sed "s|^\\./||; s|/\\.git$||"', "file-picker", root], { on }).catch(() => null);
       const nested = (found?.stdout ?? "").split("\n").filter(Boolean).slice(0, 20);
       const parts = await Promise.all(nested.map((dir) =>
-        exec("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", "ls-files", "--cached", "--others", "--exclude-standard", "-z"], { cwd: `${root}/${dir}`, on })
+        exec("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", "ls-files", "--cached", "--others", ...gitExclude, "-z"], { cwd: `${root}/${dir}`, on })
           .then((r) => (r.code === 0 ? r.stdout.split("\0").filter(Boolean).map((f) => `${dir}/${f}`) : []))
           .catch(() => [])));
       return { root, files: capFiles([...files, ...parts.flat()], ignore) };
     }
   }
-  const rgRes = await exec("rg", ["--files", "--null", "--hidden", "--glob", "!.git"], { cwd, on }).catch(() => null);
+  const rgExclude = pats.flatMap((p) => ["--glob", `!${p}`]);
+  const rgRes = await exec("rg", ["--no-config", "--files", "--null", "--hidden", "--no-ignore", "--glob", "!.git", ...rgExclude], { cwd, on }).catch(() => null);
   if (rgRes?.code === 0) {
     return {
       root: cwd,

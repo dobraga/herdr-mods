@@ -1,5 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   quickRows, fuzzyScore, parseTokens, buildEntries, rowAction, openTarget, ignoreFilter, listFiles, parseProbeOutput,
 } from "../mods/dg-changes/quick-open.js";
@@ -115,8 +119,21 @@ test("listFiles in a git repo: root, ignored dropped, nested repo prefixed", asy
   const res = await listFiles(exec, "/repo/sub", null);
   assert.equal(res.root, "/repo");
   assert.deepEqual(res.files, ["a.js", "svc/m.js"]);
+  const lsCalls = exec.calls.filter(([cmd, args]) => cmd === "git" && args.includes("--cached"));
+  assert.equal(lsCalls.length, 2);
+  for (const [, args] of lsCalls) {
+    assert.ok(!args.includes("--exclude-standard"));
+    const nmIdx = args.indexOf("node_modules");
+    assert.ok(nmIdx > 0 && args[nmIdx - 1] === "-x");
+  }
+  exec.calls.length = 0;
   const all = await listFiles(exec, "/repo/sub", null, { ignore: [] });
   assert.deepEqual(all.files, ["a.js", "node_modules/x.js", "b.pyc", "svc/m.js"]);
+  const allLsCalls = exec.calls.filter(([cmd, args]) => cmd === "git" && args.includes("--cached"));
+  for (const [, args] of allLsCalls) {
+    assert.ok(!args.includes("--exclude-standard"));
+    assert.ok(!args.includes("-x"));
+  }
 });
 
 test("listFiles outside a repo falls back to rg --files", async () => {
@@ -124,6 +141,40 @@ test("listFiles outside a repo falls back to rg --files", async () => {
   const res = await listFiles(exec, "/plain", null);
   assert.equal(res.root, "/plain");
   assert.deepEqual(res.files, ["a.js", "b.md"]);
+  const rgCall = exec.calls.find(([cmd]) => cmd === "rg");
+  assert.ok(rgCall);
+  const [, rgFlags] = rgCall;
+  assert.ok(rgFlags.includes("--no-config"));
+  assert.ok(rgFlags.includes("--no-ignore"));
+  const gitGlob = rgFlags.indexOf("!.git");
+  assert.ok(gitGlob > 0 && rgFlags[gitGlob - 1] === "--glob");
+  const nmGlob = rgFlags.indexOf("!node_modules");
+  assert.ok(nmGlob > 0 && rgFlags[nmGlob - 1] === "--glob");
+});
+
+test("integration: listFiles includes .gitignore'd files while excluding Ignored names", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "qopen-"));
+  try {
+    execFileSync("git", ["-C", dir, "init", "-q"]);
+    writeFileSync(join(dir, ".gitignore"), "cache/\n*.json\nnode_modules/\n");
+    mkdirSync(join(dir, "src"), { recursive: true });
+    mkdirSync(join(dir, "cache/tube_feeding/llm"), { recursive: true });
+    mkdirSync(join(dir, "node_modules/p"), { recursive: true });
+    writeFileSync(join(dir, "src/a.js"), "const x = 1;\n");
+    writeFileSync(join(dir, "cache/tube_feeding/llm/agreement_summary.json"), "{}\n");
+    writeFileSync(join(dir, "node_modules/p/i.js"), "const y = 2;\n");
+
+    const exec = async (cmd, args, opts = {}) => {
+      const r = spawnSync(cmd, args, { cwd: opts.cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+      return { code: r.status ?? 1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+    };
+    const res = await listFiles(exec, dir, null);
+    assert.ok(res.files.includes("src/a.js"));
+    assert.ok(res.files.includes("cache/tube_feeding/llm/agreement_summary.json"));
+    assert.ok(!res.files.includes("node_modules/p/i.js"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("parseProbeOutput F, D, P headers and ~ display", () => {

@@ -55,7 +55,7 @@ export function ignoreArgs(engine, list) {
 export function rgArgs({ query, matchCase, regex, word, ignore } = {}) {
   return [
     "--no-config", "--null", "--line-number", "--column", "--no-heading", "--color", "never",
-    "--hidden", "--glob", "!.git",
+    "--hidden", "--no-ignore", "--glob", "!.git",
     "--max-count", "100", "--max-columns", "300", "--max-columns-preview",
     matchCase ? "-s" : "-i",
     ...(regex ? [] : ["-F"]),
@@ -67,7 +67,7 @@ export function rgArgs({ query, matchCase, regex, word, ignore } = {}) {
 
 export function gitGrepArgs({ query, matchCase, regex, word, ignore } = {}) {
   return [
-    "--no-optional-locks", "grep", "--no-color", "-z", "-n", "--column", "-I", "--untracked",
+    "--no-optional-locks", "grep", "--no-color", "-z", "-n", "--column", "-I", "--untracked", "--no-exclude-standard",
     ...(matchCase ? [] : ["-i"]),
     regex ? "-E" : "-F",
     ...(word ? ["-w"] : []),
