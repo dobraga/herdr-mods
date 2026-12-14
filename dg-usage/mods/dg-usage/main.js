@@ -1,7 +1,7 @@
 // dg-usage: the Usage page, the `usage` view of dg-nav's main-area stack. Layout from docs/mockups/usage-all-agents.html
 // (Decision 11 of docs/tasks/plan-usage-all-agents.md): headlines, window timelines and curves per agent (limits: Claude
 // and OpenCode from the status bar's shared("usage.data"), Codex from its logs via the ledger, Antigravity from
-// `agy usage --json`), then totals, cost per day, share, the table and the Coverage card, from usage-scan.py's ledger
+// `agy usage --json`), then totals, token/cost per day, token/cost share, the table and the Coverage card, from usage-scan.py's ledger
 // (Claude Code, Codex, OpenCode and Antigravity logs).
 // The scanner and agy run when the view is shown, then every 10 minutes while it stays shown, never more often
 // (dg-nav does not pause a hidden view, so the timers check shared("nav.view") themselves).
@@ -11,7 +11,7 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, appHome, checking, exec, hc, home, readTextFile, shared, spaces, theme } from "herdr";
-import { PERIODS, GROUPS, PROVIDER_COLORS, filterPeriod, filterProvider, groupBy, totals, dailyByProvider, shareByProvider, naProviders, providerLabel, spaceOfCwd, fmtTokens, fmtCost } from "./ledger.js";
+import { PERIODS, GROUPS, PROVIDER_COLORS, filterPeriod, filterProvider, groupBy, totals, dailyByProvider, shareByProvider, unpricedModels, tokenCount, naProviders, providerLabel, spaceOfCwd, fmtTokens, fmtCost } from "./ledger.js";
 import { parseAgyUsage } from "./agy-limits.js";
 import { limitWindows, pickWindows, verdict, shares, cumulative, areaPoints, dayCount, burningNow, monthSpend, headline, agyModels } from "./windows.js";
 import { coverage, opencodeHasLimits } from "./coverage.js";
@@ -241,6 +241,7 @@ export default class Usage extends View {
     const slot = slotOf(this.slots, on);
     const ctx = { spaces: spaces(), home: on ? (slot.home ?? "") : home(), machine: on ?? "", names: slot.names };
     const view = filterProvider(filterPeriod(slot.ledger, this.period, new Date(now)), this.provider);
+    const unpriced = unpricedModels(view);
     const m = this.limitModel(now, ctx, slot, on);
     const lm = { ...m, colorOf: spaceColors(t, m.ranked) };
     return v_flex().id("usage-scroll").size_full().overflow_y_scroll().bg(t.background).text_color(t.foreground).text_size(13)
@@ -251,9 +252,13 @@ export default class Usage extends View {
         .when(lm.rows.length > 0, (el) => el.child(this.timelines(t, lm)))
         .when(lm.rows.length > 0, (el) => el.child(this.curves(t, lm)))
         .child(this.totalsRow(t, view))
+        .when(unpriced.length > 0, (el) => el.child(this.unpricedNote(t, unpriced)))
         .child(h_flex().gap(10).items_start()
-          .child(this.costPerDay(t, now, slot).w("52%").flex_none())
-          .child(this.shareCard(t, view, slot).flex_1().min_w(0)))
+          .child(this.dailyCard(t, now, slot, "tokens").w("50%").flex_none())
+          .child(this.dailyCard(t, now, slot, "cost").flex_1().min_w(0)))
+        .child(h_flex().gap(10).items_start()
+          .child(this.shareCard(t, view, slot, "tokens").w("50%").flex_none())
+          .child(this.shareCard(t, view, slot, "cost").flex_1().min_w(0)))
         .child(this.table(t, view, now, ctx, slot))
         .when(Boolean(lm.cov), (el) => el.child(this.coverageCard(t, lm.cov)))
         .when(Boolean(slot.ledger?.source), (el) => el.child(this.sourceLine(t, slot.ledger, ctx))));
@@ -375,10 +380,11 @@ export default class Usage extends View {
       .child(cell(`est. cost · ${period}`, fmtCost(s.cost), s.partial ? "some models unpriced" : null));
   }
 
-  // The last 30 days (the provider filter applied), stacked by provider: est. cost, else tokens when nothing is priced.
-  costPerDay(t, now, slot) {
+  // The last 30 days (the provider filter applied), stacked by provider. mode "tokens" counts every agent;
+  // mode "cost" keeps only priced models, so an unpriced agent never disappears from the token chart.
+  dailyCard(t, now, slot, mode) {
+    const byCost = mode === "cost";
     const days = dailyByProvider(filterProvider(slot.ledger, this.provider), new Date(now));
-    const byCost = days.some((d) => d.cost > 0);
     const val = (part) => (part ? (byCost ? part.cost ?? 0 : part.tokens) : 0);
     const fmt = (x) => (byCost ? fmtCost(x) : `${fmtTokens(x)} tok`);
     const fmtAxis = (x) => (x === 0 ? "0" : byCost ? `$${Number.isInteger(x) ? x : x.toFixed(2)}` : fmtTokens(x));
@@ -389,41 +395,55 @@ export default class Usage extends View {
       const parts = order.filter((p) => val(d.parts[p]) > 0);
       const total = parts.reduce((a, p) => a + val(d.parts[p]), 0);
       return {
-        id: `day-${i}`,
+        id: `day-${mode}-${i}`,
         segs: parts.map((p) => ({ color: PROVIDER_COLORS[p] ?? t.muted, frac: val(d.parts[p]) / max })),
         tip: [`${d.date}: ${fmt(total)}`, ...parts.map((p) => `${providerLabel(p)} ${fmt(val(d.parts[p]))}`)].join(" · "),
       };
     });
+    const title = byCost ? "Cost per day" : "Tokens per day";
+    const sub = byCost ? "last 30 days · priced models only" : "last 30 days · all agents · in + out + cache write";
     return card(t)
-      .child(cardTitle(t, byCost ? "Cost per day" : "Tokens per day", `last 30 days · stacked by provider${byCost ? "" : " · no prices"}`))
-      .child(h_flex().gap(6).items_start()
-        .child(yAxis(t, [{ text: fmtAxis(max), frac: 1 }, { text: fmtAxis(max / 2), frac: 0.5 }, { text: "0", frac: 0 }], 96, 56, 10))
-        .child(v_flex().flex_1().min_w(0).gap(2)
-          .child(div().relative().w_full()
-            .child(div().absolute().left(0).w_full().h(1).top(0).bg(t.border))
-            .child(div().absolute().left(0).w_full().h(1).top(48).bg(t.border))
-            .child(columns(t, cols)))
-          .child(axis(t, days.map((d, i) => ({ text: String(d.date).slice(5), frac: i / days.length, now: false })).filter((k, i) => i % 5 === 0 || i === days.length - 1)))))
-      .when(order.length > 0, (el) => el.child(legend(t, order.map((p) => ({ color: PROVIDER_COLORS[p] ?? t.muted, label: providerLabel(p) })))));
+      .child(cardTitle(t, title, sub))
+      .when(order.length === 0, (el) => el.child(note(t, byCost ? "No priced usage in this period." : "No usage in this period.")))
+      .when(order.length > 0, (el) => el
+        .child(h_flex().gap(6).items_start()
+          .child(yAxis(t, [{ text: fmtAxis(max), frac: 1 }, { text: fmtAxis(max / 2), frac: 0.5 }, { text: "0", frac: 0 }], 96, 56, 10))
+          .child(v_flex().flex_1().min_w(0).gap(2)
+            .child(div().relative().w_full()
+              .child(div().absolute().left(0).w_full().h(1).top(0).bg(t.border))
+              .child(div().absolute().left(0).w_full().h(1).top(48).bg(t.border))
+              .child(columns(t, cols)))
+            .child(axis(t, days.map((d, i) => ({ text: String(d.date).slice(5), frac: i / days.length, now: false })).filter((k, i) => i % 5 === 0 || i === days.length - 1)))))
+        .child(legend(t, order.map((p) => ({ color: PROVIDER_COLORS[p] ?? t.muted, label: providerLabel(p) })))));
   }
 
-  // The period split by provider, then the top 6 models.
-  shareCard(t, view, slot) {
+  // The period split by provider, then the top 6 models, in one mode: "tokens" (all agents) or "cost" (priced only).
+  shareCard(t, view, slot, mode) {
     const period = PERIODS.find((p) => p.value === this.period)?.label ?? this.period;
-    const prov = shareByProvider(view);
-    const models = groupBy(view, "model");
-    const byCost = models.some((r) => r.cost > 0);
-    const w = (r) => (byCost ? r.cost ?? 0 : r.in + r.out + r.cacheWrite);
-    const total = models.reduce((a, r) => a + w(r), 0);
+    const byCost = mode === "cost";
+    const prov = shareByProvider(view, mode);
+    const models = groupBy(view, "model")
+      .map((r) => ({ ...r, weight: byCost ? r.cost ?? 0 : tokenCount(r) }))
+      .filter((r) => r.weight > 0)
+      .sort((a, b) => b.weight - a.weight || String(a.label).localeCompare(String(b.label)));
+    const total = models.reduce((a, r) => a + r.weight, 0);
     const box = card(t)
-      .child(cardTitle(t, "Share", period))
+      .child(cardTitle(t, byCost ? "Cost share" : "Token share", byCost ? `${period} · priced models only` : period))
       .child(shareBar(t, prov.map((r) => ({ color: PROVIDER_COLORS[r.provider] ?? t.muted, share: r.share }))));
-    if (!models.length) return box.child(note(t, slot.ledger ? "No usage in this period." : "No data yet."));
-    return box.children(models.slice(0, 6).map((r, i) => h_flex().id(`share-${i}`).gap(8).items_center().text_size(12)
+    if (!models.length) return box.child(note(t, slot.ledger ? (byCost ? "No priced usage in this period." : "No usage in this period.") : "No data yet."));
+    return box.children(models.slice(0, 6).map((r, i) => h_flex().id(`share-${mode}-${i}`).gap(8).items_center().text_size(12)
       .child(square(PROVIDER_COLORS[r.provider] ?? t.muted, 8, 2))
       .child(div().flex_1().min_w(0).truncate().child(r.label))
-      .child(div().w(70).flex_none().text_right().text_color(t.muted).child(byCost ? fmtCost(r.cost) : fmtTokens(w(r))))
-      .child(div().w(44).flex_none().text_right().text_color(t.muted).child(total > 0 ? `${Math.round((100 * w(r)) / total)}%` : "–"))));
+      .child(div().w(70).flex_none().text_right().text_color(t.muted).child(byCost ? fmtCost(r.weight) : fmtTokens(r.weight)))
+      .child(div().w(44).flex_none().text_right().text_color(t.muted).child(total > 0 ? `${Math.round((100 * r.weight) / total)}%` : "–"))));
+  }
+
+  // One warning above the charts: cost charts can only price what the price table knows.
+  unpricedNote(t, list) {
+    const shown = list.slice(0, 4).map((r) => `${providerLabel(r.provider)} ${r.model} (${fmtTokens(r.tokens)} tok)`);
+    const more = list.length > 4 ? ` +${list.length - 4} more` : "";
+    return div().text_size(11).line_height("16px").text_color(t.ansi1)
+      .child(`! ${list.length} unpriced model${list.length === 1 ? "" : "s"}: ${shown.join(", ")}${more} — tokens are counted; cost is unknown.`);
   }
 
   table(t, view, now, ctx, slot) {

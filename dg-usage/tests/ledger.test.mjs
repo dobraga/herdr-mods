@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { filterPeriod, filterProvider, groupBy, totals, dailyBars, dailyByProvider, shareByProvider, spaceOfCwd, fmtTokens, fmtCost, naProviders, lastDays, dayKey } from "../mods/dg-usage/ledger.js";
+import { filterPeriod, filterProvider, groupBy, totals, dailyBars, dailyByProvider, shareByProvider, unpricedModels, tokenCount, spaceOfCwd, fmtTokens, fmtCost, naProviders, lastDays, dayKey } from "../mods/dg-usage/ledger.js";
 
 // Local dates relative to "now", so the test holds in any time zone.
 const NOW = new Date(2026, 11, 10, 15, 0, 0);
@@ -163,6 +163,28 @@ test("dailyByProvider: 30 stacked days", () => {
   expect(d[29]).toEqual({ date: D0, parts: { claude: { cost: 2, tokens: 16 }, codex: { cost: null, tokens: 4 } }, cost: 2, tokens: 20 });
   expect(d[20].parts.claude.cost).toBe(0.5);
   expect(dailyByProvider(null, NOW, 3)).toHaveLength(3);
+});
+
+test("tokenCount and unpricedModels: tokens for every agent, money only for priced ones", () => {
+  expect(tokenCount({ in: 7, out: 1, cacheWrite: 2 })).toBe(10);
+  expect(unpricedModels(LEDGER)).toEqual([{ provider: "claude", model: "claude-mystery", tokens: 8 }]);
+  const l = { days: { [D0]: { a: { provider: "claude", ...t(10, 5, 0, 1, 2) }, "codex:g": { provider: "codex", model: "g", ...t(3, 1, 0, 0, null) } } } };
+  expect(unpricedModels(l)).toEqual([{ provider: "codex", model: "g", tokens: 4 }]);
+});
+
+test("shareByProvider: tokens includes unpriced agents, cost keeps only priced ones", () => {
+  const l = { days: { [D0]: { a: { provider: "claude", ...t(10, 5, 0, 1, 2) }, "codex:g": { provider: "codex", model: "g", ...t(3, 1, 0, 0, null) } } } };
+  const byTokens = shareByProvider(l, "tokens");
+  const byCost = shareByProvider(l, "cost");
+  expect(byTokens.map((r) => r.provider)).toEqual(["claude", "codex"]);
+  expect(byTokens[0].tokens).toBe(16);
+  expect(byTokens[1].tokens).toBe(4);
+  expect(byTokens[0].share).toBeCloseTo(0.8, 9);
+  expect(byTokens[1].share).toBeCloseTo(0.2, 9);
+  expect(byCost[0].share).toBeCloseTo(1, 9);
+  expect(byCost[1].share).toBe(0);
+  // auto keeps the old cost-first behavior
+  expect(shareByProvider(l)[1].share).toBe(0);
 });
 
 test("totals: reasoning and the providers that report it", () => {

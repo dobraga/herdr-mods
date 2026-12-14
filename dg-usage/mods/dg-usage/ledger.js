@@ -25,6 +25,8 @@ export const PROVIDER_COLORS = { claude: "#e27d60", codex: "#5a9bff", opencode: 
 
 const KEYS = ["in", "out", "cacheRead", "cacheWrite"];
 const zero = () => ({ in: 0, out: 0, cacheRead: 0, cacheWrite: 0, cost: null });
+/** Tokens a row consumed, the same unit as the daily bars: input + output + cache write. */
+export const tokenCount = (v) => (Number(v?.in) || 0) + (Number(v?.out) || 0) + (Number(v?.cacheWrite) || 0);
 function add(acc, v) {
   for (const k of KEYS) acc[k] += Number(v?.[k] ?? 0) || 0;
   if (v?.reasoning) acc.reasoning = (acc.reasoning ?? 0) + Number(v.reasoning); // only present when some row has it, so old ledgers keep their shape
@@ -118,7 +120,7 @@ export function dailyByProvider(ledger, now = new Date(), n = 30) {
     let tokens = 0;
     for (const v of Object.values(ledger?.days?.[date] ?? {})) {
       const p = v.provider ?? "claude";
-      const t = (Number(v.in) || 0) + (Number(v.out) || 0) + (Number(v.cacheWrite) || 0);
+      const t = tokenCount(v);
       const part = (parts[p] ??= { cost: null, tokens: 0 });
       part.tokens += t;
       tokens += t;
@@ -131,13 +133,35 @@ export function dailyByProvider(ledger, now = new Date(), n = 30) {
   });
 }
 
-/** Share of each provider in a (period-cut) ledger: [{provider, label, cost, tokens, share}], by cost when any row is priced, else tokens. */
-export function shareByProvider(view) {
-  const rows = groupBy(view, "provider").map((r) => ({ provider: r.provider, label: r.label, cost: r.cost, tokens: r.in + r.out + r.cacheWrite }));
-  const byCost = rows.some((r) => r.cost > 0);
+/** Share of each provider in a (period-cut) ledger: [{provider, label, cost, tokens, share}].
+ *  by: "tokens" always weighs tokens (every agent has them), "cost" only priced rows, "auto" keeps the old
+ *  behavior (cost when any row is priced, else tokens). */
+export function shareByProvider(view, by = "auto") {
+  const rows = groupBy(view, "provider").map((r) => ({ provider: r.provider, label: r.label, cost: r.cost, tokens: tokenCount(r) }));
+  const byCost = by === "cost" || (by === "auto" && rows.some((r) => r.cost > 0));
   const w = (r) => (byCost ? r.cost ?? 0 : r.tokens);
   const total = rows.reduce((a, r) => a + w(r), 0);
   return rows.map((r) => ({ ...r, share: total > 0 ? w(r) / total : 0 }));
+}
+
+/** Models with tokens but no list price: [{provider, model, tokens}], biggest first.
+ *  Cost charts leave them out of the money; this is what the warning under the cost cards names. */
+export function unpricedModels(view) {
+  const out = new Map();
+  for (const models of Object.values(view?.days ?? {})) {
+    for (const [key, v] of Object.entries(models)) {
+      if (v?.cost != null) continue;
+      const tokens = tokenCount(v);
+      if (!tokens) continue;
+      const provider = v.provider ?? "claude";
+      const model = v.model ?? key;
+      const id = `${provider}:${model}`;
+      const row = out.get(id) ?? { provider, model, tokens: 0 };
+      row.tokens += tokens;
+      out.set(id, row);
+    }
+  }
+  return [...out.values()].sort((a, b) => b.tokens - a.tokens || a.model.localeCompare(b.model));
 }
 
 /** One bar per day for the last `n` days, oldest first: {date, tokens (in + out + cache write), cost}. */
