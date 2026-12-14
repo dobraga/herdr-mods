@@ -1,6 +1,6 @@
 // Runs `python3 -I usage-scan.py` on the synthetic fixtures, copied into a temporary folder (never the real logs).
 import { test, expect, beforeEach, afterEach } from "bun:test";
-import { mkdtempSync, cpSync, copyFileSync, readdirSync, rmSync, appendFileSync, mkdirSync, readFileSync, writeFileSync } from "fs";
+import { mkdtempSync, cpSync, copyFileSync, readdirSync, realpathSync, rmSync, appendFileSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 
@@ -223,7 +223,7 @@ test("cache: a changed scanner rereads the logs from the start", () => {
 
 test("source: the ledger names the logs folder, the file count and the scanner", () => {
   const l = scan();
-  expect(l.source.projects).toBe(join(dir, "projects"));
+  expect(l.source.projects).toBe(realpathSync(join(dir, "projects")));
   const count = (d) => readdirSync(d, { withFileTypes: true }).reduce((n, e) => n + (e.isDirectory() ? count(join(d, e.name)) : e.name.endsWith(".jsonl") ? 1 : 0), 0);
   expect(l.source.files).toBe(count(join(dir, "projects")));
   expect(l.source.scanner).toMatch(/^[0-9a-f]{12}$/);

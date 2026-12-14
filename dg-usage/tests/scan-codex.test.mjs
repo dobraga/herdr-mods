@@ -128,7 +128,7 @@ function prices(calls) {
     "spec = importlib.util.spec_from_file_location('scan', sys.argv[1])",
     "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)",
     "from datetime import datetime",
-    "ts = lambda s: datetime.fromisoformat(s).timestamp() if s else None",
+    "ts = lambda s: datetime.fromisoformat(s.replace('Z', '+00:00')).timestamp() if s else None",
     "out = [m.price_of(c[0], c[1], c[2], ts(c[3])) for c in json.loads(sys.argv[2])]",
     "print(json.dumps([list(p) if p else None for p in out]))",
   ].join("\n");

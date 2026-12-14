@@ -54,6 +54,8 @@ again). Dates are local (YYYY-MM-DD); byHour keys local hours (YYYY-MM-DDTHH), k
 estimates in USD; null when the model is not in PRICES.
 """
 
+from __future__ import annotations
+
 import argparse
 import contextlib
 import hashlib
@@ -67,11 +69,17 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
+UTC = timezone.utc
 logger = logging.getLogger("usage-scan")
+
+
+def parse_iso(value: str) -> datetime:
+    """Parse an ISO timestamp, accepting the trailing Z Python 3.9 rejects."""
+    return datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value)
 
 # USD per million tokens: (input, output, cache read, cache write 5 min, cache write 1 h).
 # Copied 2026-12-11 from the claude-api skill (pricing table cached 2026-11-03, plus its per-model cache notes:
@@ -282,7 +290,7 @@ class Clock:
 
     def __init__(self, iso: str | None) -> None:
         self.now = (
-            datetime.fromisoformat(iso).astimezone()
+            parse_iso(iso).astimezone()
             if iso
             else datetime.now().astimezone()
         )
@@ -1421,7 +1429,7 @@ def fresh_ledger(cache: dict | None, clock: Clock, max_age: float) -> dict | Non
     try:
         age = (
             clock.timestamp()
-            - datetime.fromisoformat(cache["ledger"]["generatedAt"]).timestamp()
+            - parse_iso(cache["ledger"]["generatedAt"]).timestamp()
         )
     except (KeyError, ValueError, TypeError):
         return None
@@ -1527,7 +1535,7 @@ def local_day(ts: str | None) -> str | None:
     if not ts:
         return None
     try:
-        return datetime.fromisoformat(ts).astimezone().date().isoformat()
+        return parse_iso(ts).astimezone().date().isoformat()
     except ValueError:
         return None
 
@@ -1537,7 +1545,7 @@ def local_hour(ts: str | None) -> str | None:
     if not ts:
         return None
     try:
-        return datetime.fromisoformat(ts).astimezone().strftime("%Y-%m-%dT%H")
+        return parse_iso(ts).astimezone().strftime("%Y-%m-%dT%H")
     except ValueError:
         return None
 
@@ -1546,7 +1554,7 @@ def epoch_of(ts: str | None) -> float | None:
     if not ts:
         return None
     try:
-        return datetime.fromisoformat(ts).timestamp()
+        return parse_iso(ts).timestamp()
     except ValueError:
         return None
 
