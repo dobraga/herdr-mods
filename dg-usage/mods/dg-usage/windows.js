@@ -106,21 +106,40 @@ export function verdict(p, critical = 90) {
 
 const hourRe = /^(\d{4})-(\d\d)-(\d\d)T(\d\d)$/;
 
-/** Hour buckets of the matching sessions: [{space, from, to, cost, tok}] with a weight rule picked for the whole set. */
-function buckets(ledger, { provider, models }, ctx = {}) {
+const hourCache = new Map(); // "YYYY-MM-DDTHH" -> [from, to]; the same hours repeat across sessions
+const rawCache = new WeakMap(); // ledger -> Map(key -> raw hour items); a new ledger object = a new cache
+
+/** Hour items of one provider, every model: [{space, model, from, to, cost, tok}]. Cached per ledger, spaces list, home and machine. */
+function rawBuckets(ledger, provider, ctx) {
+  let byKey = rawCache.get(ledger);
+  if (!byKey) rawCache.set(ledger, (byKey = new Map()));
+  const owner = ctx.spaces && typeof ctx.spaces === "object" ? ctx.spaces : null;
+  const key = `${provider}\0${ctx.home ?? ""}\0${ctx.machine ?? ""}`;
+  const hit = byKey.get(key);
+  if (hit && hit.owner === owner) return hit.items;
   const items = [];
-  for (const s of Object.values(ledger?.sessions ?? {})) {
+  for (const s of Object.values(ledger.sessions ?? {})) {
     if ((s.provider ?? "claude") !== provider) continue;
-    if (models && !models(s.model)) continue;
-    const sp = spaceOfCwd(s.cwd, ctx.spaces, ctx.home, ctx.machine);
+    const space = spaceOfCwd(s.cwd, ctx.spaces, ctx.home, ctx.machine)?.name ?? "Other";
     for (const [h, v] of Object.entries(s.byHour ?? {})) {
-      const m = hourRe.exec(h);
-      if (!m) continue;
-      const from = new Date(+m[1], +m[2] - 1, +m[3], +m[4]).getTime();
-      const to = new Date(+m[1], +m[2] - 1, +m[3], +m[4] + 1).getTime();
-      items.push({ space: sp?.name ?? "Other", from, to, cost: v.cost ?? null, tok: (Number(v.in) || 0) + (Number(v.out) || 0) + (Number(v.cacheWrite) || 0) });
+      let r = hourCache.get(h);
+      if (!r) {
+        const m = hourRe.exec(h);
+        if (!m) continue;
+        r = [new Date(+m[1], +m[2] - 1, +m[3], +m[4]).getTime(), new Date(+m[1], +m[2] - 1, +m[3], +m[4] + 1).getTime()];
+        hourCache.set(h, r);
+      }
+      items.push({ space, model: s.model, from: r[0], to: r[1], cost: v.cost ?? null, tok: (Number(v.in) || 0) + (Number(v.out) || 0) + (Number(v.cacheWrite) || 0) });
     }
   }
+  byKey.set(key, { owner, items });
+  return items;
+}
+
+/** Hour buckets of the matching sessions: [{space, from, to, cost, tok, weight}] with a weight rule picked for the whole set. */
+function buckets(ledger, { provider, models }, ctx = {}) {
+  if (!ledger) return [];
+  const items = rawBuckets(ledger, provider, ctx).filter((i) => !models || models(i.model)).map((i) => ({ ...i }));
   const byCost = items.some((i) => i.cost > 0);
   for (const i of items) i.weight = byCost ? i.cost ?? 0 : i.tok;
   return items;
