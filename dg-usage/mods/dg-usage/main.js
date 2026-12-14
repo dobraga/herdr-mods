@@ -242,7 +242,7 @@ export default class Usage extends View {
   }
 
   toolbar(t) {
-    const providers = ["all", ...Object.keys(this.ledger?.providers ?? { claude: 1 })];
+    const providers = ["all", ...Object.entries(this.ledger?.providers ?? { claude: { status: "ok" } }).filter(([, v]) => v.status === "ok").map(([k]) => k)]; // only agents with readable data
     const status = this.scanning ? "Scanning…" : `Scanned ${ago(this.scanAt && this.ledger ? this.scanAt : 0)}`;
     return h_flex().gap(10).items_center().flex_wrap()
       .child(div().text_size(16).font_semibold().mr(6).child("Usage"))
@@ -387,7 +387,7 @@ export default class Usage extends View {
   table(t, view, now, ctx) {
     const skills = this.group === "skill";
     const rows = groupBy(view, this.group, ctx);
-    const na = naProviders(this.ledger).filter((p) => this.provider === "all" || this.provider === p.provider);
+    const na = []; // agents without data are listed in the Coverage card, not as empty table rows
     const provCell = (p) => h_flex().gap(6).items_center().child(square(PROVIDER_COLORS[p] ?? t.muted, 8, 3)).child(providerLabel(p));
     const out = v_flex().rounded(10).border_1().border_color(t.border).overflow_hidden();
     if (skills) {
