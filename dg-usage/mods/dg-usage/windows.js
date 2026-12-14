@@ -194,18 +194,38 @@ export function cumulative(ledger, w, ctx, now, n) {
   const items = buckets(ledger, { provider, models: provider === "antigravity" ? agyModels(w.group) : null }, ctx).filter((i) => i.to > w.start && i.from < w.end && i.weight > 0);
   const { kept } = keptSpaces(items);
   const names = [...kept, ...(items.some((i) => !kept.includes(i.space)) ? ["Other"] : [])];
-  const upTo = (T) => {
-    const parts = Object.fromEntries(names.map((nm) => [nm, 0]));
-    for (const i of items) {
-      const ov = Math.max(0, Math.min(i.to, T) - Math.max(i.from, w.start)) / (i.to - i.from);
-      parts[kept.includes(i.space) ? i.space : "Other"] += i.weight * ov;
-    }
-    return parts;
-  };
-  const totalNow = Object.values(upTo(now)).reduce((a, b) => a + b, 0);
+  const nameOf = (i) => (kept.includes(i.space) ? i.space : "Other");
+  const overlap = (i, T) => Math.max(0, Math.min(i.to, T) - Math.max(i.from, w.start)) / (i.to - i.from);
+  const totals = Object.fromEntries(names.map((nm) => [nm, 0]));
+  for (const i of items) totals[nameOf(i)] += i.weight * overlap(i, now);
+  const totalNow = Object.values(totals).reduce((a, b) => a + b, 0);
   const p = project(w.pct, w.start, w.end, now);
   const target = p.projected == null ? w.pct : Math.min(p.projected, 100);
   const step = len / n;
+  const isPast = (i) => !(w.start + (i - 1) * step >= now && i > 1);
+  // One pass over the items for every past column: an item adds its overlap with the few columns that cut it, and its whole
+  // weight to a running sum from the first column past its end (a bucket is an hour, a column about as long).
+  const Ts = [];
+  for (let i = 1; i <= n && isPast(i); i++) Ts.push(Math.min(w.start + i * step, now));
+  const after = (v, strict) => { let lo = 0, hi = Ts.length; while (lo < hi) { const m = (lo + hi) >> 1; if (strict ? Ts[m] > v : Ts[m] >= v) hi = m; else lo = m + 1; } return lo; };
+  const part = Object.fromEntries(names.map((nm) => [nm, new Float64Array(Ts.length + 1)])); // items cutting a column
+  const whole = Object.fromEntries(names.map((nm) => [nm, new Float64Array(Ts.length + 1)])); // items ended before it, by first column
+  for (const it of items) {
+    const a = part[nameOf(it)];
+    const wh = whole[nameOf(it)];
+    const lo = Math.max(it.from, w.start);
+    const j0 = after(lo, true);
+    const j1 = after(it.to, false);
+    for (let j = j0; j < j1; j++) a[j] += (it.weight * (Ts[j] - lo)) / (it.to - it.from);
+    wh[j1] += (it.weight * (it.to - lo)) / (it.to - it.from);
+  }
+  const run = Object.fromEntries(names.map((nm) => [nm, 0]));
+  const upTo = (j) => { // the column j of Ts: running sum of whole items plus the items cutting it
+    const out = {};
+    for (const nm of names) { run[nm] += whole[nm][j]; out[nm] = run[nm] + part[nm][j]; }
+    return out;
+  };
+  let nextPast = 0;
   const cols = [];
   for (let i = 1; i <= n; i++) {
     const t = w.start + i * step;
@@ -218,7 +238,7 @@ export function cumulative(ledger, w, ctx, now, n) {
     const T = Math.min(t, now);
     let parts;
     if (totalNow > 0) {
-      parts = upTo(T);
+      parts = upTo(nextPast++);
       for (const k of Object.keys(parts)) parts[k] = (parts[k] * w.pct) / totalNow;
     } else {
       parts = { [NOT_LOCAL]: now > w.start ? (w.pct * (T - w.start)) / (now - w.start) : w.pct };
