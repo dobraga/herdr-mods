@@ -7,7 +7,8 @@ import { v_flex, h_flex } from "gpui-base";
 import { NOT_LOCAL } from "./windows.js";
 
 export const PROVIDER_ORDER = ["claude", "codex", "opencode", "antigravity"];
-export const SPACE_PALETTE = ["#4f8cf0", "#e07f4f", "#8b6bf0", "#2fb8a3", "#e0b040", "#d9609a"];
+// Hues kept away from the provider colors (orange, blue, green, purple) so a space is never mistaken for an agent.
+export const SPACE_PALETTE = ["#4f8cf0", "#e0b040", "#2fb8a3", "#d9609a", "#9bc53d", "#46c2e0", "#a3764f", "#c9c9d6"];
 const INK = "#0b0e13"; // text on a colored track segment
 const H_MS = 3600000;
 const DAY_MS = 24 * H_MS;
@@ -19,11 +20,21 @@ export const dayTime = (ms) => { const d = new Date(ms); return `${DOW[d.getDay(
 
 const isMuted = (name) => name === "Other" || name === "other" || name === NOT_LOCAL;
 
-/** A space -> color function: `ranked` names take the palette in order; Other/other and "not in local logs" are t.muted. */
+const hashOf = (name) => { let h = 5381; for (let i = 0; i < name.length; i++) h = ((h << 5) + h + name.charCodeAt(i)) >>> 0; return h; };
+
+/** A space -> color function. A name always starts from the same palette slot (a hash of the name), so a project keeps its color
+ *  across agents, periods and filters; names on the page that collide step to the next free slot. Other/other and "not in local logs" are t.muted. */
 export function spaceColors(t, ranked) {
   const map = new Map();
-  const give = (name) => { if (!isMuted(name) && !map.has(name)) map.set(name, SPACE_PALETTE[map.size % SPACE_PALETTE.length]); };
-  ranked.forEach(give);
+  const used = new Set();
+  const give = (name) => {
+    if (isMuted(name) || map.has(name)) return;
+    let i = hashOf(name) % SPACE_PALETTE.length;
+    for (let n = 0; n < SPACE_PALETTE.length && used.has(i); n++) i = (i + 1) % SPACE_PALETTE.length;
+    used.add(i);
+    map.set(name, SPACE_PALETTE[i]);
+  };
+  [...ranked].sort().forEach(give);
   return (name) => { if (isMuted(name)) return t.muted; give(name); return map.get(name); };
 }
 

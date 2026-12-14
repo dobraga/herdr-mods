@@ -387,7 +387,15 @@ export default class Usage extends View {
     });
     return card(t)
       .child(cardTitle(t, byCost ? "Cost per day" : "Tokens per day", `last 30 days · stacked by provider${byCost ? "" : " · no prices"}`))
-      .child(columns(t, cols))
+      .child(h_flex().gap(6).items_start()
+        .child(v_flex().flex_none().w(44).h(96).justify_between().items_end().text_size(10).text_color(t.dim)
+          .child(fmt(max)).child(fmt(max / 2)).child("0"))
+        .child(v_flex().flex_1().min_w(0).gap(2)
+          .child(div().relative().w_full()
+            .child(div().absolute().left(0).w_full().h(1).top(0).bg(t.border))
+            .child(div().absolute().left(0).w_full().h(1).top(48).bg(t.border))
+            .child(columns(t, cols)))
+          .child(axis(t, days.map((d, i) => ({ text: String(d.date).slice(5), frac: i / days.length, now: false })).filter((k, i) => i % 5 === 0 || i === days.length - 1)))))
       .when(order.length > 0, (el) => el.child(legend(t, order.map((p) => ({ color: PROVIDER_COLORS[p] ?? t.muted, label: providerLabel(p) })))));
   }
 
