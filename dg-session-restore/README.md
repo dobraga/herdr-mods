@@ -60,7 +60,7 @@ A session is never stopped while it is working, has a result you have not seen, 
 
 - Only Claude Code sessions. `agy`, Codex and Pi panes are not resumed, and neither are herdr-chat chat panes.
 - Only panes with a Herdr space label, and sub-agents started without `--keep`.
-- Only local machines, and only POSIX-like shells (bash, zsh, sh). Nushell is not supported.
+- Only local machines, and only POSIX-like shells (bash, zsh, sh) and nushell (sent as `cd r'<dir>'; claude --resume <id>`). Other shells (fish, PowerShell) are not supported.
 - Layout (spaces, tabs, splits) is not touched; Herdr restores it already.
 - Only the program is lost on restart, so only Claude panes are offered.
 - The snapshot is written only after the core answers; if `hc` is down, nothing is recorded.

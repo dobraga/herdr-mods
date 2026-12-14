@@ -34,8 +34,26 @@ export function shellQuote(s) {
   return "'" + String(s).replace(/'/g, "'\\''") + "'";
 }
 
-/** Line typed into the restored shell. */
-export function resumeLine(entry) {
+/** Nushell: single quotes are raw, so use a raw string with more `#` than any run in s. */
+export function nuQuote(s) {
+  const str = String(s);
+  const runs = str.match(/'#*/g) || [];
+  const n = Math.max(0, ...runs.map((r) => r.length));
+  const h = "#".repeat(n);
+  return `r${h}'${str}'${h}`;
+}
+
+/** True when the idle shell is nushell (`info.foreground.name` is the shell then). */
+export function isNu(info) {
+  return /^nu(\.exe)?$/.test(String((info && info.foreground && info.foreground.name) || ""));
+}
+
+/** Line typed into the restored shell; `shell` is "nu" for nushell, else POSIX. */
+export function resumeLine(entry, shell) {
+  if (shell === "nu") {
+    const id = /^[A-Za-z0-9._-]+$/.test(entry.sessionId) ? entry.sessionId : nuQuote(entry.sessionId);
+    return `cd ${nuQuote(entry.cwd)}; claude --resume ${id}`;
+  }
   const id = /^[A-Za-z0-9._-]+$/.test(entry.sessionId) ? entry.sessionId : shellQuote(entry.sessionId);
   return `cd ${shellQuote(entry.cwd)} && command claude --resume ${id}`;
 }

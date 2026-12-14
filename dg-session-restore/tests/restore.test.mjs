@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseSession, isClaude, next, projectDir, shellQuote, resumeLine, canSend, candidates } from "../mods/dg-session-restore/restore.js";
+import { parseSession, isClaude, next, projectDir, shellQuote, resumeLine, nuQuote, isNu, canSend, candidates } from "../mods/dg-session-restore/restore.js";
 
 const SID = "11111111-2222-3333-4444-555555555555";
 const FG = 9001; // Claude pid
@@ -163,4 +163,15 @@ test("candidates", () => {
   assert.deepEqual(candidates(rows, null), ["tAAA", "tB"]); // no gets: live Claude rows
   assert.deepEqual(candidates(rows, rec(), gets), ["tAAA"]);
   assert.deepEqual(candidates([], { sessions: { tX: {} } }, {}), ["tX"]);
+});
+
+test("nushell: nuQuote, isNu, resumeLine", () => {
+  assert.equal(nuQuote("/a b"), "r'/a b'");
+  assert.equal(nuQuote("/a'b"), "r#'/a'b'#");
+  assert.equal(nuQuote("/a'#b"), "r##'/a'#b'##");
+  assert.equal(isNu({ foreground: { name: "nu" } }), true);
+  assert.equal(isNu({ foreground: { name: "nu.exe" } }), true);
+  assert.equal(isNu({ foreground: { name: "zsh" } }), false);
+  assert.equal(resumeLine({ cwd: "/a b", sessionId: "x" }, "nu"), "cd r'/a b'; claude --resume x");
+  assert.equal(resumeLine({ cwd: "/a'b", sessionId: "x y" }, "nu"), "cd r#'/a'b'#; claude --resume r'x y'");
 });

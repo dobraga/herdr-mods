@@ -6,7 +6,7 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { appHome, checking, exec, focused, hc, home, notify, readTextFile, theme, writeTextFile } from "herdr";
-import { next, isClaude, canSend, candidates, parseSession, projectDir, resumeLine } from "./restore.js";
+import { next, isClaude, canSend, candidates, parseSession, projectDir, resumeLine, isNu } from "./restore.js";
 import { blocker, parseSettings, parseAutoResume, parseActivity, parseHibernated, wakeTargets } from "./hibernate.js";
 
 const TICK_MS = 15000;
@@ -338,7 +338,7 @@ export default class SessionRestore extends View {
             drop();
             continue;
           }
-          const s = await hc(["send", addr, resumeLine(e)]);
+          const s = await hc(["send", addr, resumeLine(e, isNu(info) ? "nu" : "")]);
           if (s.code !== 0) throw new Error(s.stderr);
           drop();
         } catch {
@@ -406,7 +406,7 @@ export default class SessionRestore extends View {
             continue;
           }
           if (!this.lost.some((x) => x.address === l.address)) continue; // dismissed meanwhile
-          const s = await hc(["send", l.address, resumeLine(l)]);
+          const s = await hc(["send", l.address, resumeLine(l, isNu(info) ? "nu" : "")]);
           if (s.code !== 0) throw new Error(s.stderr);
           this.resumed.set(l.address, Date.now() + HIDE_MS);
           done++;

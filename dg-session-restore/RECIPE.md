@@ -134,7 +134,7 @@ toast says `Could not resume <where>` and that row stays.
   replaced by `-`; a different encoding silently breaks the transcript check.
 - `Resume all` sends text to a shell with `hc send`; the text is only the quoted
   `cd` and `claude --resume` command built by `resumeLine`, never user input.
-- Non-POSIX shells (nushell) are not supported; `&&` and `command` differ.
+- Nushell is detected by the idle shell's name (`isNu`) and gets `cd r'<dir>'; claude --resume <id>` (raw strings, no `&&`/`command`). Other non-POSIX shells are not supported.
 
 ## Done when
 
