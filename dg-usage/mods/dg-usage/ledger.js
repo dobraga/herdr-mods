@@ -152,17 +152,34 @@ export function dailyBars(ledger, now = new Date(), n = 30) {
  *  An empty folder means the home folder of that machine. Null when none matches. */
 export function spaceOfCwd(cwd, spaces, home = "", machine = "") {
   if (!cwd) return null;
+  // The page asks once per session per window; the folders and the answers are cached per spaces list (a new list = a new cache).
+  const key = `${home}\0${machine ?? ""}`;
+  const owner = spaces && typeof spaces === "object" ? spaces : EMPTY;
+  let byKey = spaceCache.get(owner);
+  if (!byKey) spaceCache.set(owner, (byKey = new Map()));
+  let c = byKey.get(key);
+  if (!c) {
+    const folders = [];
+    for (const s of spaces ?? []) {
+      if ((s?.machine ?? "") !== (machine ?? "")) continue;
+      let folder = String(s.folder || home || "");
+      while (folder.endsWith("/")) folder = folder.slice(0, -1);
+      if (folder) folders.push({ s, folder });
+    }
+    byKey.set(key, (c = { folders, hits: new Map() }));
+  }
+  if (c.hits.has(cwd)) return c.hits.get(cwd);
   let best = null;
   let bestLen = -1;
-  for (const s of spaces ?? []) {
-    if ((s?.machine ?? "") !== (machine ?? "")) continue;
-    const folder = String(s.folder || home || "").replace(/\/+$/, "");
-    if (!folder) continue;
+  for (const { s, folder } of c.folders) {
     if (cwd !== folder && !cwd.startsWith(folder + "/")) continue;
     if (folder.length > bestLen) { best = s; bestLen = folder.length; }
   }
+  c.hits.set(cwd, best);
   return best;
 }
+const spaceCache = new WeakMap();
+const EMPTY = [];
 
 const base = (p) => String(p ?? "").split("/").filter(Boolean).pop() ?? "";
 const sortRows = (rows) => rows.sort((a, b) => (b.cost ?? -1) - (a.cost ?? -1) || b.in + b.out - (a.in + a.out) || String(a.label).localeCompare(String(b.label)));
