@@ -51,13 +51,14 @@ Usage has `"place": "none"`: a layout places it, as the `usage` child of the `vi
 - **Coverage.** A grid of tokens, cost, model, per session, plan limits and source per agent, with the reason under every partial or missing cell. Antigravity's tokens are partial: its transcripts carry no reasoning, and the IDE's own conversations are binary and not counted.
 - **Estimates.** Prices are list prices from a table in the scanner. A few internal Antigravity model names are priced as their nearest public model, and the Coverage card says so. A model with no price counts tokens with no cost, shown as unpriced.
 - **When it runs.** It scans and runs `agy` when you open the page, then every 10 minutes while the page stays open. It does nothing while another view is shown. Refresh forces a new scan now.
+- **Machine.** The page follows the server picker: the scanner, `agy`, the session names and the spaces are those of the chosen machine, and the toolbar shows `on this computer` or `on <name>`. Each machine keeps its own state, so switching never mixes data, and the status bar's limits show only when it read the same machine. See the Requirements for what that machine needs.
 - The status bar's usage popup links here ("Usage page →").
 
 ## Requirements
 
-- `python3` (standard library only) for the scanner. `agy` is optional: without it the Antigravity limits show "n/a".
+- `python3` (standard library only) for the scanner, on the chosen machine (the server picker): on a remote machine without it the page says `python3 is not installed there`. `agy` is optional, also on the chosen machine: without it the Antigravity limits show "n/a".
 - The status bar ([dg-status-bar](../dg-status-bar)) for Claude's and OpenCode's plan limits.
-- Files it reads, all read-only: `~/.claude/projects/**/*.jsonl` and `~/.claude/sessions/<pid>.json` (Claude); `~/.codex/sessions/**/*.jsonl` and `~/.codex/archived_sessions/*.jsonl` (Codex); `~/.local/share/opencode/opencode.db` (OpenCode); `~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript.jsonl`, `~/.gemini/antigravity-cli/conversation_summaries.db` and `history.jsonl` (Antigravity); and the existence of `~/.gemini/antigravity/conversations` (an IDE note). It writes only its cache, `~/.cache/herdr-usage/ledger.json`.
+- Files it reads, on the chosen machine, all read-only: `~/.claude/projects/**/*.jsonl` and `~/.claude/sessions/<pid>.json` (Claude); `~/.codex/sessions/**/*.jsonl` and `~/.codex/archived_sessions/*.jsonl` (Codex); `~/.local/share/opencode/opencode.db` (OpenCode); `~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript.jsonl`, `~/.gemini/antigravity-cli/conversation_summaries.db` and `history.jsonl` (Antigravity); and the existence of `~/.gemini/antigravity/conversations` (an IDE note). It writes only its cache, `~/.cache/herdr-usage/ledger.json`.
 - No network of its own. `agy` asks its own service for the limits.
 - The Codex and OpenCode readers were tested on synthetic fixtures only (this machine has no Codex data and an empty OpenCode database), so check the page against your own numbers.
 

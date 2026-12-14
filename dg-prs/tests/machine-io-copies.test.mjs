@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 const read = (mod) => readFileSync(new URL(`../../${mod}/mods/${mod}/machine-io.js`, import.meta.url), "utf8");
 const src = read("dg-prs");
 
-for (const mod of ["dg-agents", "dg-inbox", "dg-settings", "dg-skills", "dg-status-bar", "dg-tasks"]) {
+for (const mod of ["dg-agents", "dg-inbox", "dg-settings", "dg-skills", "dg-status-bar", "dg-tasks", "dg-usage"]) {
   test(`${mod} keeps an identical copy of dg-prs machine-io.js`, () => {
     expect(read(mod)).toBe(src);
   });

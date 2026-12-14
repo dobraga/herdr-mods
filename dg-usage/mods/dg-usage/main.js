@@ -5,6 +5,8 @@
 // (Claude Code, Codex, OpenCode and Antigravity logs).
 // The scanner and agy run when the view is shown, then every 10 minutes while it stays shown, never more often
 // (dg-nav does not pause a hidden view, so the timers check shared("nav.view") themselves).
+// Everything follows shared("space-folders.machine"): scanner, agy, names, spaces and home are those of the chosen
+// machine, one state per machine (machine.js slotOf), so a result never shows on another machine.
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -14,6 +16,8 @@ import { parseAgyUsage } from "./agy-limits.js";
 import { limitWindows, pickWindows, verdict, shares, cumulative, burningNow, monthSpend, headline, agyModels } from "./windows.js";
 import { coverage, opencodeHasLimits } from "./coverage.js";
 import { PROVIDER_ORDER, spaceColors, verdictColor, square, dot, grid4, track, windowTicks, axis, curve, columns, shareBar, legend, coverageGrid, hhmm, dayTime } from "./charts.js";
+import { onOf, sh, readOn, pythonRunner } from "./machine-io.js";
+import { slotOf, usageFor, agentsOn, machineLabel } from "./machine.js";
 
 const EVERY_MS = 10 * 60 * 1000;
 const SCAN_TIMEOUT_MS = 180000; // the first, cold scan reads 30 days of logs (about 7-10 s); keep a wide margin
@@ -52,14 +56,8 @@ export default class Usage extends View {
     this.period = "7d";
     this.group = "space";
     this.provider = "all";
-    this.ledger = null;
-    this.scanAt = 0;
-    this.scanning = false;
-    this.scanError = null;
-    this.agy = { rows: null, okAt: 0, error: null, missing: false };
-    this.agyAt = 0; // last agy start
-    this.agyBusy = false;
-    this.names = {};
+    this.slots = {}; // per machine ("" = this computer): ledger, scan and agy state, names, home
+    this.seen = onOf(shared("space-folders.machine")) ?? "";
     this.wasShown = false;
     if (checking()) return;
     cx.timer.every(2000, (cx) => this.tick(cx));
@@ -76,105 +74,130 @@ export default class Usage extends View {
     const appeared = shown && !this.wasShown;
     this.wasShown = shown;
     if (!shown) return;
-    if (Date.now() - this.scanAt >= EVERY_MS) this.refresh(cx, false);
+    const on = onOf(shared("space-folders.machine"));
+    const slot = slotOf(this.slots, on);
+    if ((on ?? "") !== this.seen) { this.seen = on ?? ""; this.refresh(cx, false, slot, on); } // a machine switch refreshes once
+    else if (Date.now() - slot.scanAt >= EVERY_MS) this.refresh(cx, false, slot, on);
     else if (appeared) cx.notify();
   }
 
   // Refresh (force) rescans at once; agy still runs at most every 10 minutes (it costs a few seconds and a request).
-  refresh(cx, force) {
-    this.scanAt = Date.now(); // also when it fails: a failing scan is retried after 10 minutes, not every tick
-    cx.spawn(async (cx) => { await this.scan(force); cx.notify(); });
-    if (Date.now() - this.agyAt >= EVERY_MS) {
-      this.agyAt = Date.now();
-      cx.spawn(async (cx) => { await this.loadAgy(); cx.notify(); });
+  // slot and on are captured by the caller: every result lands in the slot of the machine it was started for.
+  refresh(cx, force, slot, on) {
+    slot.scanAt = Date.now(); // also when it fails: a failing scan is retried after 10 minutes, not every tick
+    cx.spawn(async (cx) => { await this.scan(slot, on, force); cx.notify(); });
+    if (Date.now() - slot.agyAt >= EVERY_MS) {
+      slot.agyAt = Date.now();
+      cx.spawn(async (cx) => { await this.loadAgy(slot, on); cx.notify(); });
     }
-    cx.spawn(async (cx) => { await this.loadNames(); cx.notify(); });
+    cx.spawn(async (cx) => { await this.loadNames(slot, on); cx.notify(); });
     cx.notify();
   }
 
-  async scan(force) {
-    if (this.scanning) { if (force) this.rescan = true; return; } // a Refresh during a scan runs again when it ends
-    this.scanning = true;
+  async scan(slot, on, force) {
+    if (slot.scanning) { if (force) slot.rescan = true; return; } // a Refresh during a scan runs again when it ends
+    slot.scanning = true;
     try {
       // 60 s, not 600: the 10-minute tick must not get back a ledger stamped a moment under 10 minutes ago.
       // A ledger that young (another copy of the scanner, e.g. dg-skills) is reused as is.
-      const args = ["-I", `${appHome()}/mods/dg-usage/usage-scan.py`, "--max-age", force ? "0" : "60"];
-      const res = await exec("python3", args, { timeout: SCAN_TIMEOUT_MS });
-      if (res.code !== 0) throw new Error(res.stderr.trim().split("\n").pop() || `exit ${res.code}`);
-      this.ledger = JSON.parse(res.stdout);
-      this.scanError = null;
+      let res;
+      if (!on) {
+        const args = ["-I", `${appHome()}/mods/dg-usage/usage-scan.py`, "--max-age", force ? "0" : "60"];
+        res = await exec("python3", args, { timeout: SCAN_TIMEOUT_MS });
+      } else {
+        // Staged once per machine under ~/.cache/herdr-mods and run there; its cache stays in that machine's home.
+        const run = await pythonRunner(exec, readTextFile, on, `${appHome()}/mods/dg-usage/usage-scan.py`, (this.helpers ??= {}));
+        res = await run(["--max-age", force ? "0" : "60"], { timeout: SCAN_TIMEOUT_MS });
+      }
+      if (res.code !== 0) throw new Error((res.stderr ?? "").trim().split("\n").pop() || `exit ${res.code}`);
+      slot.ledger = JSON.parse(res.stdout);
+      slot.scanError = null;
     } catch (e) {
-      this.scanError = String(e?.message ?? e);
+      slot.scanError = String(e?.message ?? e);
     } finally {
-      this.scanning = false;
+      slot.scanning = false;
     }
-    if (this.rescan) { this.rescan = false; await this.scan(true); }
+    if (slot.rescan) { slot.rescan = false; await this.scan(slot, on, true); }
   }
 
   // The page keeps its own agy loader (dg-usage works without dg-status-bar) and never reads shared("usage.data").agy.
-  async loadAgy() {
-    if (this.agyBusy) return;
-    this.agyBusy = true;
+  async loadAgy(slot, on) {
+    if (slot.agyBusy) return;
+    slot.agyBusy = true;
     try {
-      const res = await exec("agy", ["usage", "--json"], { timeout: AGY_TIMEOUT_MS });
-      if (res.code === 127) { this.agy = { ...this.agy, missing: true, error: null }; return; }
+      const res = await exec("agy", ["usage", "--json"], on ? { timeout: AGY_TIMEOUT_MS, on } : { timeout: AGY_TIMEOUT_MS });
+      if (res.code === 127) { slot.agy = { ...slot.agy, missing: true, error: null }; return; }
       const rows = res.code === 0 ? parseAgyUsage(res.stdout) : null;
-      if (rows) this.agy = { rows, okAt: Date.now(), error: null, missing: false };
-      else this.agy = { ...this.agy, error: res.code === 0 ? "unreadable answer" : `agy exited ${res.code}` };
+      if (rows) slot.agy = { rows, okAt: Date.now(), error: null, missing: false };
+      else slot.agy = { ...slot.agy, error: res.code === 0 ? "unreadable answer" : `agy exited ${res.code}` };
     } catch (e) {
       const msg = String(e?.message ?? e);
-      if (/not found|ENOENT|no such file/i.test(msg)) this.agy = { ...this.agy, missing: true, error: null };
-      else this.agy = { ...this.agy, error: /timed? ?out/i.test(msg) ? "timed out" : msg };
+      if (/not found|ENOENT|no such file/i.test(msg)) slot.agy = { ...slot.agy, missing: true, error: null };
+      else slot.agy = { ...slot.agy, error: /timed? ?out/i.test(msg) ? "timed out" : msg };
     } finally {
-      this.agyBusy = false;
+      slot.agyBusy = false;
     }
   }
 
-  // Live Claude sessions are named after their terminal's title: terminal -> foreground pid -> ~/.claude/sessions/<pid>.json.
-  async loadNames() {
+  // Live Claude sessions are named after their terminal's title: terminal -> foreground pid -> ~/.claude/sessions/<pid>.json,
+  // read on the session's machine. On a remote, its home is read first (spaces with an empty folder start there).
+  async loadNames(slot, on) {
+    if (on && slot.home == null) {
+      try {
+        const r = await sh(exec, on, 'printf %s "$HOME"');
+        if (r.code === 0) slot.home = String(r.stdout ?? "").trim() || null;
+      } catch {
+        // stays null: a folder-less remote space matches nothing until a later refresh reads the home
+      }
+    }
     const names = {};
-    const live = agents().filter((a) => a.program?.key === "claude" || /claude/i.test(a.app ?? "")).slice(0, 24);
+    const live = agentsOn(agents(), on).filter((a) => a.program?.key === "claude" || /claude/i.test(a.app ?? "")).slice(0, 24);
     for (const a of live) {
       try {
         const g = await hc(["get", a.address, "--json"]);
         if (g.code !== 0) continue;
         const pid = JSON.parse(g.stdout)?.foreground?.pid;
         if (!pid) continue;
-        const text = await readTextFile(`${home()}/.claude/sessions/${pid}.json`);
+        const text = on ? await readOn(exec, on, `.claude/sessions/${pid}.json`) : await readTextFile(`${home()}/.claude/sessions/${pid}.json`);
         const sid = text ? JSON.parse(text)?.sessionId : null;
         if (sid) names[sid] = a.pane_name || a.title || sid.slice(0, 8);
       } catch {
         // a terminal that went away or has no session file keeps the id-based name
       }
     }
-    this.names = names;
+    slot.names = names;
   }
 
   // The limit sections' data. Space splits and curves walk every hour bucket of the ledger, so the result is kept until
-  // the ledger, agy, the status bar's data, the Provider filter or the minute changes (render also runs on clicks).
-  limitModel(now, ctx) {
-    const ud = shared("usage.data") ?? {};
+  // the machine, its ledger, agy, home, the status bar's data, the Provider filter or the minute changes (render also runs
+  // on clicks). The status bar's data counts only when it was read on the same machine.
+  limitModel(now, ctx, slot, on) {
+    const raw = shared("usage.data");
+    const ud = usageFor(raw ?? {}, on);
+    const dropped = Boolean(raw) && ud !== raw;
     const critical = (shared("usage.settings") ?? {}).critical ?? 90;
-    const key = [this.ledger, this.agy, this.agyBusy, ud.updatedAt ?? 0, this.provider, critical, Math.floor(now / 60000)];
+    const key = [on ?? "", slot.ledger, slot.agy, slot.agyBusy, ctx.home, ud.updatedAt ?? 0, this.provider, critical, Math.floor(now / 60000)];
     if (this.lmKey?.every((k, i) => k === key[i])) return this.lm;
     this.lmKey = key;
-    this.lm = this.computeLimits(ud, critical, now, ctx);
+    this.lm = this.computeLimits(ud, critical, now, ctx, slot, dropped ? machineLabel(on) : null);
     return this.lm;
   }
 
-  computeLimits(ud, critical, now, ctx) {
-    const ledger = this.ledger;
+  // unread: the label of the machine the status bar has not read yet (its data was for another machine), else null.
+  computeLimits(ud, critical, now, ctx, slot, unread) {
+    const ledger = slot.ledger;
     const cl = ud.claude;
-    const agyOk = (this.agy.rows ?? []).some((r) => !r.disabled);
+    const agy = slot.agy;
+    const agyOk = (agy.rows ?? []).some((r) => !r.disabled);
     const limits = {
-      claude: { ok: Boolean(cl?.fiveHour || cl?.sevenDay), why: cl?.error ? `status bar: ${cl.error}` : undefined },
+      claude: { ok: Boolean(cl?.fiveHour || cl?.sevenDay), why: cl?.error ? `status bar: ${cl.error}` : unread ? `the status bar has not read ${unread} yet` : undefined },
       codex: { ok: Boolean(ledger?.limits?.codex?.windows?.length) },
-      antigravity: { ok: agyOk, why: this.agy.missing ? "agy is not installed" : this.agy.error ? `agy: ${this.agy.error}` : this.agyBusy ? "reading agy usage…" : "agy usage has not answered yet" },
+      antigravity: { ok: agyOk, why: agy.missing ? "agy is not installed" : agy.error ? `agy: ${agy.error}` : slot.agyBusy ? "reading agy usage…" : "agy usage has not answered yet" },
       opencode: { ok: opencodeHasLimits(ud.opencode) },
     };
     const cov = ledger ? coverage(ledger, limits) : null;
     const show = (a) => this.provider === "all" || this.provider === a;
-    const wins = limitWindows({ claude: cl, codex: ledger?.limits?.codex, opencode: ud.opencode, agyRows: this.agy.rows }, now);
+    const wins = limitWindows({ claude: cl, codex: ledger?.limits?.codex, opencode: ud.opencode, agyRows: agy.rows }, now);
     const rank = (a) => { const i = PROVIDER_ORDER.indexOf(a); return i < 0 ? 99 : i; };
     const rows = pickWindows(wins, now, critical).filter((r) => show(r.agent)).sort((a, b) => rank(a.agent) - rank(b.agent)).map((r) => {
       const models = r.agent === "antigravity" ? agyModels(r.w.group) : undefined;
@@ -212,38 +235,40 @@ export default class Usage extends View {
   render(_cx) {
     const t = theme();
     const now = Date.now();
-    const ctx = { spaces: spaces(), home: home(), names: this.names };
-    const view = filterProvider(filterPeriod(this.ledger, this.period, new Date(now)), this.provider);
-    const m = this.limitModel(now, ctx);
+    const on = onOf(shared("space-folders.machine"));
+    const slot = slotOf(this.slots, on);
+    const ctx = { spaces: spaces(), home: on ? (slot.home ?? "") : home(), machine: on ?? "", names: slot.names };
+    const view = filterProvider(filterPeriod(slot.ledger, this.period, new Date(now)), this.provider);
+    const m = this.limitModel(now, ctx, slot, on);
     const lm = { ...m, colorOf: spaceColors(t, m.ranked) };
     return v_flex().id("usage-scroll").size_full().overflow_y_scroll().bg(t.background).text_color(t.foreground).text_size(13)
       .child(v_flex().p(16).gap(14).max_w(1100)
-        .child(this.toolbar(t))
-        .when(Boolean(this.scanError), (el) => el.child(div().text_size(12).text_color(t.ansi1).child(`Scan failed: ${this.scanError}`)))
+        .child(this.toolbar(t, slot, on))
+        .when(Boolean(slot.scanError), (el) => el.child(div().text_size(12).text_color(t.ansi1).child(`Scan failed on ${machineLabel(on)}: ${slot.scanError}`)))
         .when(lm.heads.length > 0, (el) => el.child(this.headlines(t, lm.heads)))
         .when(lm.rows.length > 0, (el) => el.child(this.timelines(t, lm)))
         .when(lm.rows.length > 0, (el) => el.child(this.curves(t, lm)))
         .child(this.totalsRow(t, view))
         .child(h_flex().gap(10).items_start()
-          .child(this.costPerDay(t, now).w("52%").flex_none())
-          .child(this.shareCard(t, view).flex_1().min_w(0)))
-        .child(this.table(t, view, now, ctx))
+          .child(this.costPerDay(t, now, slot).w("52%").flex_none())
+          .child(this.shareCard(t, view, slot).flex_1().min_w(0)))
+        .child(this.table(t, view, now, ctx, slot))
         .when(Boolean(lm.cov), (el) => el.child(this.coverageCard(t, lm.cov)))
-        .when(Boolean(this.ledger?.source), (el) => el.child(this.sourceLine(t))));
+        .when(Boolean(slot.ledger?.source), (el) => el.child(this.sourceLine(t, slot.ledger, ctx))));
   }
 
-  sourceLine(t) {
-    const { projects, files, scanner } = this.ledger.source;
-    const h = home();
+  sourceLine(t, ledger, ctx) {
+    const { projects, files, scanner } = ledger.source;
+    const h = ctx.home;
     const path = h && projects.startsWith(h) ? `~${projects.slice(h.length)}` : projects;
-    const at = new Date(this.ledger.generatedAt);
+    const at = new Date(ledger.generatedAt);
     const time = Number.isNaN(at.getTime()) ? "?" : hhmm(at);
     return div().text_size(11).text_color(t.dim).child(`Read ${path} · ${files} files · scanned ${time} · scanner ${scanner}`);
   }
 
-  toolbar(t) {
-    const providers = ["all", ...Object.entries(this.ledger?.providers ?? { claude: { status: "ok" } }).filter(([, v]) => v.status === "ok").map(([k]) => k)]; // only agents with readable data
-    const status = this.scanning ? "Scanning…" : `Scanned ${ago(this.scanAt && this.ledger ? this.scanAt : 0)}`;
+  toolbar(t, slot, on) {
+    const providers = ["all", ...Object.entries(slot.ledger?.providers ?? { claude: { status: "ok" } }).filter(([, v]) => v.status === "ok").map(([k]) => k)]; // only agents with readable data
+    const status = slot.scanning ? "Scanning…" : `Scanned ${ago(slot.scanAt && slot.ledger ? slot.scanAt : 0)}`;
     return h_flex().gap(10).items_center().flex_wrap()
       .child(div().text_size(16).font_semibold().mr(6).child("Usage"))
       .child(label(t, "Period"))
@@ -253,10 +278,11 @@ export default class Usage extends View {
       .child(label(t, "Provider"))
       .child(segmented(t, "provider", providers.map((p) => ({ value: p, label: p === "all" ? "All" : providerLabel(p), dot: PROVIDER_COLORS[p] })), this.provider, (v, c) => { this.provider = v; c.notify(); }))
       .child(div().flex_1())
+      .child(div().text_size(11).text_color(t.dim).child(`on ${machineLabel(on)}`))
       .child(div().text_size(11).text_color(t.dim).child(status))
       .child(div().id("usage-refresh").px(8).py(3).rounded(6).border_1().border_color(t.border).text_size(11.5).text_color(t.muted)
         .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_click((_e, c) => this.refresh(c, true))
+        .on_click((_e, c) => { const m = onOf(shared("space-folders.machine")); this.refresh(c, true, slotOf(this.slots, m), m); }) // the machine at click time
         .child("Refresh"));
   }
 
@@ -342,8 +368,8 @@ export default class Usage extends View {
   }
 
   // The last 30 days (the provider filter applied), stacked by provider: est. cost, else tokens when nothing is priced.
-  costPerDay(t, now) {
-    const days = dailyByProvider(filterProvider(this.ledger, this.provider), new Date(now));
+  costPerDay(t, now, slot) {
+    const days = dailyByProvider(filterProvider(slot.ledger, this.provider), new Date(now));
     const byCost = days.some((d) => d.cost > 0);
     const val = (part) => (part ? (byCost ? part.cost ?? 0 : part.tokens) : 0);
     const fmt = (x) => (byCost ? fmtCost(x) : `${fmtTokens(x)} tok`);
@@ -366,7 +392,7 @@ export default class Usage extends View {
   }
 
   // The period split by provider, then the top 6 models.
-  shareCard(t, view) {
+  shareCard(t, view, slot) {
     const period = PERIODS.find((p) => p.value === this.period)?.label ?? this.period;
     const prov = shareByProvider(view);
     const models = groupBy(view, "model");
@@ -376,7 +402,7 @@ export default class Usage extends View {
     const box = card(t)
       .child(cardTitle(t, "Share", period))
       .child(shareBar(t, prov.map((r) => ({ color: PROVIDER_COLORS[r.provider] ?? t.muted, share: r.share }))));
-    if (!models.length) return box.child(note(t, this.ledger ? "No usage in this period." : "No data yet."));
+    if (!models.length) return box.child(note(t, slot.ledger ? "No usage in this period." : "No data yet."));
     return box.children(models.slice(0, 6).map((r, i) => h_flex().id(`share-${i}`).gap(8).items_center().text_size(12)
       .child(square(PROVIDER_COLORS[r.provider] ?? t.muted, 8, 2))
       .child(div().flex_1().min_w(0).truncate().child(r.label))
@@ -384,7 +410,7 @@ export default class Usage extends View {
       .child(div().w(44).flex_none().text_right().text_color(t.muted).child(total > 0 ? `${Math.round((100 * w(r)) / total)}%` : "–"))));
   }
 
-  table(t, view, now, ctx) {
+  table(t, view, now, ctx, slot) {
     const skills = this.group === "skill";
     const rows = groupBy(view, this.group, ctx);
     const na = []; // agents without data are listed in the Coverage card, not as empty table rows
@@ -409,7 +435,7 @@ export default class Usage extends View {
         if (this.group !== "session") return div().truncate().child(r.label);
         const s = view.sessions?.[r.key];
         const last = Date.parse(r.last ?? "");
-        const space = spaceOfCwd(s?.cwd, ctx.spaces, ctx.home)?.name ?? "Other";
+        const space = spaceOfCwd(s?.cwd, ctx.spaces, ctx.home, ctx.machine)?.name ?? "Other";
         const live = Number.isFinite(last) && now - last <= LIVE_MS;
         return h_flex().min_w(0).gap(6).items_center()
           .child(div().flex_shrink_1().min_w(0).truncate().child(r.label))
@@ -427,7 +453,7 @@ export default class Usage extends View {
         r.partial && r.cost != null ? `${fmtCost(r.cost)}+` : fmtCost(r.cost),
       ])));
     }
-    if (!rows.length && !na.length) out.child(div().p(10).text_size(12).text_color(t.dim).child(this.ledger ? "No usage in this period." : this.scanning ? "Reading the logs…" : "No data yet."));
+    if (!rows.length && !na.length) out.child(div().p(10).text_size(12).text_color(t.dim).child(slot.ledger ? "No usage in this period." : slot.scanning ? "Reading the logs…" : "No data yet."));
     na.forEach((p) => out.child(h_flex().id(`na-${p.provider}`).h(28).px(8).gap(8).items_center().border_b(1).border_color(t.border).text_size(12.5)
       .child(div().w(104).flex_none().child(provCell(p.provider)))
       .child(div().flex_1().text_color(t.dim).child(`n/a (${p.reason})`))));

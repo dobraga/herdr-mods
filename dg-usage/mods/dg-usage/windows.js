@@ -112,7 +112,7 @@ function buckets(ledger, { provider, models }, ctx = {}) {
   for (const s of Object.values(ledger?.sessions ?? {})) {
     if ((s.provider ?? "claude") !== provider) continue;
     if (models && !models(s.model)) continue;
-    const sp = spaceOfCwd(s.cwd, ctx.spaces, ctx.home);
+    const sp = spaceOfCwd(s.cwd, ctx.spaces, ctx.home, ctx.machine);
     for (const [h, v] of Object.entries(s.byHour ?? {})) {
       const m = hourRe.exec(h);
       if (!m) continue;
@@ -138,7 +138,7 @@ function keptSpaces(items) {
 /**
  * Weight per space over [from, to]: [{space, weight, share}] sorted by weight. Weight is cost when any bucket has one, else tokens.
  * Spaces under 3 % merge into "Other". No local weight: one entry {space: "not in local logs", weight: 0, share: 1}.
- * q: {provider, from, to, models?: (model) => bool}; ctx: {spaces, home}.
+ * q: {provider, from, to, models?: (model) => bool}; ctx: {spaces, home, machine}.
  */
 export function shares(ledger, q, ctx = {}) {
   const items = buckets(ledger, q, ctx).filter((i) => i.from < q.to && i.to > q.from && i.weight > 0);
@@ -227,7 +227,7 @@ export function monthSpend(ledger, provider, now, ctx = {}) {
   const by = new Map();
   for (const s of Object.values(ledger?.sessions ?? {})) {
     if ((s.provider ?? "claude") !== provider) continue;
-    const name = spaceOfCwd(s.cwd, ctx.spaces, ctx.home)?.name ?? "Other";
+    const name = spaceOfCwd(s.cwd, ctx.spaces, ctx.home, ctx.machine)?.name ?? "Other";
     for (const [k, v] of Object.entries(s.byDay ?? {})) {
       if (k < first) continue;
       by.set(name, (by.get(name) ?? 0) + (unit === "cost" ? v.cost ?? 0 : (Number(v.in) || 0) + (Number(v.out) || 0) + (Number(v.cacheWrite) || 0)));

@@ -204,3 +204,12 @@ test("headline: dry, tight, ok, too early, stale and month spend texts", () => {
   expect(mh.sub).toMatch(/^Using \$\d+\.\d\d a day\. Up to \$40\.00 by the 31st\. \(from the 2nd\)$/);
   expect([fmtDuration(30 * 3600000 + 60000 * 5), fmtDuration(3 * H + 5 * 60000), fmtDuration(40 * 60000)]).toEqual(["1d 6h", "3h 05m", "40m"]);
 });
+
+test("shares: a remote session lands in its remote space", () => {
+  const h = hk(NOW - H);
+  const ledger = { sessions: { r1: sess("claude", "/r/proj/x", "m", [[h, bucket(5)]]) } };
+  const q = { provider: "claude", from: NOW - 6 * H, to: NOW };
+  const spaces = [{ id: "r", name: "rproj", folder: "/r/proj", machine: "pc" }];
+  expect(shares(ledger, q, { spaces, home: "/r/home", machine: "pc" }).map((x) => x.space)).toEqual(["rproj"]);
+  expect(shares(ledger, q, { spaces, home: "/home/me", machine: "" }).map((x) => x.space)).toEqual(["Other"]);
+});

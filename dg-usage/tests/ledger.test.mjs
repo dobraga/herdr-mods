@@ -186,3 +186,17 @@ test("totals: reasoning and the providers that report it", () => {
   expect(sp.map((x) => x.provider)).toEqual(["claude", "codex"]);
   expect(sp[0].share).toBeCloseTo(0.5, 9);
 });
+
+test("spaceOfCwd: spaces of the chosen machine only, its home for an empty folder", () => {
+  const spaces = [
+    { id: "loc", name: "local", folder: "/w/api", machine: null },
+    { id: "rem", name: "remote", folder: "/w/api", machine: "pc" },
+    { id: "rhome", name: "rhome", folder: "", machine: "pc" },
+  ];
+  expect(spaceOfCwd("/w/api/x", spaces, "", "")?.id).toBe("loc");
+  expect(spaceOfCwd("/w/api/x", spaces, "", "pc")?.id).toBe("rem");
+  expect(spaceOfCwd("/w/api/x", [spaces[0]], "", "pc")).toBe(null);
+  expect(spaceOfCwd("/w/api/x", [spaces[1]], "", "")).toBe(null);
+  expect(spaceOfCwd("/r/home/p", spaces, "/r/home", "pc")?.id).toBe("rhome");
+  expect(spaceOfCwd("/r/home/p", spaces, "", "pc")).toBe(null);
+});

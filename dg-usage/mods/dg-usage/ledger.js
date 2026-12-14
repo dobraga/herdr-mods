@@ -148,14 +148,14 @@ export function dailyBars(ledger, now = new Date(), n = 30) {
   });
 }
 
-/** The space whose folder holds `cwd` (longest folder wins, on a path boundary); only spaces of this machine.
- *  An empty folder means the home folder. Null when none matches. */
-export function spaceOfCwd(cwd, spaces, home = "") {
+/** The space whose folder holds `cwd` (longest folder wins, on a path boundary); only spaces of `machine` ("" = this computer).
+ *  An empty folder means the home folder of that machine. Null when none matches. */
+export function spaceOfCwd(cwd, spaces, home = "", machine = "") {
   if (!cwd) return null;
   let best = null;
   let bestLen = -1;
   for (const s of spaces ?? []) {
-    if (s?.machine) continue;
+    if ((s?.machine ?? "") !== (machine ?? "")) continue;
     const folder = String(s.folder || home || "").replace(/\/+$/, "");
     if (!folder) continue;
     if (cwd !== folder && !cwd.startsWith(folder + "/")) continue;
@@ -169,7 +169,7 @@ const sortRows = (rows) => rows.sort((a, b) => (b.cost ?? -1) - (a.cost ?? -1) |
 
 /**
  * Rows for the table, sorted by cost then tokens. kind: "space" | "session" | "model" | "skill" | "provider".
- * ctx: {spaces, home, names: {sessionId: live terminal title}}. Token rows: {key, label, provider, in, out, cacheRead,
+ * ctx: {spaces, home, machine, names: {sessionId: live terminal title}}. Token rows: {key, label, provider, in, out, cacheRead,
  * cacheWrite, cost, partial?}; skill rows: {key, label, provider, loads, tokensEst, cost}.
  */
 export function groupBy(ledger, kind, ctx = {}) {
@@ -199,7 +199,7 @@ export function groupBy(ledger, kind, ctx = {}) {
       into(id, name || s.title || `${base(s.cwd) || "?"} · ${id.split(":").pop().slice(0, 8)}`, p, s);
       Object.assign(rows.get(id), { model: s.model ?? null, title: s.title ?? null, last: s.last ?? null });
     } else {
-      const sp = spaceOfCwd(s.cwd, ctx.spaces, ctx.home);
+      const sp = spaceOfCwd(s.cwd, ctx.spaces, ctx.home, ctx.machine);
       into(sp ? sp.id : "other", sp ? sp.name : "Other", p, s);
     }
   }
