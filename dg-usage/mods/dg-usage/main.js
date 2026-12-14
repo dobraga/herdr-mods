@@ -15,7 +15,7 @@ import { PERIODS, GROUPS, PROVIDER_COLORS, filterPeriod, filterProvider, groupBy
 import { parseAgyUsage } from "./agy-limits.js";
 import { limitWindows, pickWindows, verdict, shares, cumulative, burningNow, monthSpend, headline, agyModels } from "./windows.js";
 import { coverage, opencodeHasLimits } from "./coverage.js";
-import { PROVIDER_ORDER, spaceColors, verdictColor, square, dot, grid4, track, windowTicks, axis, curve, columns, shareBar, legend, coverageGrid, hhmm, dayTime } from "./charts.js";
+import { PROVIDER_ORDER, spaceColors, verdictColor, square, dot, grid4, track, windowTicks, axis, yAxis, niceMax, curve, columns, shareBar, legend, coverageGrid, hhmm, dayTime } from "./charts.js";
 import { onOf, sh, readOn, pythonRunner } from "./machine-io.js";
 import { slotOf, usageFor, agentsOn, machineLabel } from "./machine.js";
 
@@ -341,8 +341,12 @@ export default class Usage extends View {
           .child(div().font_semibold().truncate().child(`${providerLabel(agent)} ${windowName(w)}`))
           .child(div().flex_1())
           .child(div().text_size(10.5).text_color(t.dim).child("by space")))
-        .child(curve(t, cols, lm.colorOf, verdictColor(t, v)))
-        .child(axis(t, windowTicks(w, lm.now), 9))
+        .child(h_flex().gap(4).items_start()
+          .child(yAxis(t, [{ text: "100%", frac: 1 }, { text: "50%", frac: 0.5 }, { text: "0", frac: 0 }]))
+          .child(div().flex_1().min_w(0).child(curve(t, cols, lm.colorOf, verdictColor(t, v)))))
+        .child(h_flex().gap(4)
+          .child(div().flex_none().w(30))
+          .child(div().flex_1().min_w(0).child(axis(t, windowTicks(w, lm.now), 9))))
         .child(h_flex().gap(6).items_center().flex_wrap().text_size(11).text_color(t.muted)
           .child(div().text_color(t.dim).child("Burning now"))
           .when(!burn.length, (e) => e.child(div().text_color(t.dim).child("quiet")))
@@ -373,9 +377,10 @@ export default class Usage extends View {
     const byCost = days.some((d) => d.cost > 0);
     const val = (part) => (part ? (byCost ? part.cost ?? 0 : part.tokens) : 0);
     const fmt = (x) => (byCost ? fmtCost(x) : `${fmtTokens(x)} tok`);
+    const fmtAxis = (x) => (x === 0 ? "0" : byCost ? `$${Number.isInteger(x) ? x : x.toFixed(2)}` : fmtTokens(x));
     const seen = new Set(days.flatMap((d) => Object.keys(d.parts).filter((p) => val(d.parts[p]) > 0)));
     const order = [...PROVIDER_ORDER, ...[...seen].filter((p) => !PROVIDER_ORDER.includes(p))].filter((p) => seen.has(p));
-    const max = Math.max(0, ...days.map((d) => order.reduce((a, p) => a + val(d.parts[p]), 0))) || 1;
+    const max = niceMax(Math.max(0, ...days.map((d) => order.reduce((a, p) => a + val(d.parts[p]), 0))));
     const cols = days.map((d, i) => {
       const parts = order.filter((p) => val(d.parts[p]) > 0);
       const total = parts.reduce((a, p) => a + val(d.parts[p]), 0);
@@ -388,8 +393,7 @@ export default class Usage extends View {
     return card(t)
       .child(cardTitle(t, byCost ? "Cost per day" : "Tokens per day", `last 30 days · stacked by provider${byCost ? "" : " · no prices"}`))
       .child(h_flex().gap(6).items_start()
-        .child(v_flex().flex_none().w(44).h(96).justify_between().items_end().text_size(10).text_color(t.dim)
-          .child(fmt(max)).child(fmt(max / 2)).child("0"))
+        .child(yAxis(t, [{ text: fmtAxis(max), frac: 1 }, { text: fmtAxis(max / 2), frac: 0.5 }, { text: "0", frac: 0 }], 96, 56, 10))
         .child(v_flex().flex_1().min_w(0).gap(2)
           .child(div().relative().w_full()
             .child(div().absolute().left(0).w_full().h(1).top(0).bg(t.border))

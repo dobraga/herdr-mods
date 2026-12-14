@@ -83,15 +83,36 @@ export function windowTicks(w, now) {
   else { step = len / 5; fmt = hhmm; }
   const out = [];
   for (let i = 0, at = w.start; at < w.end - 1 && i < 40; i++, at = w.start + i * step) {
-    out.push({ text: fmt(new Date(at)), frac: (at - w.start) / len, now: now >= at && now < at + step });
+    out.push({ text: fmt(new Date(at)), frac: (at - w.start) / len, span: step / len, now: now >= at && now < at + step });
   }
   return out;
 }
 
+/** Round a chart maximum up to 1, 2, 2.5, 5 or 10 times a power of ten, so the axis labels read as round numbers. */
+export function niceMax(v) {
+  if (!(v > 0)) return 1;
+  const pow = 10 ** Math.floor(Math.log10(v));
+  const m = v / pow;
+  return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * pow;
+}
+
+/** Labels under a chart. A tick with a span is centred in its slot (a day, an hour block) with a tick mark above it. */
 export function axis(t, ticks, size = 10) {
-  return div().relative().h(size + 4).w_full()
-    .children(ticks.map((k) => div().absolute().top(0).left(`${k.frac * 100}%`).whitespace_nowrap()
-      .text_size(size).text_color(k.now ? t.foreground : t.dim).child(k.text)));
+  return div().relative().h(size + 8).w_full()
+    .children(ticks.map((k) => {
+      const color = k.now ? t.foreground : t.dim;
+      if (!k.span) return div().absolute().top(0).left(`${k.frac * 100}%`).whitespace_nowrap().text_size(size).text_color(color).child(k.text);
+      return v_flex().absolute().top(0).left(`${k.frac * 100}%`).w(`${k.span * 100}%`).items_center()
+        .child(div().w(1).h(3).bg(k.now ? t.foreground : t.border))
+        .child(div().whitespace_nowrap().text_size(size).text_color(color).child(k.text));
+    }));
+}
+
+/** Y labels for a chart of height H, one per entry of [{text, frac}] (frac 0 = bottom, 1 = top), right aligned. */
+export function yAxis(t, labels, H = 96, width = 30, size = 9) {
+  return div().relative().flex_none().w(width).h(H)
+    .children(labels.map((l) => div().absolute().right(0).whitespace_nowrap().text_size(size).text_color(t.dim)
+      .top(Math.round((1 - l.frac) * H) - Math.round(size / 2) - 1).child(l.text)));
 }
 
 /**
@@ -127,7 +148,7 @@ export function curve(t, cols, colorOf, futureColor, H = 96) {
 export function columns(t, cols, H = 96) {
   return h_flex().h(H).w_full().gap(3).items_end()
     .children(cols.map((c) => {
-      const segs = c.segs.map((s) => ({ ...s, h: Math.round(s.frac * (H - 4)) })).filter((s) => s.h > 0);
+      const segs = c.segs.map((s) => ({ ...s, h: Math.round(s.frac * H) })).filter((s) => s.h > 0);
       const col = v_flex().id(c.id).flex_1().min_w(4).rounded(2).overflow_hidden().justify_end().tooltip(c.tip);
       if (!segs.length) return col.h(2).bg(t.raised);
       return col.children(segs.reverse().map((s) => div().w_full().flex_none().h(s.h).bg(s.color)));
