@@ -106,7 +106,7 @@ function slotIn(path) {
 // - nav: "rail" (a `rail` node), "railR" (that node is the root's last child), "top" (the strip
 //   `nav` in the tab bar) or "off";
 // - home: "chat" when a `chat` node exists, else "spaces";
-// - selector: where the server and profile pickers are drawn, "head" (`sidebar-head`), "foot"
+// - server, profile: where each picker is drawn, "head" (`sidebar-head`), "foot"
 //   (`sidebar-foot`), "rail" or "list" (a Spaces home: dg-spaces' pills); buttons: where Settings
 //   and Add machine are, "head", "foot" or "rail" (both from hostsOf, which reads the marks);
 // - where: per panel block (changes, prs, tasks, inbox, skills; the home list as `home`) the stack
@@ -120,7 +120,7 @@ export function featuresOf(tree) {
   const nav = findNode(tree, "rail") ? (kids.at(-1)?.id === "rail" ? "railR" : "rail")
     : findNode(tree, "nav") ? "top" : "off";
   const home = findNode(tree, "chat") ? "chat" : "spaces";
-  const { selector, buttons } = hostsOf(tree);
+  const { server, profile, buttons } = hostsOf(tree);
   const where = {};
   const homeSlot = slotIn(pathOf(tree, home));
   if (homeSlot && homeSlot !== "page") where.home = homeSlot;
@@ -132,15 +132,15 @@ export function featuresOf(tree) {
     : id === "git" ? where.changes || where.prs : where[id]));
   const pages = PAGE_IDS.filter((id) => slotIn(pathOf(tree, id)) === "page");
   const leftStart = findNode(tree, "sidebar")?.hidden === true ? "hide" : "show";
-  return { nav, home, selector, buttons, sides, pages, where, homeKeys: HOME_IDS, leftStart };
+  return { nav, home, server, profile, buttons, sides, pages, where, homeKeys: HOME_IDS, leftStart };
 }
 
 // What one host (`at`: "head", "foot" or "rail"; `many`: 2+ server choices) draws of Settings, the
 // profile button, the server button and Add machine.
 export function hostParts(f, at, many) {
   const settings = f.buttons === at;
-  const profile = f.selector === at;
-  const server = profile && (f.home === "chat" || many);
+  const profile = f.profile === at;
+  const server = f.server === at && (f.home === "chat" || many);
   return { settings, profile, server, plus: settings && !server };
 }
 

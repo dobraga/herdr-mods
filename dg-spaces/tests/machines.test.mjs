@@ -69,17 +69,23 @@ test("chipLabel: Local, short names whole, long ones cut", () => {
   expect(chipLabel("0123456789")).toBe("0123456789");
 });
 
-import { foldedView, selectorElsewhere } from "../mods/dg-spaces/machines.js";
+import { foldedView, pickerElsewhere } from "../mods/dg-spaces/machines.js";
 
-test("selectorElsewhere: a dg-nav block with selector true", () => {
+test("pickerElsewhere: a dg-nav block holding a picker", () => {
   const block = (content) => ({ id: "b", content });
   const foot = (props) => block({ mod: "dg-nav", props });
-  expect(selectorElsewhere(null)).toBe(false);
-  expect(selectorElsewhere(foot({ part: "foot" }))).toBe(false);
-  expect(selectorElsewhere({ children: [{ children: [foot({ part: "foot", selector: true })] }] })).toBe(true);
-  expect(selectorElsewhere({ children: [block({ mod: "dg-nav", props: { selector: true } })] })).toBe(true);
-  expect(selectorElsewhere({ children: [block({ mod: "dg-spaces", props: { selector: true } })] })).toBe(false);
-  expect(selectorElsewhere(foot({ part: "foot", selector: false }))).toBe(false);
+  expect(pickerElsewhere(null, "server")).toBe(false);
+  expect(pickerElsewhere(foot({ part: "foot" }), "server")).toBe(false);
+  expect(pickerElsewhere({ children: [{ children: [foot({ part: "foot", selector: true })] }] }, "server")).toBe(true);
+  expect(pickerElsewhere({ children: [block({ mod: "dg-nav", props: { selector: true } })] }, "server")).toBe(true);
+  expect(pickerElsewhere({ children: [block({ mod: "dg-spaces", props: { selector: true } })] }, "server")).toBe(false);
+  expect(pickerElsewhere(foot({ part: "foot", selector: false }), "server")).toBe(false);
+  // per-picker marks and the selector fallback
+  expect(pickerElsewhere(foot({ part: "foot", selector: true }), "profile")).toBe(true);
+  expect(pickerElsewhere(foot({ part: "foot", server: true }), "server")).toBe(true);
+  expect(pickerElsewhere(foot({ part: "foot", server: true }), "profile")).toBe(false);
+  expect(pickerElsewhere(foot({ part: "foot", selector: true, profile: false }), "profile")).toBe(false);
+  expect(pickerElsewhere(foot({ part: "foot", selector: true, profile: false }), "server")).toBe(true);
 });
 
 test("foldedView manual: the stored state, whatever else", () => {

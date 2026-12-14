@@ -5,10 +5,10 @@
 //
 // Placements:
 //   { nav: "rail" | "railR" | "top" | "off", list: "spaces" | "chat", header: boolean,
-//     selector: "top" | "foot" | "rail", buttons: "foot" | "rail", leftStart: "show" | "hide",
-//     place: { home, git, tasks, inbox, notes, skills, usage, dashboard } }
-// `selector` places the server and profile pickers, `buttons` Settings and Add machine. An old
-// `switcher` key ("rail" | "head" | "foot" | "sidebar") still reads: normalize turns it into the two.
+//     server: "top" | "foot" | "rail", profile: "top" | "foot" | "rail", buttons: "foot" | "rail",
+//     leftStart: "show" | "hide", place: { home, git, tasks, inbox, notes, skills, usage, dashboard } }
+// `server` and `profile` place the two pickers, `buttons` Settings and Add machine. An old `selector`
+// (both pickers) and an old `switcher` key ("rail" | "head" | "foot" | "sidebar") still read.
 // The fragments below are copied from today's setup/main-folders*.json (the fixtures in
 // dg-nav/tests/fixtures); the presets rebuild those files exactly.
 
@@ -35,15 +35,15 @@ export const PANELS = {
 
 export const PRESETS = {
   workbench: {
-    nav: "railR", list: "spaces", header: true, selector: "top", buttons: "rail", leftStart: "show",
+    nav: "railR", list: "spaces", header: true, server: "top", profile: "top", buttons: "rail", leftStart: "show",
     place: { home: "left", git: "right", tasks: "right", inbox: "right", notes: "right", skills: "right", usage: "main", dashboard: "off" },
   },
   rail: {
-    nav: "rail", list: "spaces", header: true, selector: "top", buttons: "rail", leftStart: "show",
+    nav: "rail", list: "spaces", header: true, server: "top", profile: "top", buttons: "rail", leftStart: "show",
     place: { home: "left", git: "left", tasks: "left", inbox: "left", notes: "left", skills: "main", usage: "main", dashboard: "main" },
   },
   chat: {
-    nav: "rail", list: "chat", header: false, selector: "rail", buttons: "rail", leftStart: "show",
+    nav: "rail", list: "chat", header: false, server: "rail", profile: "rail", buttons: "rail", leftStart: "show",
     place: { home: "left", git: "left", tasks: "left", inbox: "off", notes: "off", skills: "off", usage: "off", dashboard: "off" },
   },
 };
@@ -60,6 +60,17 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
 
 const pick = (v, allowed, dflt) => (allowed.includes(v) ? v : dflt);
 
+// Marks for a host that holds each picker or not (`want`: { server, profile } booleans): a picker
+// needs one when `want` differs from the old reading `chat`. Both → `selector`, one → its own.
+function marks(want, chat) {
+  const s = want.server !== chat;
+  const p = want.profile !== chat;
+  if (s && p) return { selector: !chat };
+  if (s) return { server: !chat };
+  if (p) return { profile: !chat };
+  return {};
+}
+
 export function normalize(raw) {
   const r = raw && typeof raw === "object" ? raw : {};
   const rp = r.place && typeof r.place === "object" ? r.place : {};
@@ -70,10 +81,14 @@ export function normalize(raw) {
   // An old `switcher` key reads as the two options; a valid new key wins over it.
   const legacy = r.switcher === "sidebar" ? "foot" : ["rail", "head", "foot"].includes(r.switcher) ? r.switcher : null;
   let buttons = pick(r.buttons, BUTTONS, legacy ? (legacy === "rail" ? "rail" : "foot") : d.buttons);
-  let selector = pick(r.selector, SELECTORS,
-    legacy && list === "chat" ? (legacy === "head" ? "top" : legacy) : d.selector);
+  // An old `selector` moves both pickers; a valid `server` or `profile` wins over it.
+  const both = pick(r.selector, SELECTORS,
+    legacy && list === "chat" ? (legacy === "head" ? "top" : legacy) : d.server);
+  let server = pick(r.server, SELECTORS, both);
+  let profile = pick(r.profile, SELECTORS, both);
   if (nav !== "rail" && nav !== "railR") {
-    if (selector === "rail") selector = "foot";
+    if (server === "rail") server = "foot";
+    if (profile === "rail") profile = "foot";
     if (buttons === "rail") buttons = "foot";
   }
   let leftStart = pick(r.leftStart, LEFT_STARTS, d.leftStart);
@@ -90,7 +105,7 @@ export function normalize(raw) {
   };
   const anyLeft = [place.home, place.git, place.tasks, place.inbox, place.notes, place.skills].includes("left");
   if (leftStart === "hide" && !anyLeft) leftStart = "show";
-  return { nav, list, header, selector, buttons, leftStart, place };
+  return { nav, list, header, server, profile, buttons, leftStart, place };
 }
 
 // ---- fragments (verbatim from today's layout files) --------------------------------------
@@ -240,15 +255,17 @@ function sideBar(o, side, home) {
   if (isHome) {
     // Marks on the rows only where they differ from the old reading (see hostsOf): a head row
     // holds the pickers in a Chat home (never in a Spaces home, whose top is dg-spaces' pills);
-    // a foot row holds the buttons, and the pickers in a Chat home.
+    // a foot row holds the buttons, and the pickers in a Chat home. A picker that differs gets a
+    // mark (see marks).
     const chat = o.list === "chat";
-    const head = chat && o.selector === "top" ? [row(SIDEBAR_HEAD, "head", { buttons: false })] : [];
+    const head = chat && (o.server === "top" || o.profile === "top")
+      ? [row(SIDEBAR_HEAD, "head", { buttons: false, ...marks({ server: o.server === "top", profile: o.profile === "top" }, chat) })]
+      : [];
     let foot = [];
-    if (o.buttons === "foot" || o.selector === "foot") {
+    if (o.buttons === "foot" || o.server === "foot" || o.profile === "foot") {
       const props = {};
       if (o.buttons !== "foot") props.buttons = false;
-      if (o.selector === "foot" && !chat) props.selector = true;
-      if (o.selector !== "foot" && chat) props.selector = false;
+      Object.assign(props, marks({ server: o.server === "foot", profile: o.profile === "foot" }, chat));
       foot = [row(SIDEBAR_FOOT, "foot", props)];
     }
     if (left && nodes.length === 1 && home.type === "column") {
@@ -314,7 +331,8 @@ export function compose(options) {
 
   const children = [];
   const rail = clone(RAIL);
-  if (o.selector === "rail" && o.list !== "chat") rail.content.props = { selector: true };
+  const railMarks = marks({ server: o.server === "rail", profile: o.profile === "rail" }, o.list === "chat");
+  if (o.list !== "chat" && Object.keys(railMarks).length) rail.content.props = railMarks;
   if (o.nav === "rail") children.push(rail);
   if (leftBar) children.push(leftBar);
   children.push({ id: "work", type: "column", resizable: false, children: work });
@@ -355,12 +373,13 @@ function slotOf(tree, ids) {
   return "off";
 }
 
-// Where a layout tree draws the pickers (server and profile) and the buttons (Settings and Add
-// machine): { selector: "head" | "foot" | "rail" | "list", buttons: "head" | "foot" | "rail" }.
+// Where a layout tree draws each picker (server and profile) and the buttons (Settings and Add
+// machine): { server, profile: "head" | "foot" | "rail" | "list", buttons: "head" | "foot" | "rail" }.
 // The old reading, which a host without marks follows: a head or foot row holds the buttons, and
 // the pickers in a Chat home; the rail holds the buttons when no row does, and the pickers in a
 // Chat home when no row does; `"list"` is a Spaces home, whose pills dg-spaces draws. Marks
-// override it: `buttons: false` on a row, `selector: true | false` on a row or on the rail.
+// override it: `buttons: false` on a row, `server` / `profile` / `selector` (both) `true | false`
+// on a row or on the rail; a per-picker mark wins over `selector`.
 export function hostsOf(tree) {
   const chat = find(tree, "chat") !== null;
   const node = (id) => find(tree, id)?.node ?? null;
@@ -370,10 +389,11 @@ export function hostsOf(tree) {
   const rail = node("rail");
   const buttons = head && p(head).buttons !== false ? "head"
     : foot && p(foot).buttons !== false ? "foot" : "rail";
-  const selector = head && (p(head).selector ?? chat) ? "head"
-    : foot && (p(foot).selector ?? chat) ? "foot"
-    : rail && (p(rail).selector ?? chat) ? "rail" : "list";
-  return { selector, buttons };
+  const hostOf = (k) => {
+    const v = (n) => p(n)[k] ?? p(n).selector ?? chat;
+    return head && v(head) ? "head" : foot && v(foot) ? "foot" : rail && v(rail) ? "rail" : "list";
+  };
+  return { server: hostOf("server"), profile: hostOf("profile"), buttons };
 }
 
 // The placements a layout tree holds, or null when it is not a dg-workbench-layout tree
@@ -394,7 +414,8 @@ export function optionsOf(tree) {
     nav,
     list: has("chat") ? "chat" : "spaces",
     header: has("brand"),
-    selector: hosts.selector === "head" || hosts.selector === "list" ? "top" : hosts.selector,
+    server: hosts.server === "head" || hosts.server === "list" ? "top" : hosts.server,
+    profile: hosts.profile === "head" || hosts.profile === "list" ? "top" : hosts.profile,
     buttons: hosts.buttons === "head" ? "foot" : hosts.buttons,
     leftStart: sidebar && sidebar.node.hidden === true ? "hide" : "show",
     place: {

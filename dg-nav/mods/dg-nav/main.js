@@ -29,8 +29,8 @@
 // change. The rail sits at the left (`rail`) or right edge (`railR`), the strip in the tab bar
 // (`top`), or there are no icons (`off`). The rail's bottom and the 36 px rows at the head
 // (`props.part` "head") or foot ("foot") of the home side bar each draw what hostParts says:
-// Settings, the profile and server pickers (a Chat home, or a Spaces home with a machine besides
-// this computer) and Add machine. One row acts as the main instance (keys, layout commands, the
+// Settings, the profile and server pickers (each drawn by the host that holds it; the server
+// picker in a Chat home, or a Spaces home with a machine besides this computer) and Add machine. One row acts as the main instance (keys, layout commands, the
 // chat tick), the one holding the buttons, and only while there are no icons (rowActs). At start the main instance moves a window still on an old layout
 // name (LEGACY) to dg-workbench-layout, written from that layout's placements.
 

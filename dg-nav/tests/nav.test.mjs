@@ -649,7 +649,7 @@ test("featuresOf: every placement opens each panel where it sits", () => {
     placed("rail", { nav: "railR" }),
     placed("rail", { nav: "off" }),
     placed("workbench", {}, { home: "right", git: "left" }),
-    placed("chat", { header: true, selector: "top", buttons: "foot" }),
+    placed("chat", { header: true, server: "top", profile: "top", buttons: "foot" }),
   ];
   for (const o of cases) {
     const tree = compose(o);
@@ -702,10 +702,12 @@ test("featuresOf matches the string shapes", () => {
   assert.equal(shapeOf(right), "custom");
   assert.equal(featuresOf(right).nav, "railR");
   assert.equal(featuresOf(compose(placed("rail", { nav: "off" }))).nav, "off");
-  const chatTop = featuresOf(compose(placed("chat", { header: true, selector: "top", buttons: "foot" })));
-  assert.equal(chatTop.selector, "head");
+  const chatTop = featuresOf(compose(placed("chat", { header: true, server: "top", profile: "top", buttons: "foot" })));
+  assert.equal(chatTop.server, "head");
+  assert.equal(chatTop.profile, "head");
   assert.equal(chatTop.buttons, "foot");
-  assert.equal(featuresOf(compose(PRESETS.workbench)).selector, "list");
+  assert.equal(featuresOf(compose(PRESETS.workbench)).server, "list");
+  assert.equal(featuresOf(compose(PRESETS.workbench)).profile, "list");
   assert.equal(featuresOf(compose(PRESETS.workbench)).buttons, "rail");
   // A folded side bar is a click, not a layout change.
   const folded = compose(PRESETS.rail);
@@ -823,19 +825,23 @@ test("hostParts: what each host draws", () => {
   const f = (o) => featuresOf(compose(o));
   assert.deepEqual(hostParts(f(PRESETS.chat), "rail", false), { settings: true, profile: true, server: true, plus: false });
   assert.deepEqual(hostParts(f({ ...PRESETS.workbench, buttons: "foot" }), "foot", false), { settings: true, profile: false, server: false, plus: true });
-  const spacesRail = f({ ...PRESETS.rail, selector: "rail" });
+  const spacesRail = f({ ...PRESETS.rail, server: "rail", profile: "rail" });
   assert.deepEqual(hostParts(spacesRail, "rail", false), { settings: true, profile: true, server: false, plus: true });
   assert.deepEqual(hostParts(spacesRail, "rail", true), { settings: true, profile: true, server: true, plus: false });
   assert.deepEqual(hostParts(f({ ...PRESETS.workbench, buttons: "foot" }), "rail", true), { settings: false, profile: false, server: false, plus: false });
+  assert.deepEqual(hostParts(f({ ...PRESETS.rail, profile: "rail" }), "rail", true), { settings: true, profile: true, server: false, plus: true });
+  const chatSplit = f({ ...PRESETS.chat, server: "foot", buttons: "rail" });
+  assert.deepEqual(hostParts(chatSplit, "foot", false), { settings: false, profile: false, server: true, plus: false });
+  assert.deepEqual(hostParts(chatSplit, "rail", false), { settings: true, profile: true, server: false, plus: true });
 });
 
 test("rowActs: one main row without icons", () => {
   const f = (tree) => featuresOf(tree);
-  const chatOff = compose({ ...PRESETS.chat, nav: "off", selector: "top" });
+  const chatOff = compose({ ...PRESETS.chat, nav: "off", server: "top", profile: "top" });
   assert.ok(findNode(chatOff, "sidebar-head") && findNode(chatOff, "sidebar-foot"));
   assert.equal(rowActs(f(chatOff), "foot"), true);
   assert.equal(rowActs(f(chatOff), "head"), false);
-  const chatRail = compose({ ...PRESETS.chat, nav: "rail", selector: "top" });
+  const chatRail = compose({ ...PRESETS.chat, nav: "rail", server: "top", profile: "top" });
   assert.equal(rowActs(f(chatRail), "foot"), false);
   assert.equal(rowActs(f(chatRail), "head"), false);
   // An old Spaces tree with one unmarked head row and no icons: that row acts, as before.
