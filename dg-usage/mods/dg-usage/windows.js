@@ -1,0 +1,287 @@
+// windows.js: limit windows, pace projection, space shares, curves and headline texts for the Usage page. Pure.
+// Times are epoch milliseconds; `now` is a Date or a number. Decision 9 of docs/tasks/plan-usage-all-agents.md.
+import { WINDOW_MS } from "./pace.js";
+import { spaceOfCwd, providerLabel, lastDays, dayKey } from "./ledger.js";
+
+const H = 3600000;
+const DAY = 24 * H;
+export const NOT_LOCAL = "not in local logs";
+const ms = (t) => (t instanceof Date ? t.getTime() : Number(t));
+const fin = (x) => typeof x === "number" && Number.isFinite(x);
+
+/** "1d 6h", "3h 05m", "40m". */
+export function fmtDuration(msec) {
+  const m = Math.max(0, Math.round(msec / 60000));
+  const d = Math.floor(m / 1440);
+  const h = Math.floor((m % 1440) / 60);
+  if (d >= 1) return `${d}d ${h}h`;
+  if (h >= 1) return `${h}h ${String(m % 60).padStart(2, "0")}m`;
+  return `${m}m`;
+}
+
+/** 1st, 2nd, 3rd, 4th, 11th, 21st. */
+function ordinal(n) {
+  const v = n % 100;
+  if (v >= 11 && v <= 13) return `${n}th`;
+  return `${n}${{ 1: "st", 2: "nd", 3: "rd" }[n % 10] ?? "th"}`;
+}
+
+/** A model filter for an Antigravity group: "Gemini ..." takes gemini models, the other group takes the rest. */
+export function agyModels(group) {
+  const gem = /gemini/i.test(String(group ?? ""));
+  return (model) => String(model ?? "").startsWith("gemini") === gem;
+}
+
+function windowMs(window, minutes) {
+  if (fin(minutes) && minutes > 0) return minutes * 60000;
+  if (WINDOW_MS[window]) return WINDOW_MS[window];
+  const m = /^(\d+)m$/.exec(String(window ?? ""));
+  return m ? Number(m[1]) * 60000 : null;
+}
+
+/**
+ * Every limit window the page can draw: [{agent, key, label, window, group, pct, start, end, resetsAt}] (start and end in ms,
+ * end = reset, start = end - window length). Skips disabled buckets and ones without a reset.
+ * claude: shared usage.data.claude {fiveHour, sevenDay}; codex: ledger.limits.codex; opencode: parsed usage {go, budgets};
+ * agyRows: parseAgyUsage rows.
+ */
+export function limitWindows({ claude, codex, opencode, agyRows } = {}, now = Date.now()) {
+  void now;
+  const out = [];
+  const push = (agent, key, label, window, group, pct, resetsAt, minutes) => {
+    const end = Date.parse(resetsAt ?? "");
+    const len = windowMs(window, minutes);
+    if (!fin(end) || !len || !fin(pct)) return;
+    out.push({ agent, key, label, window, group: group ?? null, pct, start: end - len, end, resetsAt });
+  };
+  for (const [k, window, label] of [["fiveHour", "5h", "5h"], ["sevenDay", "weekly", "Weekly"]]) {
+    const w = claude?.[k];
+    if (w) push("claude", `claude:${window}`, label, window, null, Number(w.utilization), w.resets_at);
+  }
+  for (const w of codex?.windows ?? []) {
+    push("codex", `codex:${w.window}`, w.window === "5h" ? "5h" : w.window === "weekly" ? "Weekly" : String(w.window), w.window, null, Number(w.pct), w.resetsAt, w.minutes);
+  }
+  for (const r of agyRows ?? []) {
+    if (r.disabled) continue;
+    push("antigravity", `antigravity:${r.group}:${r.window}`, r.window === "5h" ? "5h" : "Weekly", r.window, r.group, Number(r.pctUsed), r.resetsAt);
+  }
+  for (const [k, window, label] of [["rolling", "5h", "5h rolling"], ["weekly", "weekly", "Weekly"], ["monthly", "monthly", "Monthly"]]) {
+    const m = opencode?.go?.[k];
+    if (m) push("opencode", `opencode:${k}`, label, window, null, Number(m.percent), m.resetsAt);
+  }
+  for (const b of opencode?.budgets ?? []) push("opencode", `opencode:budget:${b.id}`, String(b.label ?? b.id), "monthly", null, Number(b.percent), b.resetsAt);
+  return out;
+}
+
+/**
+ * Linear projection of `pct` used at `now` over a window [start, end]: {projected, runsOutAt, perDay, budgetPerDay, perHour,
+ * budgetPerHour, tooEarly}; {stale: true} once the reset has passed. Too early (under max(30 min, 2 % of the window) or pct <= 0): projected null.
+ */
+export function project(pct, start, end, now) {
+  now = ms(now);
+  if (now > end) return { stale: true };
+  const elapsed = now - start;
+  const len = end - start;
+  const tooEarly = !(pct > 0) || elapsed < Math.max(30 * 60000, 0.02 * len);
+  const days = Math.max(elapsed, 1) / DAY;
+  const left = Math.max(end - now, 1);
+  const base = {
+    perDay: pct / days,
+    budgetPerDay: (100 - pct) / (left / DAY),
+    perHour: pct / (Math.max(elapsed, 1) / H),
+    budgetPerHour: (100 - pct) / (left / H),
+  };
+  if (tooEarly) return { projected: null, runsOutAt: null, ...base, tooEarly: true };
+  const projected = (pct * len) / elapsed;
+  return { projected, runsOutAt: projected >= 100 ? start + (elapsed * 100) / pct : null, ...base, tooEarly: false };
+}
+
+/** "stale" | "dry" | "tight" | "ok" | "unknown". */
+export function verdict(p, critical = 90) {
+  if (p?.stale) return "stale";
+  if (p?.projected == null) return "unknown";
+  if (p.projected >= 100) return "dry";
+  return p.projected >= critical ? "tight" : "ok";
+}
+
+const hourRe = /^(\d{4})-(\d\d)-(\d\d)T(\d\d)$/;
+
+/** Hour buckets of the matching sessions: [{space, from, to, cost, tok}] with a weight rule picked for the whole set. */
+function buckets(ledger, { provider, models }, ctx = {}) {
+  const items = [];
+  for (const s of Object.values(ledger?.sessions ?? {})) {
+    if ((s.provider ?? "claude") !== provider) continue;
+    if (models && !models(s.model)) continue;
+    const sp = spaceOfCwd(s.cwd, ctx.spaces, ctx.home);
+    for (const [h, v] of Object.entries(s.byHour ?? {})) {
+      const m = hourRe.exec(h);
+      if (!m) continue;
+      const from = new Date(+m[1], +m[2] - 1, +m[3], +m[4]).getTime();
+      const to = new Date(+m[1], +m[2] - 1, +m[3], +m[4] + 1).getTime();
+      items.push({ space: sp?.name ?? "Other", from, to, cost: v.cost ?? null, tok: (Number(v.in) || 0) + (Number(v.out) || 0) + (Number(v.cacheWrite) || 0) });
+    }
+  }
+  const byCost = items.some((i) => i.cost > 0);
+  for (const i of items) i.weight = byCost ? i.cost ?? 0 : i.tok;
+  return items;
+}
+
+/** Names of the spaces kept apart (>= 3 % of the total) in weight order; the rest are "Other". */
+function keptSpaces(items) {
+  const by = new Map();
+  for (const i of items) by.set(i.space, (by.get(i.space) ?? 0) + i.weight);
+  const total = [...by.values()].reduce((a, b) => a + b, 0);
+  const kept = [...by].filter(([n, w]) => n !== "Other" && w / total >= 0.03).sort((a, b) => b[1] - a[1]).map(([n]) => n);
+  return { total, kept };
+}
+
+/**
+ * Weight per space over [from, to]: [{space, weight, share}] sorted by weight. Weight is cost when any bucket has one, else tokens.
+ * Spaces under 3 % merge into "Other". No local weight: one entry {space: "not in local logs", weight: 0, share: 1}.
+ * q: {provider, from, to, models?: (model) => bool}; ctx: {spaces, home}.
+ */
+export function shares(ledger, q, ctx = {}) {
+  const items = buckets(ledger, q, ctx).filter((i) => i.from < q.to && i.to > q.from && i.weight > 0);
+  const { total, kept } = keptSpaces(items);
+  if (!(total > 0)) return [{ space: NOT_LOCAL, weight: 0, share: 1 }];
+  const by = new Map();
+  for (const i of items) {
+    const n = kept.includes(i.space) ? i.space : "Other";
+    by.set(n, (by.get(n) ?? 0) + i.weight);
+  }
+  return [...by].map(([space, weight]) => ({ space, weight, share: weight / total })).sort((a, b) => b.weight - a.weight);
+}
+
+/**
+ * The curve of one limit window: n + 1 columns {t, parts: {space: value} | null, total, future, even}. Up to now: cumulative
+ * weight per space scaled so the column at now equals w.pct (the last past column is evaluated at now). After now: one
+ * value rising from pct to min(projected, 100) (flat at pct when projected is null). `even` = 100 * i / n.
+ * w: a limitWindows entry; its agent is the provider, agy windows filter models by group.
+ */
+export function cumulative(ledger, w, ctx, now, n = 40) {
+  now = ms(now);
+  const provider = w.agent;
+  const items = buckets(ledger, { provider, models: provider === "antigravity" ? agyModels(w.group) : null }, ctx).filter((i) => i.to > w.start && i.from < w.end && i.weight > 0);
+  const { kept } = keptSpaces(items);
+  const names = [...kept, ...(items.some((i) => !kept.includes(i.space)) ? ["Other"] : [])];
+  const upTo = (T) => {
+    const parts = Object.fromEntries(names.map((nm) => [nm, 0]));
+    for (const i of items) {
+      const ov = Math.max(0, Math.min(i.to, T) - Math.max(i.from, w.start)) / (i.to - i.from);
+      parts[kept.includes(i.space) ? i.space : "Other"] += i.weight * ov;
+    }
+    return parts;
+  };
+  const totalNow = Object.values(upTo(now)).reduce((a, b) => a + b, 0);
+  const p = project(w.pct, w.start, w.end, now);
+  const target = p.projected == null ? w.pct : Math.min(p.projected, 100);
+  const step = (w.end - w.start) / n;
+  let lastPast = -1;
+  for (let i = 0; i <= n; i++) if (w.start + i * step <= now) lastPast = i;
+  const cols = [];
+  for (let i = 0; i <= n; i++) {
+    const t = w.start + i * step;
+    const even = (100 * i) / n;
+    if (i > lastPast) {
+      const f = w.end > now ? (t - now) / (w.end - now) : 1;
+      cols.push({ t, parts: null, total: w.pct + (target - w.pct) * Math.min(1, Math.max(0, f)), future: true, even });
+      continue;
+    }
+    const T = i === lastPast ? now : t;
+    let parts;
+    if (totalNow > 0) {
+      parts = upTo(T);
+      for (const k of Object.keys(parts)) parts[k] = (parts[k] * w.pct) / totalNow;
+    } else {
+      parts = { [NOT_LOCAL]: now > w.start ? (w.pct * (T - w.start)) / (now - w.start) : w.pct };
+    }
+    cols.push({ t, parts, total: Object.values(parts).reduce((a, b) => a + b, 0), future: false, even });
+  }
+  return cols;
+}
+
+/** Top 3 spaces by weight in the last `hours` hours: [{space, weight, share}], empty when quiet. */
+export function burningNow(ledger, provider, now, ctx, hours = 2) {
+  now = ms(now);
+  return shares(ledger, { provider, from: now - hours * H, to: now }, ctx).filter((s) => s.weight > 0).slice(0, 3);
+}
+
+/**
+ * OpenCode without plan limits: the month so far. {start, end, spent, unit: "cost"|"tokens", projected, shares, fromDay}.
+ * fromDay is the day of the month the ledger starts at when the 1st is no longer kept (31st of a month), else null.
+ */
+export function monthSpend(ledger, provider, now, ctx = {}) {
+  now = ms(now);
+  const d = new Date(now);
+  const start = new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+  const end = new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime();
+  const first = dayKey(new Date(start));
+  const days = Object.entries(ledger?.days ?? {}).filter(([k]) => k >= first);
+  const rows = days.flatMap(([, m]) => Object.values(m)).filter((v) => (v.provider ?? "claude") === provider);
+  const cost = rows.filter((v) => v.cost != null);
+  const unit = cost.length ? "cost" : "tokens";
+  const spent = unit === "cost" ? cost.reduce((a, v) => a + v.cost, 0) : rows.reduce((a, v) => a + (Number(v.in) || 0) + (Number(v.out) || 0) + (Number(v.cacheWrite) || 0), 0);
+  const kept = lastDays(30, new Date(now))[0];
+  const fromDay = kept > first ? Number(kept.slice(8)) : null;
+  // Shares by space from the per-day parts of each session.
+  const by = new Map();
+  for (const s of Object.values(ledger?.sessions ?? {})) {
+    if ((s.provider ?? "claude") !== provider) continue;
+    const name = spaceOfCwd(s.cwd, ctx.spaces, ctx.home)?.name ?? "Other";
+    for (const [k, v] of Object.entries(s.byDay ?? {})) {
+      if (k < first) continue;
+      by.set(name, (by.get(name) ?? 0) + (unit === "cost" ? v.cost ?? 0 : (Number(v.in) || 0) + (Number(v.out) || 0) + (Number(v.cacheWrite) || 0)));
+    }
+  }
+  const total = [...by.values()].reduce((a, b) => a + b, 0);
+  const sh = total > 0 ? [...by].map(([space, weight]) => ({ space, weight, share: weight / total })).sort((a, b) => b.weight - a.weight) : [{ space: NOT_LOCAL, weight: 0, share: 1 }];
+  const elapsed = Math.max(now - start, 1);
+  return { start, end, spent, unit, projected: (spent * (end - start)) / elapsed, shares: sh, fromDay };
+}
+
+/** The window each agent's headline, timeline and curve use: [{agent, w, p}] (Decision 9). */
+export function pickWindows(wins, now, critical = 90) {
+  void critical;
+  const by = new Map();
+  for (const w of wins) by.set(w.agent, [...(by.get(w.agent) ?? []), w]);
+  const out = [];
+  for (const [agent, list] of by) {
+    const weekly = list.filter((w) => w.window === "weekly");
+    const pool = agent === "opencode" ? list : weekly.length ? weekly : list;
+    let best = null;
+    for (const w of pool) {
+      const p = project(w.pct, w.start, w.end, now);
+      if (!best || (p.projected ?? -1) > (best.p.projected ?? -1)) best = { agent, w, p };
+    }
+    if (best) out.push(best);
+  }
+  return out;
+}
+
+const num = (x) => (x >= 10 ? String(Math.round(x)) : String(Math.round(x * 10) / 10));
+
+/**
+ * Headline {text, sub} for one agent. w: its window (or null), p: its projection. opts: {now, critical, reason,
+ * groups: [{group, pct}] (Antigravity), month: monthSpend result (OpenCode without limits)}.
+ */
+export function headline(agent, w, p, opts = {}) {
+  const name = providerLabel(agent);
+  if (opts.month) {
+    const m = opts.month;
+    const money = (x) => (m.unit === "cost" ? `$${x.toFixed(2)}` : `${Math.round(x)} tokens`);
+    const days = Math.max((ms(opts.now) - m.start) / DAY, 1 / 24);
+    const last = new Date(m.end - 1).getDate();
+    const note = m.fromDay ? ` (from the ${ordinal(m.fromDay)})` : "";
+    return { text: `${name} is on ${money(m.spent)} this month.`, sub: `Using ${money(m.spent / days)} a day. Up to ${money(m.projected)} by the ${ordinal(last)}.${note}` };
+  }
+  if (!w || !p) return { text: `${name}: limits n/a.`, sub: opts.reason ?? "" };
+  const v = verdict(p, opts.critical ?? 90);
+  if (v === "stale") return { text: `${name} limits are from before the last reset.`, sub: "" };
+  if (v === "unknown") return { text: `${name} is at ${Math.round(w.pct)}%.`, sub: "Too early in the window to project." };
+  const text = v === "dry" ? `${name} runs dry in ${fmtDuration(p.runsOutAt - ms(opts.now))}.` : `${name} is heading for ${Math.round(p.projected)}%.`;
+  let sub;
+  if (opts.groups?.length) sub = opts.groups.map((g) => `${g.group} at ${Math.round(g.pct)}%`).join(", ") + ".";
+  else if (w.end - w.start >= DAY) sub = `Using ${num(p.perDay)}% a day. ${num(p.budgetPerDay)}% would last.`;
+  else sub = `Using ${num(p.perHour)}% an hour. ${num(p.budgetPerHour)}% would last.`;
+  return { text, sub };
+}

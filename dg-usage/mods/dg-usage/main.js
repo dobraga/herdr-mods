@@ -1,21 +1,27 @@
-// dg-usage: the Usage page, the `usage` view of dg-nav's main-area stack.
-// Top: plan limits with pace (Claude from the status bar's shared("usage.data"); Antigravity from `agy usage --json`).
-// Below: token usage and estimated cost from Claude's session logs, through usage-scan.py (Claude only: the other
-// providers have no readable token data on this machine and show "n/a").
+// dg-usage: the Usage page, the `usage` view of dg-nav's main-area stack. Layout from docs/mockups/usage-all-agents.html
+// (Decision 11 of docs/tasks/plan-usage-all-agents.md): headlines, window timelines and curves per agent (limits: Claude
+// and OpenCode from the status bar's shared("usage.data"), Codex from its logs via the ledger, Antigravity from
+// `agy usage --json`), then totals, cost per day, share, the table and the Coverage card, from usage-scan.py's ledger
+// (Claude Code, Codex, OpenCode and Antigravity logs).
 // The scanner and agy run when the view is shown, then every 10 minutes while it stays shown, never more often
 // (dg-nav does not pause a hidden view, so the timers check shared("nav.view") themselves).
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, appHome, checking, exec, hc, home, readTextFile, shared, spaces, theme } from "herdr";
-import { PERIODS, GROUPS, filterPeriod, filterProvider, groupBy, totals, dailyBars, naProviders, providerLabel, fmtTokens, fmtCost } from "./ledger.js";
-import { parseAgyUsage, windowLabel } from "./agy-limits.js";
-import { WINDOW_MS, paceOf, paceLevel } from "./pace.js";
+import { PERIODS, GROUPS, PROVIDER_COLORS, filterPeriod, filterProvider, groupBy, totals, dailyByProvider, shareByProvider, naProviders, providerLabel, spaceOfCwd, fmtTokens, fmtCost } from "./ledger.js";
+import { parseAgyUsage } from "./agy-limits.js";
+import { limitWindows, pickWindows, verdict, shares, cumulative, burningNow, monthSpend, headline, agyModels } from "./windows.js";
+import { coverage, opencodeHasLimits } from "./coverage.js";
+import { PROVIDER_ORDER, spaceColors, verdictColor, square, dot, grid4, track, windowTicks, axis, curve, columns, shareBar, legend, coverageGrid, hhmm, dayTime } from "./charts.js";
 
 const EVERY_MS = 10 * 60 * 1000;
 const SCAN_TIMEOUT_MS = 180000; // the first, cold scan reads 30 days of logs (about 7-10 s); keep a wide margin
 const AGY_TIMEOUT_MS = 25000;
-const BAR_W = 320;
+const TRACK_W = 1040; // about the track width at the page's max width: a segment gets its label from 40 px
+const LIVE_MS = 15 * 60 * 1000;
+const VERDICT_WORD = { dry: "runs dry", tight: "tight", ok: "under pace", unknown: "too early", stale: "stale" };
+const HIGHLIGHT = /(\d+d \d+h|\d+h \d+m|\d+m|\d+(?:\.\d+)?%|\$[\d.,]+)/;
 
 function ago(ts) {
   if (!ts) return "never";
@@ -25,15 +31,21 @@ function ago(ts) {
   return m < 60 ? `${m}m ago` : `${Math.floor(m / 60)}h ago`;
 }
 
-function untilText(iso) {
-  const ms = Date.parse(iso ?? "") - Date.now();
+// "12:41" today, "yesterday", "3d ago".
+function whenText(ms, now) {
   if (!Number.isFinite(ms)) return "";
-  if (ms <= 0) return "resets soon";
-  const mins = Math.floor(ms / 60000);
-  const h = Math.floor(mins / 60);
-  const d = Math.floor(h / 24);
-  return `resets in ${d > 0 ? `${d}d ${h % 24}h` : h > 0 ? `${h}h ${String(mins % 60).padStart(2, "0")}m` : `${Math.max(1, mins)}m`}`;
+  const d = new Date(ms);
+  const n = new Date(now);
+  const days = Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+  return days <= 0 ? hhmm(d) : days === 1 ? "yesterday" : `${days}d ago`;
 }
+
+const clampPct = (x) => Math.max(0, Math.min(100, Number(x) || 0));
+const windowName = (w) => (w.key.includes(":budget:") ? w.label : String(w.label).toLowerCase());
+const card = (t) => v_flex().p(12).gap(8).rounded(10).border_1().border_color(t.border).bg(t.surface ?? t.raised);
+const cardTitle = (t, title, sub) => h_flex().gap(6).items_center()
+  .child(div().font_semibold().child(title))
+  .when(Boolean(sub), (el) => el.child(div().text_size(11).text_color(t.dim).child(sub)));
 
 export default class Usage extends View {
   init(_props, cx) {
@@ -99,6 +111,7 @@ export default class Usage extends View {
     if (this.rescan) { this.rescan = false; await this.scan(true); }
   }
 
+  // The page keeps its own agy loader (dg-usage works without dg-status-bar) and never reads shared("usage.data").agy.
   async loadAgy() {
     if (this.agyBusy) return;
     this.agyBusy = true;
@@ -137,18 +150,85 @@ export default class Usage extends View {
     this.names = names;
   }
 
+  // The limit sections' data. Space splits and curves walk every hour bucket of the ledger, so the result is kept until
+  // the ledger, agy, the status bar's data, the Provider filter or the minute changes (render also runs on clicks).
+  limitModel(now, ctx) {
+    const ud = shared("usage.data") ?? {};
+    const critical = (shared("usage.settings") ?? {}).critical ?? 90;
+    const key = [this.ledger, this.agy, this.agyBusy, ud.updatedAt ?? 0, this.provider, critical, Math.floor(now / 60000)];
+    if (this.lmKey?.every((k, i) => k === key[i])) return this.lm;
+    this.lmKey = key;
+    this.lm = this.computeLimits(ud, critical, now, ctx);
+    return this.lm;
+  }
+
+  computeLimits(ud, critical, now, ctx) {
+    const ledger = this.ledger;
+    const cl = ud.claude;
+    const agyOk = (this.agy.rows ?? []).some((r) => !r.disabled);
+    const limits = {
+      claude: { ok: Boolean(cl?.fiveHour || cl?.sevenDay), why: cl?.error ? `status bar: ${cl.error}` : undefined },
+      codex: { ok: Boolean(ledger?.limits?.codex?.windows?.length) },
+      antigravity: { ok: agyOk, why: this.agy.missing ? "agy is not installed" : this.agy.error ? `agy: ${this.agy.error}` : this.agyBusy ? "reading agy usage…" : "agy usage has not answered yet" },
+      opencode: { ok: opencodeHasLimits(ud.opencode) },
+    };
+    const cov = ledger ? coverage(ledger, limits) : null;
+    const show = (a) => this.provider === "all" || this.provider === a;
+    const wins = limitWindows({ claude: cl, codex: ledger?.limits?.codex, opencode: ud.opencode, agyRows: this.agy.rows }, now);
+    const rank = (a) => { const i = PROVIDER_ORDER.indexOf(a); return i < 0 ? 99 : i; };
+    const rows = pickWindows(wins, now, critical).filter((r) => show(r.agent)).sort((a, b) => rank(a.agent) - rank(b.agent)).map((r) => {
+      const models = r.agent === "antigravity" ? agyModels(r.w.group) : undefined;
+      const sh = shares(ledger, { provider: r.agent, from: r.w.start, to: Math.min(now, r.w.end), models }, ctx);
+      // An Antigravity group burns only its own models (burningNow has no model filter).
+      const own = models ? { ...ledger, sessions: Object.fromEntries(Object.entries(ledger?.sessions ?? {}).filter(([, s]) => models(s.model))) } : ledger;
+      return { ...r, v: verdict(r.p, critical), sh, cols: cumulative(ledger, r.w, ctx, now), burn: burningNow(own, r.agent, now, ctx) };
+    });
+    // One color per space across the page: spaces ranked by their summed share in the drawn windows.
+    const weight = new Map();
+    for (const r of rows) for (const s of r.sh) weight.set(s.space, (weight.get(s.space) ?? 0) + s.share);
+    const ranked = [...weight].sort((a, b) => b[1] - a[1]).map(([n]) => n);
+
+    const heads = []; // tone: a verdict, "month" (OpenCode month spend) or "na"
+    const ok = (a) => ledger?.providers?.[a]?.status === "ok";
+    const agentsShown = [...PROVIDER_ORDER, ...Object.keys(ledger?.providers ?? {}).filter((p) => !PROVIDER_ORDER.includes(p))];
+    for (const a of agentsShown) {
+      if (!show(a)) continue;
+      const r = rows.find((x) => x.agent === a);
+      if (r) {
+        const groups = a === "antigravity" ? wins.filter((x) => x.agent === a && x.window === r.w.window).map((x) => ({ group: x.group, pct: x.pct })) : undefined;
+        heads.push({ agent: a, tone: r.v, ...headline(a, r.w, r.p, { now, critical, groups: groups?.length ? groups : undefined }) });
+      } else if (!ok(a)) {
+        continue;
+      } else if (a === "opencode") {
+        heads.push({ agent: a, tone: "month", ...headline(a, null, null, { now, month: monthSpend(ledger, a, now, ctx) }) });
+      } else {
+        const why = cov?.rows.find((x) => x.provider === a)?.cells.limits.why;
+        heads.push({ agent: a, tone: "na", ...headline(a, null, null, { now, reason: why }) });
+      }
+    }
+    return { now, rows, heads, cov, ranked, codexPlan: ledger?.limits?.codex?.plan ?? null };
+  }
+
   render(_cx) {
     const t = theme();
-    const settings = shared("usage.settings") ?? {};
-    const view = filterProvider(filterPeriod(this.ledger, this.period, new Date()), this.provider);
+    const now = Date.now();
+    const ctx = { spaces: spaces(), home: home(), names: this.names };
+    const view = filterProvider(filterPeriod(this.ledger, this.period, new Date(now)), this.provider);
+    const m = this.limitModel(now, ctx);
+    const lm = { ...m, colorOf: spaceColors(t, m.ranked) };
     return v_flex().id("usage-scroll").size_full().overflow_y_scroll().bg(t.background).text_color(t.foreground).text_size(13)
       .child(v_flex().p(16).gap(14).max_w(1100)
         .child(this.toolbar(t))
         .when(Boolean(this.scanError), (el) => el.child(div().text_size(12).text_color(t.ansi1).child(`Scan failed: ${this.scanError}`)))
-        .child(this.limits(t, settings))
+        .when(lm.heads.length > 0, (el) => el.child(this.headlines(t, lm.heads)))
+        .when(lm.rows.length > 0, (el) => el.child(this.timelines(t, lm)))
+        .when(lm.rows.length > 0, (el) => el.child(this.curves(t, lm)))
         .child(this.totalsRow(t, view))
-        .child(this.bars(t))
-        .child(this.table(t, view))
+        .child(h_flex().gap(10).items_start()
+          .child(this.costPerDay(t, now).w("52%").flex_none())
+          .child(this.shareCard(t, view).flex_1().min_w(0)))
+        .child(this.table(t, view, now, ctx))
+        .when(Boolean(lm.cov), (el) => el.child(this.coverageCard(t, lm.cov)))
         .when(Boolean(this.ledger?.source), (el) => el.child(this.sourceLine(t))));
   }
 
@@ -157,8 +237,8 @@ export default class Usage extends View {
     const h = home();
     const path = h && projects.startsWith(h) ? `~${projects.slice(h.length)}` : projects;
     const at = new Date(this.ledger.generatedAt);
-    const hhmm = Number.isNaN(at.getTime()) ? "?" : `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
-    return div().text_size(11).text_color(t.dim).child(`Read ${path} · ${files} files · scanned ${hhmm} · scanner ${scanner}`);
+    const time = Number.isNaN(at.getTime()) ? "?" : hhmm(at);
+    return div().text_size(11).text_color(t.dim).child(`Read ${path} · ${files} files · scanned ${time} · scanner ${scanner}`);
   }
 
   toolbar(t) {
@@ -171,7 +251,7 @@ export default class Usage extends View {
       .child(label(t, "Group by"))
       .child(segmented(t, "group", GROUPS, this.group, (v, c) => { this.group = v; c.notify(); }))
       .child(label(t, "Provider"))
-      .child(segmented(t, "provider", providers.map((p) => ({ value: p, label: p === "all" ? "All" : providerLabel(p) })), this.provider, (v, c) => { this.provider = v; c.notify(); }))
+      .child(segmented(t, "provider", providers.map((p) => ({ value: p, label: p === "all" ? "All" : providerLabel(p), dot: PROVIDER_COLORS[p] })), this.provider, (v, c) => { this.provider = v; c.notify(); }))
       .child(div().flex_1())
       .child(div().text_size(11).text_color(t.dim).child(status))
       .child(div().id("usage-refresh").px(8).py(3).rounded(6).border_1().border_color(t.border).text_size(11.5).text_color(t.muted)
@@ -180,99 +260,187 @@ export default class Usage extends View {
         .child("Refresh"));
   }
 
-  limits(t, settings) {
-    const cl = shared("usage.data")?.claude;
-    const box = v_flex().p(12).gap(8).rounded(10).border_1().border_color(t.border).bg(t.surface ?? t.raised)
-      .child(h_flex().gap(6).items_center()
-        .child(div().font_semibold().child("Plan limits"))
-        .child(div().text_size(11).text_color(t.dim).child("(pace tick = expected use now)")));
-    const lim = (id, name, pct, reset, windowMs) => limitRow(t, settings, id, name, pct, reset, windowMs);
-    box.child(div().text_size(12).font_semibold().text_color(t.muted).child("Claude"));
-    if (cl?.fiveHour || cl?.sevenDay) {
-      if (cl.fiveHour) box.child(lim("cl-5h", "Claude · 5h", Number(cl.fiveHour.utilization ?? 0), cl.fiveHour.resets_at, WINDOW_MS["5h"]));
-      if (cl.sevenDay) box.child(lim("cl-7d", "Claude · 7d", Number(cl.sevenDay.utilization ?? 0), cl.sevenDay.resets_at, WINDOW_MS["7d"]));
-    } else {
-      box.child(note(t, cl?.error ? `n/a (${cl.error})` : "n/a (the status bar has not fetched Claude usage yet)"));
-    }
-    const agyHead = h_flex().gap(6).items_center().pt(4)
-      .child(div().text_size(12).font_semibold().text_color(t.muted).child("Antigravity"))
-      .when(Boolean(this.agy.error) && Boolean(this.agy.rows), (el) => el.child(div().text_size(10.5).text_color(t.blocked).child(`stale: ${this.agy.error} · data from ${ago(this.agy.okAt)}`)));
-    box.child(agyHead);
-    if (this.agy.missing) box.child(note(t, "n/a (agy is not installed)"));
-    else if (this.agy.rows?.length) {
-      this.agy.rows.forEach((r, i) => {
-        box.child(r.disabled
-          ? note(t, `${r.group} · ${windowLabel(r.window)}: disabled`)
-          : lim(`agy-${i}`, `${r.group} · ${windowLabel(r.window)}`, r.pctUsed, r.resetsAt, WINDOW_MS[r.window]));
+  // One verdict line per agent with data, the number in the verdict color.
+  headlines(t, heads) {
+    return grid4(heads.map((h) => {
+      const color = h.tone === "month" ? PROVIDER_COLORS.opencode : h.tone === "na" ? t.dim : verdictColor(t, h.tone);
+      const m = HIGHLIGHT.exec(h.text);
+      const line = h_flex().flex_wrap().text_size(14).font_semibold();
+      if (m) {
+        const before = h.text.slice(0, m.index).replace(/ $/, "\u00a0");
+        const after = h.text.slice(m.index + m[0].length).replace(/^ /, "\u00a0");
+        line.when(Boolean(before), (e) => e.child(div().child(before))).child(div().text_color(color).child(m[0])).when(Boolean(after), (e) => e.child(div().child(after)));
+      } else line.child(div().child(h.text));
+      return v_flex().gap(2).border_l(2).border_color(color).pl(10).py(2)
+        .child(line)
+        .when(Boolean(h.sub), (e) => e.child(div().text_size(11).text_color(t.muted).child(h.sub)));
+    }));
+  }
+
+  // One row per agent: its window, used share by space, the projection box and a tick at now.
+  timelines(t, lm) {
+    const now = lm.now;
+    const box = card(t).gap(14);
+    lm.rows.forEach(({ agent, w, p, v, sh }) => {
+      const pct = clampPct(w.pct);
+      const projected = v === "dry" || v === "tight" || v === "ok" ? Math.min(p.projected, 100) : null;
+      const plan = agent === "codex" ? lm.codexPlan : agent === "antigravity" ? w.group : null;
+      const segs = sh.map((s) => {
+        const width = s.share * pct;
+        return { pct: width, color: lm.colorOf(s.space), text: (width / 100) * TRACK_W >= 40 ? `${s.space} ${Math.round(width)}` : "" };
       });
-    } else box.child(note(t, this.agy.error ? `n/a (${this.agy.error})` : this.agyBusy ? "Reading agy usage…" : "n/a"));
+      box.child(v_flex().id(`tl-${agent}`).gap(4)
+        .child(h_flex().gap(8).items_center().text_size(12)
+          .child(square(PROVIDER_COLORS[agent] ?? t.muted))
+          .child(div().font_semibold().child(`${providerLabel(agent)} ${windowName(w)}`))
+          .when(Boolean(plan), (e) => e.child(div().text_size(11).text_color(t.dim).child(String(plan))))
+          .child(div().flex_1())
+          .child(h_flex().gap(10).items_center().text_size(11).text_color(t.muted)
+            .child(div().child(VERDICT_WORD[v] ?? v))
+            .child(div().text_size(14).font_semibold().text_color(t.foreground).child(`${Math.round(w.pct)}%`))
+            .when(projected != null, (e) => e.child(div().child(`ends at ${Math.round(projected)}%`)))
+            .child(div().child(`resets ${dayTime(w.end)}`))))
+        .child(track(t, segs, projected != null ? { from: pct, to: projected, color: verdictColor(t, v) } : null, (now - w.start) / (w.end - w.start)))
+        .child(axis(t, windowTicks(w, now))));
+    });
     return box;
+  }
+
+  // One cumulative curve per agent for the same window, then the spaces burning in the last 2 hours.
+  curves(t, lm) {
+    return grid4(lm.rows.map(({ agent, w, v, cols, burn }) => {
+      return v_flex().id(`cv-${agent}`).gap(6).p(10).rounded(10).border_1().border_color(t.border).bg(t.surface ?? t.raised)
+        .child(h_flex().gap(6).items_center().text_size(12)
+          .child(square(PROVIDER_COLORS[agent] ?? t.muted, 8))
+          .child(div().font_semibold().truncate().child(`${providerLabel(agent)} ${windowName(w)}`))
+          .child(div().flex_1())
+          .child(div().text_size(10.5).text_color(t.dim).child("by space")))
+        .child(curve(t, cols, lm.colorOf, verdictColor(t, v)))
+        .child(axis(t, windowTicks(w, lm.now), 9))
+        .child(h_flex().gap(6).items_center().flex_wrap().text_size(11).text_color(t.muted)
+          .child(div().text_color(t.dim).child("Burning now"))
+          .when(!burn.length, (e) => e.child(div().text_color(t.dim).child("quiet")))
+          .children(burn.map((b) => h_flex().gap(4).items_center().child(dot(lm.colorOf(b.space))).child(b.space))));
+    }));
   }
 
   totalsRow(t, view) {
     const s = totals(view);
-    const cell = (name, value) => v_flex().flex_1().p(10).gap(2).rounded(8).border_1().border_color(t.border)
+    const by = (s.reasoningBy ?? []).filter((l) => this.provider === "all" || l === providerLabel(this.provider)); // providers stay in a filtered ledger
+    const period = PERIODS.find((p) => p.value === this.period)?.label ?? this.period;
+    const cell = (name, value, small, smallColor) => v_flex().flex_1().min_w(0).p(10).gap(2).rounded(8).border_1().border_color(t.border)
       .child(div().text_size(11).text_color(t.dim).child(name))
-      .child(div().text_size(15).font_semibold().child(value));
-    return h_flex().gap(8)
+      .child(div().text_size(15).font_semibold().child(value))
+      .when(Boolean(small), (el) => el.child(div().text_size(10.5).text_color(smallColor ?? t.dim).truncate().child(small)));
+    return h_flex().gap(8).items_start()
       .child(cell("input", fmtTokens(s.in)))
       .child(cell("output", fmtTokens(s.out)))
+      .child(cell("reasoning", fmtTokens(s.reasoning ?? 0), by.length ? by.join(", ") : "not reported", by.length ? t.ansi2 : t.dim))
       .child(cell("cache read", fmtTokens(s.cacheRead)))
       .child(cell("cache write", fmtTokens(s.cacheWrite)))
-      .child(cell(s.partial ? "est. cost (some models unpriced)" : "est. cost", fmtCost(s.cost)));
+      .child(cell(`est. cost · ${period}`, fmtCost(s.cost), s.partial ? "some models unpriced" : null));
   }
 
-  // 30 daily bars (always the last 30 days, the provider filter applied): height by est. cost, else by tokens.
-  bars(t) {
-    const data = dailyBars(filterProvider(this.ledger, this.provider), new Date());
-    const byCost = data.some((d) => d.cost > 0);
-    const val = (d) => (byCost ? d.cost ?? 0 : d.tokens);
-    const max = Math.max(...data.map(val), 0) || 1;
-    return v_flex().gap(4)
-      .child(div().text_size(11).text_color(t.dim).child(`Last 30 days · ${byCost ? "est. cost" : "tokens"} per day`))
-      .child(h_flex().h(64).gap(3).items_end()
-        .children(data.map((d, i) => div().id(`day-${i}`).w(14).flex_none().rounded(2)
-          .h(Math.max(2, Math.round((60 * val(d)) / max)))
-          .bg(val(d) > 0 ? t.accent : t.raised)
-          .tooltip(`${d.date}: ${fmtTokens(d.tokens)} tok · ${fmtCost(d.cost)}${d.partial && d.cost != null ? "+" : ""}`))));
+  // The last 30 days (the provider filter applied), stacked by provider: est. cost, else tokens when nothing is priced.
+  costPerDay(t, now) {
+    const days = dailyByProvider(filterProvider(this.ledger, this.provider), new Date(now));
+    const byCost = days.some((d) => d.cost > 0);
+    const val = (part) => (part ? (byCost ? part.cost ?? 0 : part.tokens) : 0);
+    const fmt = (x) => (byCost ? fmtCost(x) : `${fmtTokens(x)} tok`);
+    const seen = new Set(days.flatMap((d) => Object.keys(d.parts).filter((p) => val(d.parts[p]) > 0)));
+    const order = [...PROVIDER_ORDER, ...[...seen].filter((p) => !PROVIDER_ORDER.includes(p))].filter((p) => seen.has(p));
+    const max = Math.max(0, ...days.map((d) => order.reduce((a, p) => a + val(d.parts[p]), 0))) || 1;
+    const cols = days.map((d, i) => {
+      const parts = order.filter((p) => val(d.parts[p]) > 0);
+      const total = parts.reduce((a, p) => a + val(d.parts[p]), 0);
+      return {
+        id: `day-${i}`,
+        segs: parts.map((p) => ({ color: PROVIDER_COLORS[p] ?? t.muted, frac: val(d.parts[p]) / max })),
+        tip: [`${d.date}: ${fmt(total)}`, ...parts.map((p) => `${providerLabel(p)} ${fmt(val(d.parts[p]))}`)].join(" · "),
+      };
+    });
+    return card(t)
+      .child(cardTitle(t, byCost ? "Cost per day" : "Tokens per day", `last 30 days · stacked by provider${byCost ? "" : " · no prices"}`))
+      .child(columns(t, cols))
+      .when(order.length > 0, (el) => el.child(legend(t, order.map((p) => ({ color: PROVIDER_COLORS[p] ?? t.muted, label: providerLabel(p) })))));
   }
 
-  table(t, view) {
+  // The period split by provider, then the top 6 models.
+  shareCard(t, view) {
+    const period = PERIODS.find((p) => p.value === this.period)?.label ?? this.period;
+    const prov = shareByProvider(view);
+    const models = groupBy(view, "model");
+    const byCost = models.some((r) => r.cost > 0);
+    const w = (r) => (byCost ? r.cost ?? 0 : r.in + r.out + r.cacheWrite);
+    const total = models.reduce((a, r) => a + w(r), 0);
+    const box = card(t)
+      .child(cardTitle(t, "Share", period))
+      .child(shareBar(t, prov.map((r) => ({ color: PROVIDER_COLORS[r.provider] ?? t.muted, share: r.share }))));
+    if (!models.length) return box.child(note(t, this.ledger ? "No usage in this period." : "No data yet."));
+    return box.children(models.slice(0, 6).map((r, i) => h_flex().id(`share-${i}`).gap(8).items_center().text_size(12)
+      .child(square(PROVIDER_COLORS[r.provider] ?? t.muted, 8, 2))
+      .child(div().flex_1().min_w(0).truncate().child(r.label))
+      .child(div().w(70).flex_none().text_right().text_color(t.muted).child(byCost ? fmtCost(r.cost) : fmtTokens(w(r))))
+      .child(div().w(44).flex_none().text_right().text_color(t.muted).child(total > 0 ? `${Math.round((100 * w(r)) / total)}%` : "–"))));
+  }
+
+  table(t, view, now, ctx) {
     const skills = this.group === "skill";
-    const ctx = { spaces: spaces(), home: home(), names: this.names };
     const rows = groupBy(view, this.group, ctx);
     const na = naProviders(this.ledger).filter((p) => this.provider === "all" || this.provider === p.provider);
-    const cols = skills ? ["Provider", "Skill", "Loads", "~Tokens", "Est. cost"] : ["Provider", "Name", "Input", "Output", "Est. cost"];
-    const line = (id, cells, { head = false } = {}) => h_flex().id(id).h(28).px(8).gap(8).items_center().border_b(1).border_color(t.border)
-      .text_size(head ? 11 : 12.5).text_color(head ? t.dim : t.foreground)
-      .child(div().w(100).flex_none().truncate().child(cells[0]))
-      .child(div().flex_1().min_w(0).truncate().child(cells[1]))
-      .children(cells.slice(2).map((c) => div().w(96).flex_none().text_right().child(c)));
-    const out = v_flex().rounded(10).border_1().border_color(t.border).overflow_hidden()
-      .child(line("usage-head", cols, { head: true }));
-    rows.forEach((r, i) => out.child(line(`row-${i}`, skills
-      ? [providerLabel(r.provider), r.label, String(r.loads), fmtTokens(r.tokensEst), fmtCost(r.cost)]
-      : [providerLabel(r.provider), r.label, fmtTokens(r.in), fmtTokens(r.out), r.partial && r.cost != null ? `${fmtCost(r.cost)}+` : fmtCost(r.cost)])));
+    const provCell = (p) => h_flex().gap(6).items_center().child(square(PROVIDER_COLORS[p] ?? t.muted, 8, 3)).child(providerLabel(p));
+    const out = v_flex().rounded(10).border_1().border_color(t.border).overflow_hidden();
+    if (skills) {
+      const line = (id, cells, { head = false } = {}) => h_flex().id(id).h(28).px(8).gap(8).items_center().border_b(1).border_color(t.border)
+        .text_size(head ? 11 : 12.5).text_color(head ? t.dim : t.foreground)
+        .child(div().w(104).flex_none().truncate().child(cells[0]))
+        .child(div().flex_1().min_w(0).truncate().child(cells[1]))
+        .children(cells.slice(2).map((c) => div().w(96).flex_none().text_right().child(c)));
+      out.child(line("usage-head", ["Provider", "Skill", "Loads", "~Tokens", "Est. cost"], { head: true }));
+      rows.forEach((r, i) => out.child(line(`row-${i}`, [provCell(r.provider), r.label, String(r.loads), fmtTokens(r.tokensEst), fmtCost(r.cost)])));
+    } else {
+      const line = (id, cells, { head = false } = {}) => h_flex().id(id).h(head ? 26 : 30).px(10).gap(8).items_center().border_b(1).border_color(t.border)
+        .text_size(head ? 11 : 12.5).text_color(head ? t.dim : t.foreground)
+        .child(div().w(104).flex_none().child(cells[0]))
+        .child(h_flex().flex_1().min_w(0).items_center().overflow_hidden().child(cells[1]))
+        .child(div().w(120).flex_none().truncate().text_size(head ? 11 : 11.5).text_color(head ? t.dim : t.muted).child(cells[2]))
+        .children(cells.slice(3).map((c) => div().w(80).flex_none().text_right().child(c)));
+      const nameCell = (r) => {
+        if (this.group !== "session") return div().truncate().child(r.label);
+        const s = view.sessions?.[r.key];
+        const last = Date.parse(r.last ?? "");
+        const space = spaceOfCwd(s?.cwd, ctx.spaces, ctx.home)?.name ?? "Other";
+        const live = Number.isFinite(last) && now - last <= LIVE_MS;
+        return h_flex().min_w(0).gap(6).items_center()
+          .child(div().flex_shrink_1().min_w(0).truncate().child(r.label))
+          .when(live, (e) => e.child(div().flex_none().px(5).rounded(8).border_1().border_color(t.ansi2).text_size(10.5).text_color(t.ansi2).child("live")))
+          .child(div().flex_none().text_size(11.5).text_color(t.dim).child([space, whenText(last, now)].filter(Boolean).join(" · ")));
+      };
+      out.child(line("usage-head", ["Provider", "Name", "Model", "Input", "Output", "Cache", "Est. cost"], { head: true }));
+      rows.forEach((r, i) => out.child(line(`row-${i}`, [
+        provCell(r.provider),
+        nameCell(r),
+        this.group === "session" ? r.model ?? "" : "",
+        fmtTokens(r.in),
+        fmtTokens(r.out),
+        fmtTokens(r.cacheRead + r.cacheWrite),
+        r.partial && r.cost != null ? `${fmtCost(r.cost)}+` : fmtCost(r.cost),
+      ])));
+    }
     if (!rows.length && !na.length) out.child(div().p(10).text_size(12).text_color(t.dim).child(this.ledger ? "No usage in this period." : this.scanning ? "Reading the logs…" : "No data yet."));
     na.forEach((p) => out.child(h_flex().id(`na-${p.provider}`).h(28).px(8).gap(8).items_center().border_b(1).border_color(t.border).text_size(12.5)
-      .child(div().w(100).flex_none().child(p.label))
-      .child(div().flex_1().text_color(t.dim).child(`n/a (${p.reason})${p.provider === "antigravity" ? " · plan limits above" : ""}`))));
+      .child(div().w(104).flex_none().child(provCell(p.provider)))
+      .child(div().flex_1().text_color(t.dim).child(`n/a (${p.reason})`))));
     return out;
   }
-}
 
-function limitRow(t, settings, id, name, pct, reset, windowMs) {
-  const used = Math.max(0, Math.min(100, Number(pct) || 0));
-  const pace = paceOf(reset, windowMs);
-  const level = paceLevel(used, pace, { colorMode: settings.colorMode ?? "pace", warn: settings.warn ?? 60, critical: settings.critical ?? 90 });
-  const color = level === "critical" ? t.ansi1 : level === "warn" ? t.blocked : t.ansi2;
-  const parts = [`${Math.round(used)}%`, pace != null ? `pace ${pace}%` : null, untilText(reset) || null].filter(Boolean);
-  return h_flex().id(id).gap(10).items_center().text_size(12)
-    .child(div().w(240).flex_none().truncate().child(name))
-    .child(div().w(BAR_W).h(6).flex_none().rounded(3).bg(t.raised).relative().overflow_hidden()
-      .child(div().h_full().w(Math.round((BAR_W * used) / 100)).bg(color).rounded(3))
-      .when(pace != null && settings.showPace !== false, (el) => el.child(div().absolute().top(0).h_full().w(2).left(Math.round(((BAR_W - 2) * pace) / 100)).bg(t.foreground).opacity(0.7))))
-    .child(div().text_size(11).text_color(t.muted).child(parts.join(" · ")));
+  coverageCard(t, cov) {
+    return card(t)
+      .child(cardTitle(t, "Coverage", "what each agent lets us read on this machine"))
+      .child(coverageGrid(t, cov))
+      .children(cov.notes.map((n) => note(t, n)))
+      .child(div().text_size(11).text_color(t.dim).child("Anything a reader cannot see shows here with the reason, never as a silent zero."));
+  }
 }
 
 const label = (t, text) => div().text_size(11).text_color(t.dim).child(text);
@@ -286,6 +454,7 @@ function segmented(t, id, options, value, pick) {
         .bg(on ? t.raised : t.background).text_color(on ? t.foreground : t.muted)
         .hover((s) => s.text_color(t.foreground))
         .on_click((_e, c) => pick(o.value, c))
+        .when(Boolean(o.dot), (el) => el.child(dot(o.dot).mr(5)))
         .child(o.label);
     }));
 }

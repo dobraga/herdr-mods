@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>dg-usage all agents mockup (fake data)</title>
+<style>
+:root{--bg:#090b10;--panel:#0f1218;--card:#141821;--raised:#1d222d;--line:#22262f;--text:#e7e9ee;--mut:#868c99;--dim:#5d6370;--acc:#e8a13a;--red:#f0675a;--yel:#e6c35c;--grn:#5cc08a;
+--claude:#e27d60;--codex:#5a9bff;--opencode:#5cc08a;--agy:#b08cf0}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--text);font:13px/1.4 system-ui,sans-serif}
+#page{max-width:1100px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:14px}
+.mono{font-family:ui-monospace,Menlo,monospace}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+h1{font-size:16px;font-weight:600;margin:0 6px 0 0}
+.lbl{font-size:11px;color:var(--dim)}
+.seg{display:flex;gap:2px;padding:2px;border:1px solid var(--line);border-radius:7px;background:var(--bg)}
+.seg span{height:22px;padding:0 8px;display:flex;align-items:center;border-radius:5px;font-size:11.5px;color:var(--mut);cursor:pointer}
+.seg span.on{background:var(--raised);color:var(--text)}
+.seg span i{width:7px;height:7px;border-radius:50%;margin-right:5px;display:inline-block}
+.sp{flex:1}
+.btn{border:1px solid var(--line);border-radius:6px;padding:3px 8px;font-size:11.5px;color:var(--mut)}
+.card{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:12px}
+.card h2{margin:0;font-size:13px;font-weight:600}
+.card h2 small{font-weight:400;color:var(--dim);font-size:11px;margin-left:6px}
+/* agent limit cards */
+.agents{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.ag{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:12px;display:flex;flex-direction:column;gap:8px;border-top:2px solid var(--c)}
+.ag .hd{display:flex;align-items:center;gap:7px;font-weight:600}
+.ag .hd i{width:9px;height:9px;border-radius:3px;background:var(--c)}
+.ag .hd .pl{margin-left:auto;font-size:10.5px;font-weight:400;color:var(--mut);border:1px solid var(--line);border-radius:8px;padding:0 6px}
+.ag .big{font-size:20px;font-weight:600}.ag .big small{font-size:11px;color:var(--dim);font-weight:400;margin-left:4px}
+.lim{display:flex;flex-direction:column;gap:3px;font-size:11.5px}
+.lim .t{display:flex;justify-content:space-between;color:var(--mut)}
+.bar{height:6px;border-radius:3px;background:var(--raised);position:relative;overflow:hidden}
+.bar b{display:block;height:100%;border-radius:3px}
+.bar u{position:absolute;top:0;height:100%;width:2px;background:var(--text);opacity:.7}
+.ok{background:var(--grn)}.warn{background:var(--yel)}.crit{background:var(--red)}
+.na{font-size:11.5px;color:var(--dim)}
+.stale{font-size:10.5px;color:var(--yel)}
+/* totals */
+.tot{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+.tot div{border:1px solid var(--line);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:2px}
+.tot small{font-size:11px;color:var(--dim)}.tot b{font-size:15px}.tot em{font-style:normal;font-size:10.5px;color:var(--grn)}
+/* chart */
+.chart{display:flex;gap:3px;align-items:flex-end;height:96px;margin-top:8px}
+.chart .d{flex:1;display:flex;flex-direction:column-reverse;border-radius:2px;overflow:hidden;min-width:6px}
+.chart .d s{display:block;text-decoration:none}
+.legend{display:flex;gap:12px;font-size:11px;color:var(--mut);margin-top:6px}
+.legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px}
+/* split */
+.split{display:grid;grid-template-columns:1.1fr 1fr;gap:10px}
+.share{display:flex;height:10px;border-radius:5px;overflow:hidden;margin:8px 0}
+.share s{display:block;text-decoration:none}
+.mrow{display:flex;align-items:center;gap:8px;font-size:12px;padding:3px 0}
+.mrow .n{flex:1}.mrow .v{color:var(--mut);width:70px;text-align:right}
+.mrow i{width:8px;height:8px;border-radius:2px}
+/* table */
+.tbl{border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.tr{display:flex;align-items:center;height:30px;padding:0 10px;gap:8px;border-bottom:1px solid var(--line);font-size:12.5px}
+.tr:last-child{border-bottom:0}
+.tr.h{font-size:11px;color:var(--dim);height:26px}
+.tr:not(.h):hover{background:#171b24}
+.tr .p{width:104px;flex:none;display:flex;align-items:center;gap:6px}
+.tr .p i{width:8px;height:8px;border-radius:3px}
+.tr .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tr .nm small{color:var(--dim);margin-left:6px}
+.tr .m{width:120px;flex:none;color:var(--mut);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tr .n{width:80px;flex:none;text-align:right}
+.tr .live{color:var(--grn);font-size:10.5px;border:1px solid #234a36;border-radius:8px;padding:0 5px;margin-left:6px}
+/* coverage */
+.cov{display:grid;grid-template-columns:140px repeat(6,1fr);font-size:12px;margin-top:8px}
+.cov>div{padding:6px 8px;border-bottom:1px solid var(--line)}
+.cov .h{font-size:11px;color:var(--dim)}
+.y{color:var(--grn)}.p{color:var(--yel)}.n0{color:var(--dim)}
+.cov small{display:block;color:var(--dim);font-size:10.5px}
+.foot{font-size:11px;color:var(--dim)}
+
+/* headlines */
+.heads{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.hl{border-left:2px solid var(--c);padding:2px 0 2px 10px}
+.hl b{display:block;font-size:14px;font-weight:600}.hl b em{font-style:normal;color:var(--v)}
+.hl small{display:block;color:var(--mut);font-size:11px;margin-top:2px}
+/* timelines */
+.tl{display:flex;flex-direction:column;gap:14px}
+.tlh{display:flex;align-items:center;gap:8px;font-size:12px;margin-bottom:5px}
+.tlh i{width:9px;height:9px;border-radius:3px;background:var(--c)}
+.tlh .nm{font-weight:600}.tlh .pl{color:var(--dim);font-size:11px}
+.tlh .r{margin-left:auto;display:flex;gap:10px;align-items:baseline;color:var(--mut);font-size:11px}
+.tlh .r b{font:600 14px ui-monospace,Menlo,monospace;color:var(--text)}
+.track{position:relative;height:16px;border-radius:4px;background:#1a1e27;overflow:hidden;display:flex}
+.track .seg{height:100%;font-size:10px;line-height:16px;padding:0 5px;color:#0b0e13;white-space:nowrap;overflow:hidden;border-right:1px solid #0b0e13}
+.track .proj{height:100%;background:repeating-linear-gradient(135deg,#3a3f4b 0 2px,transparent 2px 5px);opacity:.7}
+.tick{position:absolute;top:-2px;bottom:-2px;width:2px;background:#fff;box-shadow:0 0 6px #fff8}
+.days{display:flex;font-size:10px;color:var(--dim);margin-top:3px}.days span{flex:1}.days span.now{color:var(--text)}
+/* curves */
+.curves{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.cv{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:10px 10px 6px}
+.cv h3{margin:0 0 4px;font-size:12px;display:flex;align-items:center;gap:6px}.cv h3 i{width:8px;height:8px;border-radius:3px;background:var(--c)}
+.cv h3 span{margin-left:auto;font-weight:400;color:var(--dim);font-size:10.5px}
+.cv svg{width:100%;height:auto;display:block}
+.burn{font-size:11px;color:var(--mut);display:flex;gap:6px;align-items:center;margin-top:2px;flex-wrap:wrap}
+.burn b{color:var(--dim);font-weight:400}.burn i{width:7px;height:7px;border-radius:50%;display:inline-block}
+</style></head><body><div id="page">
+
+<div class="row">
+  <h1>Usage</h1>
+  <span class="lbl">Period</span><div class="seg"><span>Today</span><span class="on">7 days</span><span>30 days</span></div>
+  <span class="lbl">Group by</span><div class="seg"><span>Space</span><span class="on">Session</span><span>Model</span><span>Skill</span><span>Provider</span></div>
+  <span class="lbl">Provider</span><div class="seg"><span class="on">All</span><span><i style="background:var(--claude)"></i>Claude</span><span><i style="background:var(--codex)"></i>Codex</span><span><i style="background:var(--opencode)"></i>OpenCode</span><span><i style="background:var(--agy)"></i>Antigravity</span></div>
+  <div class="sp"></div><span class="lbl">Scanned 3m ago</span><span class="btn">Refresh</span>
+</div>
+
+<!-- 1. verdict headlines -->
+<div class="heads" id="heads"></div>
+
+<!-- 2. window timelines: usage by space, hatched = projected, tick = now -->
+<div class="card tl" id="tl"></div>
+
+<!-- 3. cumulative curves per window -->
+<div class="curves" id="curves"></div>
+
+<!-- 4. totals -->
+<div class="tot">
+  <div><small>input</small><b>18.2M</b></div>
+  <div><small>output</small><b>2.9M</b></div>
+  <div><small>reasoning</small><b>1.1M</b><em>Codex, Antigravity</em></div>
+  <div><small>cache read</small><b>412M</b></div>
+  <div><small>cache write</small><b>9.4M</b></div>
+  <div><small>est. cost · 7 days</small><b>$142.60</b></div>
+</div>
+
+<!-- 5. stacked daily bars by provider + share/models -->
+<div class="split">
+  <div class="card">
+    <h2>Cost per day<small>last 30 days · stacked by provider</small></h2>
+    <div class="chart" id="chart"></div>
+    <div class="legend"><span><i style="background:var(--claude)"></i>Claude</span><span><i style="background:var(--codex)"></i>Codex</span><span><i style="background:var(--opencode)"></i>OpenCode</span><span><i style="background:var(--agy)"></i>Antigravity</span></div>
+  </div>
+  <div class="card">
+    <h2>Share<small>7 days</small></h2>
+    <div class="share"><s style="width:68%;background:var(--claude)"></s><s style="width:19%;background:var(--codex)"></s><s style="width:8%;background:var(--opencode)"></s><s style="width:5%;background:var(--agy)"></s></div>
+    <div class="mrow"><i style="background:var(--claude)"></i><span class="n">claude-fable-5-2</span><span class="v">$71.20</span><span class="v">49%</span></div>
+    <div class="mrow"><i style="background:var(--claude)"></i><span class="n">claude-opus-5-5</span><span class="v">$25.80</span><span class="v">18%</span></div>
+    <div class="mrow"><i style="background:var(--codex)"></i><span class="n">gpt-5.5-codex</span><span class="v">$27.10</span><span class="v">19%</span></div>
+    <div class="mrow"><i style="background:var(--opencode)"></i><span class="n">deepseek-v4</span><span class="v">$11.40</span><span class="v">8%</span></div>
+    <div class="mrow"><i style="background:var(--agy)"></i><span class="n">gemini-3-pro</span><span class="v">$7.10</span><span class="v">5%</span></div>
+  </div>
+</div>
+
+<!-- 6. per-session table -->
+<div class="tbl">
+  <div class="tr h"><div class="p">Provider</div><div class="nm">Session</div><div class="m">Model</div><div class="n">Input</div><div class="n">Output</div><div class="n">Cache</div><div class="n">Est. cost</div></div>
+  <div class="tr"><div class="p"><i style="background:var(--claude)"></i>Claude</div><div class="nm">herdr-mods · usage all agents<span class="live">live</span><small>dg-usage · 12:41</small></div><div class="m">fable-5-2</div><div class="n">1.2M</div><div class="n">210K</div><div class="n">38M</div><div class="n">$9.80</div></div>
+  <div class="tr"><div class="p"><i style="background:var(--codex)"></i>Codex</div><div class="nm">refactor scheduler<span class="live">live</span><small>tasks · 11:02</small></div><div class="m">gpt-5.5-codex</div><div class="n">880K</div><div class="n">140K</div><div class="n">12M</div><div class="n">$4.30</div></div>
+  <div class="tr"><div class="p"><i style="background:var(--agy)"></i>Antigravity</div><div class="nm">fix login flow<small>web-app · yesterday</small></div><div class="m">gemini-3-pro</div><div class="n">310K</div><div class="n">52K</div><div class="n">2.1M</div><div class="n">$0.94</div></div>
+  <div class="tr"><div class="p"><i style="background:var(--opencode)"></i>OpenCode</div><div class="nm">dockerize api<small>infra · yesterday</small></div><div class="m">deepseek-v4</div><div class="n">540K</div><div class="n">98K</div><div class="n">4.4M</div><div class="n">$2.07</div></div>
+  <div class="tr"><div class="p"><i style="background:var(--claude)"></i>Claude</div><div class="nm">review PR 214<small>api · 2d ago</small></div><div class="m">opus-5-5</div><div class="n">690K</div><div class="n">77K</div><div class="n">21M</div><div class="n">$3.15</div></div>
+</div>
+
+<!-- 7. coverage: proves we track everything possible -->
+<div class="card">
+  <h2>Coverage<small>what each agent lets us read on this machine</small></h2>
+  <div class="cov">
+    <div class="h">Agent</div><div class="h">Tokens</div><div class="h">Cost</div><div class="h">Model</div><div class="h">Per session</div><div class="h">Plan limits</div><div class="h">Source</div>
+    <div>Claude Code</div><div class="y">✓ full</div><div class="y">✓</div><div class="y">✓</div><div class="y">✓</div><div class="y">✓ status bar</div><div class="mono n0">~/.claude/projects</div>
+    <div>Codex</div><div class="y">✓ full</div><div class="y">✓</div><div class="y">✓</div><div class="y">✓</div><div class="y">✓ rate-limit events</div><div class="mono n0">~/.codex/sessions</div>
+    <div>OpenCode</div><div class="y">✓ full</div><div class="y">✓ native</div><div class="y">✓</div><div class="y">✓</div><div class="n0">n/a</div><div class="mono n0">opencode.db</div>
+    <div>Antigravity</div><div class="p">◐ partial<small>totals only</small></div><div class="p">◐ est.</div><div class="y">✓</div><div class="p">◐ per conversation</div><div class="y">✓ agy usage</div><div class="mono n0">conversations/*.db</div>
+  </div>
+  <div class="foot" style="margin-top:8px">Anything a reader cannot see shows here with the reason, never as a silent zero.</div>
+</div>
+<div class="foot">Read 4 sources · 3 484 files · scanned 12:44 · scanner 2 · FAKE DATA</div>
+</div>
+<script>
+// ---- fake data for the window views
+const SP={a:'#4f8cf0',b:'#e07f4f',c:'#8b6bf0',d:'#2fb8a3',e:'#e0b040',f:'#d9609a'};
+const AG=[
+ {n:'Claude',pl:'Max 20x',c:'var(--claude)',col:'#e27d60',win:'week',pct:62,end:94,tone:'#e6c35c',verdict:'tight',head:'Claude is heading for 94%.',sub:'Using 13% a day. 15% would last.',reset:'resets Tue 10:00',days:['Tue','Wed','Thu','Fri','Sat','Sun','Mon'],now:.52,seg:[['herdr-mods',33,'a'],['ledger-cli',11,'b'],['nimbus-web',9,'c'],['api',5,'d'],['other',4,'f']]},
+ {n:'Codex',pl:'Pro',c:'var(--codex)',col:'#5a9bff',win:'week',pct:32,end:58,tone:'#5cc08a',verdict:'ok',head:'Codex is heading for 58%.',sub:'Last hour 12%/h, dry by tomorrow 01:21 at that rate.',reset:'resets Tue 22:04',days:['Wed','Thu','Fri','Sat','Sun','Mon','Tue'],now:.55,seg:[['ledger-cli',15,'b'],['herdr-mods',7,'a'],['quarry',7,'e'],['',3,'f']]},
+ {n:'OpenCode',pl:'pay-as-you-go',c:'var(--opencode)',col:'#5cc08a',win:'month',pct:42,end:79,tone:'#5cc08a',verdict:'ok',head:'OpenCode is on $41.90 this month.',sub:'Using $2.60 a day. Up to $73 by the 31st.',reset:'budget $100',days:['7 Dec','14 Dec','21 Dec','28 Dec'],now:.38,seg:[['nimbus-web',12,'c'],['fieldnotes',8,'e'],['',12,'a'],['',10,'f']]},
+ {n:'Antigravity',pl:'Pro',c:'var(--agy)',col:'#b08cf0',win:'weekly',pct:93,end:100,tone:'#f0675a',verdict:'tight',head:'Antigravity runs dry in 1d 6h.',sub:'Claude/GPT group at 93%, Gemini group at 31%.',reset:'resets Thu 14:10',days:['Fri','Sat','Sun','Mon','Tue','Wed','Thu'],now:.7,seg:[['web-app',60,'a'],['infra',25,'d'],['',8,'f']]}
+];
+const H=document.getElementById('heads'),T=document.getElementById('tl'),C=document.getElementById('curves');
+AG.forEach(g=>{
+ H.insertAdjacentHTML('beforeend',`<div class="hl" style="--c:${g.tone}"><b>${g.head.replace(/(\d+%|\$[\d.]+|\d+d \d+h)/,'<em style="--v:'+g.tone+'">$1</em>')}</b><small>${g.sub}</small></div>`);
+ const tot=g.seg.reduce((x,y)=>x+y[1],0),scale=g.pct/tot;
+ const segs=g.seg.map(x=>`<div class="seg" style="width:${x[1]*scale}%;background:${SP[x[2]]}">${x[0]} ${x[0]?x[1]:''}</div>`).join('');
+ T.insertAdjacentHTML('beforeend',`<div style="--c:${g.c}"><div class="tlh"><i></i><span class="nm">${g.n} ${g.win}</span><span class="pl">${g.pl}</span><div class="r"><span>${g.verdict==='tight'?'tight':'under pace'}</span><b>${g.pct}%</b><span>ends at ${g.end}%</span><span>${g.reset}</span></div></div>
+ <div class="track">${segs}<div class="proj" style="width:${g.end-g.pct}%"></div><div class="tick" style="left:${g.now*100}%"></div></div>
+ <div class="days">${g.days.map((d,i)=>`<span class="${Math.floor(g.now*g.days.length)===i?'now':''}">${d}</span>`).join('')}</div></div>`);
+ // curve
+ const W=260,Hh=124,px=26,py=14,iw=W-px-6,ih=Hh-py-16,N=40,nowN=Math.round(N*g.now);
+ let rnd=g.pct*7+3;const r=()=>(rnd=(rnd*9301+49297)%233280)/233280;
+ const keys=[...new Set(g.seg.map(x=>x[2]))];
+ let cum=keys.map(()=>0),layers=keys.map(()=>[]);
+ const w=keys.map(()=>.3+r());const ws=w.reduce((a,b)=>a+b,0);
+ for(let i=0;i<=nowN;i++){const q=r();const step=(i%5<2||q<.25)?0:(g.pct/nowN)*(.5+2.2*q);keys.forEach((k,j)=>{cum[j]+=step*w[j]/ws});
+  const norm=cum.reduce((a,b)=>a+b,0);const f=g.pct*(i/nowN)/ (norm||1);
+  let acc=0;keys.forEach((k,j)=>{acc+=cum[j]*f;layers[j].push(acc)})}
+ // renormalise to end exactly at pct
+ const X=i=>px+iw*i/N,Y=v=>py+ih*(1-v/100);
+ const areas=keys.map((k,j)=>{const top=layers[j].map((v,i)=>[X(i),Y(Math.min(100,v*g.pct/layers[keys.length-1][nowN]))]);
+  const bot=j?layers[j-1].map((v,i)=>[X(i),Y(Math.min(100,v*g.pct/layers[keys.length-1][nowN]))]).reverse():[[X(nowN),Y(0)],[X(0),Y(0)]];
+  return `<path d="M${top.map(p=>p.join(',')).join('L')}L${bot.map(p=>p.join(',')).join('L')}Z" fill="${SP[k]}" fill-opacity=".85"/>`}).join('');
+ const grid=[0,50,100].map(v=>`<line x1="${px}" x2="${W-6}" y1="${Y(v)}" y2="${Y(v)}" stroke="#2a2f3a" stroke-dasharray="${v?2:0} 3"/><text x="${px-4}" y="${Y(v)+3}" fill="#5d6370" font-size="8" text-anchor="end">${v}%</text>`).join('');
+ const dv=g.days.map((d,i)=>`<text x="${px+iw*(i+.5)/g.days.length}" y="${Hh-3}" fill="#5d6370" font-size="8" text-anchor="middle">${d}</text>`).join('');
+ const bands=g.days.map((d,i)=>i%2?'':`<rect x="${px+iw*i/g.days.length}" y="${py}" width="${iw/g.days.length}" height="${ih}" fill="#ffffff" fill-opacity=".025"/>`).join('');
+ const even=`<line x1="${X(0)}" y1="${Y(0)}" x2="${X(N)}" y2="${Y(100)}" stroke="#868c99" stroke-dasharray="3 3" stroke-width="1"/>`;
+ const proj=`<line x1="${X(nowN)}" y1="${Y(g.pct)}" x2="${X(N)}" y2="${Y(g.end)}" stroke="${g.tone}" stroke-dasharray="3 3" stroke-width="1.4"/>`;
+ const edge=`<polyline fill="none" stroke="#fff" stroke-width="1.2" points="${layers[keys.length-1].map((v,i)=>X(i)+','+Y(v*g.pct/layers[keys.length-1][nowN])).join(' ')}"/><circle cx="${X(nowN)}" cy="${Y(g.pct)}" r="2.6" fill="#fff"/>`;
+ const lab=`<text x="${X(N)-2}" y="${Y(Math.max(g.end,g.pct))-7}" fill="${g.tone}" font-size="8.5" text-anchor="end">heading for ${g.end}%</text><text x="${X(N*.62)}" y="${Y(62)-6}" fill="#868c99" font-size="8.5" text-anchor="end" transform="rotate(-18 ${X(N*.62)} ${Y(62)-6})">even pace</text>`;
+ const burn=g.seg.slice(0,3).map(x=>`<span><i style="background:${SP[x[2]]}"></i>${x[0]||'other'}</span>`).join('');
+ C.insertAdjacentHTML('beforeend',`<div class="cv" style="--c:${g.c}"><h3><i></i>${g.n} ${g.win}<span>by space</span></h3><svg viewBox="0 0 ${W} ${Hh}">${bands}${grid}${areas}${even}${proj}${edge}${lab}${dv}</svg><div class="burn"><b>Burning now</b>${burn}</div></div>`);
+});
+
+const c=document.getElementById('chart'),cols=['var(--claude)','var(--codex)','var(--opencode)','var(--agy)'];
+let s=7;const r=()=>(s=(s*9301+49297)%233280)/233280;
+for(let i=0;i<30;i++){const base=i%7>4?.25:1;const parts=[r()*18*base,r()*7*base,r()*3*base,r()*2*base];
+ const d=document.createElement('div');d.className='d';d.title='day '+(i+1);
+ parts.forEach((v,k)=>{const e=document.createElement('s');e.style.height=(v*3.4)+'px';e.style.background=cols[k];d.appendChild(e)});c.appendChild(d)}
+</script></body></html>

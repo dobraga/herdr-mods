@@ -9,9 +9,9 @@ Verdict dedupe-key: go
 Verdict per-skill-loads: go
 Verdict skill-load-size: go
 Verdict session-link: go
-Verdict codex-usage: no-go
-Verdict opencode-usage: no-go
-Verdict antigravity-usage: no-go
+Verdict codex-usage: go (synthetic fixtures only; no data on this machine)
+Verdict opencode-usage: go (synthetic fixtures only; the local database is empty)
+Verdict antigravity-usage: partial (CLI transcripts: input, output, cache read, model, per conversation; no reasoning or cache write fields; IDE conversations unread)
 
 Dedupe key: message.id
 Measured scan time: 6.9 s for a full 30-day scan (about 10.5 s the first time, cold cache, while also gathering statistics); 0.05 s for a second, incremental scan with nothing new.
@@ -65,3 +65,15 @@ Antigravity source: `~/.gemini/antigravity/conversations/<uuid>.db` (6 files, 6 
 
 Verdict antigravity-limits: go
 Antigravity limits source: `agy usage --json` (read-only, about 5 s; JSON with command.data.groups[].buckets[] {window, remaining_fraction, reset_time, disabled}; group names Gemini Models and Claude and GPT models; windows Five Hour and Weekly), measured 2026-12-11 by the session, not by T2
+
+## Update 2026-12-13: Codex, OpenCode and Antigravity readers
+
+Read-only, measured on this machine on 2026-12-13 (only key names, counts and sizes recorded; no log text). The readers in `dg-usage/mods/dg-usage/usage-scan.py` are ported from herdr-powertools `packages/agent-usage` (Apache License 2.0, Copyright 2026 Stefano Ginella); see `NOTICE`.
+
+- Codex: still no `~/.codex/sessions` here. The reader follows the upstream rollout format (`session_meta`, `turn_context`, `event_msg` `token_count` with `info.last_token_usage` and `rate_limits`) and is tested on a synthetic fixture only. Verdict codex-usage: go on fixtures only.
+- OpenCode: `opencode.db` is still empty (no `session`, `message` or `part` rows). The reader supports the legacy `session` + `message` schema and the v2 `session_v2` + `session_message` schema, tested on synthetic databases only. Verdict opencode-usage: go on fixtures only.
+- Antigravity, CLI: the 2026-12-11 note that tokens could not be read was about the IDE's binary `conversations/*.db`. The CLI keeps plain-text transcripts at `~/.gemini/antigravity-cli/brain/<conversation id>/.system_generated/logs/transcript.jsonl`: 395 files (154 MB), 150 modified in the last 30 days (26.7 MB), 4158 `PLANNER_RESPONSE` lines. Those lines carry `step_index`, `created_at`, `input_tokens`, `output_tokens`, `cache_read_tokens`, and optionally `cache_creation_tokens`, `thinking_tokens` and `model`; `model` is missing on 308 of the 4158 replies. No `thinking_tokens` key appears on any line, so reasoning cannot be reported; `reasoning` is partial for Antigravity. No repeated `step_index` per conversation was seen in 30 days. Conversation title and workspace are in `~/.gemini/antigravity-cli/conversation_summaries.db` (`conversation_id`, `title`, `workspace_uris`), with `history.jsonl` as a fallback. On the final scan: 150 transcripts, 148 with tokens, and one `unknown` model row (3.0M input tokens) that has no price.
+- Antigravity, IDE: `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` has 5 files and 95 `PLANNER_RESPONSE` lines with only `step_index` and `created_at` (no token fields; the newest is 174 days old). Together with the binary `conversations/*.db` above, the IDE has no readable token source, so it is noted and never counted. Verdict antigravity-usage: partial.
+- `agy usage --json`: its `usage{input_tokens, output_tokens, thinking_tokens, cache_read_tokens, total_tokens}` block is the envelope of that one `usage` command, not session usage: every value was 0 and `num_turns` was 0. Only `command.data.groups[].buckets[]` (the limits) is used.
+- Claude `thinking_tokens`: assistant lines carry `message.usage.output_tokens_details.thinking_tokens`. It is a part of `output_tokens` (already in `output_tokens`), so the ledger's `reasoning` field is that part and is never added to `out` again.
+- Scan cost with all readers (2026-12-13): cold 11.8 s, warm 0.4 s, cache 5.3 MB, ledger 1.2 MB, 4157 Claude files.

@@ -30,12 +30,12 @@ const assistant = (id, ts, usage, model = "claude-opus-5-5") =>
 test("happy: totals per day and model, with costs from the price table", () => {
   const l = scan();
   expect(Object.keys(l.days)).toEqual(["2026-12-01", "2026-12-02"]);
-  expect(l.days["2026-12-01"]["claude-opus-5-5"]).toEqual({ provider: "claude", in: 100, out: 50, cacheRead: 1000, cacheWrite: 200, cost: 0.0026 });
+  expect(l.days["2026-12-01"]["claude-opus-5-5"]).toEqual({ provider: "claude", model: "claude-opus-5-5", in: 100, out: 50, reasoning: 0, cacheRead: 1000, cacheWrite: 200, cost: 0.0026 });
   // 400 cache-write tokens written for 1 h: priced at 2x input.
-  expect(l.days["2026-12-02"]["claude-sonnet-5-5"]).toEqual({ provider: "claude", in: 10, out: 20, cacheRead: 0, cacheWrite: 400, cost: 0.00182 });
+  expect(l.days["2026-12-02"]["claude-sonnet-5-5"]).toEqual({ provider: "claude", model: "claude-sonnet-5-5", in: 10, out: 20, reasoning: 0, cacheRead: 0, cacheWrite: 400, cost: 0.00182 });
   // A model missing from the table: tokens only, null cost. <synthetic> lines add nothing.
-  expect(l.days["2026-12-02"]["claude-unknown-9"]).toEqual({ provider: "claude", in: 5, out: 5, cacheRead: 0, cacheWrite: 0, cost: null });
-  expect(Object.keys(l.days["2026-12-02"]).sort()).toEqual(["claude-sonnet-5-5", "claude-unknown-9"]);
+  expect(l.days["2026-12-02"]["claude-unknown-9"]).toEqual({ provider: "claude", model: "claude-unknown-9", in: 5, out: 5, reasoning: 0, cacheRead: 0, cacheWrite: 0, cost: null });
+  expect(Object.keys(l.days["2026-12-02"]).filter((k) => !k.includes(":")).sort()).toEqual(["claude-sonnet-5-5", "claude-unknown-9"]);
 });
 
 test("happy: a session row with per-day breakdown, cwd and last model", () => {
@@ -45,7 +45,9 @@ test("happy: a session row with per-day breakdown, cwd and last model", () => {
   expect(s.first).toBe("2026-12-01T10:00:05Z");
   expect(s.last).toBe("2026-12-02T09:03:00Z");
   expect(Object.keys(s.byDay)).toEqual(["2026-12-01", "2026-12-02"]);
-  expect(s.byDay["2026-12-01"]).toEqual({ in: 100, out: 50, cacheRead: 1000, cacheWrite: 200, cost: 0.0026 });
+  expect(s.byDay["2026-12-01"]).toEqual({ in: 100, out: 50, reasoning: 0, cacheRead: 1000, cacheWrite: 200, cost: 0.0026 });
+  expect(s).toMatchObject({ title: null, costFrom: "estimate", reasoning: 0 });
+  expect(Object.keys(s.byHour)).toEqual(["2026-12-01T10", "2026-12-02T09"]);
 });
 
 test("skills: size from the isMeta body line, not the tool_result; built-in slash commands are not skills", () => {
@@ -108,38 +110,75 @@ test("timestamps in Z form land on the local day of the TZ in use", () => {
   expect(Object.keys(l.days)).toEqual(["2026-12-01", "2026-12-02"]);
 });
 
-// Providers: only Claude has a reader (T2 verdicts). The others are reported n/a and add no rows, even when
-// their data sits on disk: Codex (fixture rollout file), OpenCode (SQLite built here), Antigravity (fixture folder).
+// Providers: every reader reports its own entry. OpenCode's SQLite database is built here (legacy schema, one reply with
+// OpenCode's own cost); Antigravity is the fixture folder (a transcript and the IDE conversations folder).
 function buildOpencodeDb() {
   const db = join(dir, "home/.local/share/opencode/opencode.db");
   mkdirSync(join(dir, "home/.local/share/opencode"), { recursive: true });
-  const py = "import sqlite3,sys,json;c=sqlite3.connect(sys.argv[1]);c.execute('create table message(id text,session_id text,time_created int,time_updated int,data text)');c.execute('insert into message values (?,?,?,?,?)',('m1','ses1',0,0,json.dumps({'modelID':'demo','tokens':{'input':500,'output':50}})));c.commit()";
+  const py = "import sqlite3,sys,json;c=sqlite3.connect(sys.argv[1]);c.execute('create table session(id text,title text,directory text,parent_id text,time_created int)');c.execute('create table message(id text,session_id text,time_created int,time_updated int,data text)');c.execute('insert into session values (?,?,?,?,?)',('ses1','t','/tmp/oc',None,1796115600000));c.execute('insert into message values (?,?,?,?,?)',('m1','ses1',1796205600000,0,json.dumps({'role':'assistant','modelID':'demo','tokens':{'input':500,'output':50},'cost':0.25})));c.commit()";
   const r = Bun.spawnSync(["python3", "-I", "-c", py, db]);
   if (r.exitCode !== 0) throw new Error(r.stderr.toString());
 }
 
-test("providers: claude ok; codex, opencode and antigravity n/a with their data present, and no rows", () => {
-  buildOpencodeDb();
+test("providers: each reader reports source, files and what its format carries", () => {
+  buildOpencodeDb(); // m1: 2026-12-02T10:00Z
   const l = scan();
-  expect(l.providers).toEqual({
-    claude: { status: "ok" },
-    codex: { status: "n/a", reason: "no readable token data" },
-    opencode: { status: "n/a", reason: "no readable token data" },
-    antigravity: { status: "n/a", reason: "no readable token data" },
-  });
+  expect(l.providers.claude).toMatchObject({ status: "ok", files: 1, reports: { reasoning: false, cacheWrite: true }, cost: "estimate", unpriced: ["claude-unknown-9"], notes: [] });
+  expect(l.providers.claude.source).toMatch(/projects$/);
+  expect(l.providers.codex).toEqual({ status: "ok", source: "~/.codex/sessions", files: 1, reports: { reasoning: true, cacheWrite: true }, cost: "estimate", unpriced: [], notes: [] });
+  expect(l.providers.opencode).toEqual({ status: "ok", source: "~/.local/share/opencode/opencode.db", files: 1, reports: { reasoning: false, cacheWrite: false }, cost: "native", unpriced: [], notes: [] });
+  expect(l.providers.antigravity).toEqual({ status: "ok", source: "~/.gemini/antigravity-cli/brain", files: 1, reports: { reasoning: false, cacheWrite: false }, cost: "estimate", unpriced: [], notes: [
+    "Antigravity IDE conversations (~/.gemini/antigravity/conversations) are binary with no named token fields; not counted.",
+    "gemini-pro-orchestrator-neon priced as gemini-4-neon",
+  ] });
   const rows = [...Object.values(l.days).flatMap((d) => Object.values(d)), ...Object.values(l.sessions), ...Object.values(l.skills)];
-  expect(rows.every((r) => r.provider === "claude")).toBe(true);
+  expect([...new Set(rows.map((r) => r.provider))].sort()).toEqual(["antigravity", "claude", "codex", "opencode"]);
 });
+
+const NA = (source) => ({ status: "n/a", reason: "no data on this machine", source, files: 0, reports: { reasoning: false, cacheWrite: false }, cost: "estimate", unpriced: [], notes: [] });
 
 test("providers: without their data the reason says so; --providers limits the scan", () => {
   rmSync(join(dir, "home"), { recursive: true, force: true });
   const l = scan(["--providers", "codex,opencode,antigravity"]);
-  expect(l.providers.codex).toEqual({ status: "n/a", reason: "no data on this machine" });
+  expect(l.providers.codex).toEqual(NA("~/.codex/sessions"));
   expect(l.providers.opencode.reason).toBe("no data on this machine");
   expect(l.providers.antigravity.reason).toBe("no data on this machine");
   expect(l.providers.claude).toBeUndefined();
   expect(l.days).toEqual({});
-  expect(scan(["--providers", "claude"]).providers).toEqual({ claude: { status: "ok" } });
+  expect(l.limits).toEqual({});
+  expect(Object.keys(scan(["--providers", "claude"]).providers)).toEqual(["claude"]);
+  // A source with nothing modified in the kept days (and no rows kept from an earlier run).
+  rmSync(join(dir, "projects/-tmp-demo/s1.jsonl"));
+  rmSync(join(dir, "cache"), { recursive: true, force: true });
+  expect(scan(["--providers", "claude"]).providers.claude).toMatchObject({ status: "n/a", reason: "no activity in the last 30 days", files: 0 });
+});
+
+test("claude: thinking tokens land in reasoning and byHour", () => {
+  // Only this test's copy of the fixture gets the field: msg_2 (Sonnet 5.5, 2026-12-02 09:00Z) thought 8 tokens.
+  const lines = readFileSync(S1(), "utf8").split("\n").map((line) => {
+    if (!line.includes('"id":"msg_2"')) return line;
+    const o = JSON.parse(line);
+    o.message.usage.output_tokens_details = { thinking_tokens: 8 };
+    return JSON.stringify(o);
+  });
+  writeFileSync(S1(), lines.join("\n"));
+  const l = scan(["--providers", "claude"]);
+  // out is billed output and already holds the thinking: unchanged, and so is the cost.
+  expect(l.days["2026-12-02"]["claude-sonnet-5-5"]).toEqual({ provider: "claude", model: "claude-sonnet-5-5", in: 10, out: 20, reasoning: 8, cacheRead: 0, cacheWrite: 400, cost: 0.00182 });
+  const s = l.sessions.s1;
+  expect([s.out, s.reasoning]).toEqual([75, 8]);
+  expect(s.byHour["2026-12-02T09"]).toMatchObject({ in: 15, out: 25, reasoning: 8 });
+  expect(s.byHour["2026-12-01T10"].reasoning).toBe(0);
+  expect(l.providers.claude.reports.reasoning).toBe(true);
+  // Sticky: a later run that reads no new line still reports it.
+  expect(scan(["--providers", "claude"], { now: "2026-12-03T12:05:00Z" }).providers.claude.reports.reasoning).toBe(true);
+});
+
+test("byHour keeps 8 days while byDay keeps --days", () => {
+  const l = scan(["--providers", "claude"], { now: "2026-12-09T12:00:00Z" });
+  // 2026-12-01 is 9 days back (today included): its hours are gone, its day stays.
+  expect(Object.keys(l.sessions.s1.byDay)).toEqual(["2026-12-01", "2026-12-02"]);
+  expect(Object.keys(l.sessions.s1.byHour)).toEqual(["2026-12-02T09"]);
 });
 
 test("NaN / Infinity token counts in a log line do not make the ledger invalid JSON", () => {

@@ -1,0 +1,155 @@
+// charts.js: drawing pieces of the Usage page (main.js): colors, the window track, axis labels, curve and day columns,
+// the share bar, the Coverage grid and a 4-per-row layout. Decision 11 of docs/tasks/plan-usage-all-agents.md.
+// No data logic here: main.js computes the values (windows.js, coverage.js, ledger.js) and passes them in.
+
+import { div } from "gpui-kit";
+import { v_flex, h_flex } from "gpui-base";
+import { NOT_LOCAL } from "./windows.js";
+
+export const PROVIDER_ORDER = ["claude", "codex", "opencode", "antigravity"];
+export const SPACE_PALETTE = ["#4f8cf0", "#e07f4f", "#8b6bf0", "#2fb8a3", "#e0b040", "#d9609a"];
+const INK = "#0b0e13"; // text on a colored track segment
+const H_MS = 3600000;
+const DAY_MS = 24 * H_MS;
+const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const p2 = (n) => String(n).padStart(2, "0");
+export const hhmm = (d) => `${p2(d.getHours())}:${p2(d.getMinutes())}`;
+export const dayTime = (ms) => { const d = new Date(ms); return `${DOW[d.getDay()]} ${hhmm(d)}`; };
+
+const isMuted = (name) => name === "Other" || name === "other" || name === NOT_LOCAL;
+
+/** A space -> color function: `ranked` names take the palette in order; Other/other and "not in local logs" are t.muted. */
+export function spaceColors(t, ranked) {
+  const map = new Map();
+  const give = (name) => { if (!isMuted(name) && !map.has(name)) map.set(name, SPACE_PALETTE[map.size % SPACE_PALETTE.length]); };
+  ranked.forEach(give);
+  return (name) => { if (isMuted(name)) return t.muted; give(name); return map.get(name); };
+}
+
+/** dry t.ansi1, tight t.blocked, ok t.ansi2; unknown and stale t.dim. */
+export function verdictColor(t, v) {
+  return v === "dry" ? t.ansi1 : v === "tight" ? t.blocked : v === "ok" ? t.ansi2 : t.dim;
+}
+
+export const square = (color, size = 9, radius = 3) => div().flex_none().size(size).rounded(radius).bg(color);
+export const dot = (color, size = 7) => div().flex_none().size(size).rounded_full().bg(color);
+
+/** Items in rows of 4 equal columns (the last row padded so widths stay equal). */
+export function grid4(items, gap = 10) {
+  const rows = [];
+  for (let i = 0; i < items.length; i += 4) {
+    const row = items.slice(i, i + 4).map((el) => el.flex_1().min_w(0));
+    while (row.length < 4) row.push(div().flex_1().min_w(0));
+    rows.push(h_flex().gap(gap).items_start().children(row));
+  }
+  return v_flex().gap(gap).children(rows);
+}
+
+/**
+ * The 16 px window track: segments [{text, pct, color}] (pct of the track, text may be empty), the projection
+ * {from, to, color} (percent, or null) and the white tick at nowFrac (0..1).
+ */
+export function track(t, segments, proj, nowFrac) {
+  const el = h_flex().relative().h(16).w_full().rounded(4).bg(t.raised).overflow_hidden();
+  for (const s of segments) {
+    if (!(s.pct > 0)) continue;
+    el.child(h_flex().h_full().flex_none().w(`${s.pct}%`).items_center().overflow_hidden().whitespace_nowrap()
+      .bg(s.color).border_r(1).border_color(INK).text_size(10).text_color(INK)
+      .when(Boolean(s.text), (e) => e.px(5).child(s.text)));
+  }
+  if (proj && proj.to > proj.from) el.child(div().h_full().flex_none().w(`${proj.to - proj.from}%`).bg(proj.color).opacity(0.35));
+  return el.child(div().absolute().top(0).h_full().w(2).left(`${Math.max(0, Math.min(1, nowFrac)) * 100}%`).bg("#ffffff"));
+}
+
+/** Labels under a window: 7 weekdays for a week, 5 hours under a day, week starts for a month. [{text, frac, now}]. */
+export function windowTicks(w, now) {
+  const len = w.end - w.start;
+  let step;
+  let fmt;
+  if (len >= 20 * DAY_MS) { step = 7 * DAY_MS; fmt = (d) => `${d.getDate()} ${MON[d.getMonth()]}`; }
+  else if (len >= DAY_MS) { step = DAY_MS; fmt = (d) => DOW[d.getDay()]; }
+  else { step = len / 5; fmt = hhmm; }
+  const out = [];
+  for (let i = 0, at = w.start; at < w.end - 1 && i < 40; i++, at = w.start + i * step) {
+    out.push({ text: fmt(new Date(at)), frac: (at - w.start) / len, now: now >= at && now < at + step });
+  }
+  return out;
+}
+
+export function axis(t, ticks, size = 10) {
+  return div().relative().h(size + 4).w_full()
+    .children(ticks.map((k) => div().absolute().top(0).left(`${k.frac * 100}%`).whitespace_nowrap()
+      .text_size(size).text_color(k.now ? t.foreground : t.dim).child(k.text)));
+}
+
+/**
+ * A curve from windows.js `cumulative`: one column per entry, past columns stacked per space (bottom = first key),
+ * future columns one translucent block of futureColor, a 2 px dim marker at the even-pace height, 50 % and 100 % lines.
+ */
+export function curve(t, cols, colorOf, futureColor, H = 96) {
+  const px = (v) => Math.round((Math.max(0, Math.min(100, v)) * H) / 100);
+  const columns = cols.map((c) => {
+    const col = v_flex().relative().flex_1().min_w(0).h_full().justify_end();
+    if (c.future) {
+      col.child(div().w_full().h(px(c.total)).bg(futureColor).opacity(0.35));
+    } else {
+      const segs = [];
+      let acc = 0;
+      for (const [name, v] of Object.entries(c.parts ?? {})) {
+        const h = px(acc + v) - px(acc);
+        acc += v;
+        if (h > 0) segs.push(div().w_full().flex_none().h(h).bg(colorOf(name)).opacity(0.85));
+      }
+      col.children(segs.reverse()); // a v_flex lists top first; the first space sits at the bottom
+    }
+    return col.child(div().absolute().left(0).w_full().h(2).bottom(Math.max(0, px(c.even) - 1)).bg(t.dim));
+  });
+  const line = (top) => div().absolute().left(0).w_full().h(1).top(top).bg(t.border);
+  return div().relative().h(H).w_full()
+    .child(line(0))
+    .child(line(Math.round(H / 2)))
+    .child(h_flex().absolute().top(0).left(0).size_full().gap(1).items_end().children(columns));
+}
+
+/** Day columns: [{id, segs: [{color, frac}] (bottom first, frac of H), tip}]. */
+export function columns(t, cols, H = 96) {
+  return h_flex().h(H).w_full().gap(3).items_end()
+    .children(cols.map((c) => {
+      const segs = c.segs.map((s) => ({ ...s, h: Math.round(s.frac * (H - 4)) })).filter((s) => s.h > 0);
+      const col = v_flex().id(c.id).flex_1().min_w(4).rounded(2).overflow_hidden().justify_end().tooltip(c.tip);
+      if (!segs.length) return col.h(2).bg(t.raised);
+      return col.children(segs.reverse().map((s) => div().w_full().flex_none().h(s.h).bg(s.color)));
+    }));
+}
+
+/** A 10 px bar split by share: [{color, share}]. */
+export function shareBar(t, parts) {
+  return h_flex().h(10).w_full().rounded(5).overflow_hidden().bg(t.raised)
+    .children(parts.filter((p) => p.share > 0).map((p) => div().h_full().flex_none().w(`${p.share * 100}%`).bg(p.color)));
+}
+
+export const legend = (t, items) => h_flex().gap(12).flex_wrap()
+  .children(items.map((i) => h_flex().gap(4).items_center().text_size(11).text_color(t.muted).child(square(i.color, 8, 2)).child(i.label)));
+
+const COVERAGE_COLS = ["Agent", "Tokens", "Cost", "Model", "Per session", "Plan limits", "Source"];
+const MARK = { full: "✓", partial: "◐", none: "–" };
+
+/** The Coverage grid from coverage.js: ✓ green full, ◐ amber partial and – dim none, each not-full cell with its why. */
+export function coverageGrid(t, cov) {
+  const color = { full: t.ansi2, partial: t.blocked, none: t.dim };
+  const cellEl = (c) => v_flex().gap(1)
+    .child(div().text_color(color[c.level] ?? t.dim).child(c.level === "none" ? MARK.none : `${MARK[c.level] ?? ""} ${c.text}`))
+    .when(c.level !== "full" && Boolean(c.why), (e) => e.child(div().text_size(10.5).text_color(t.dim).child(c.why)));
+  const line = (id, cells, head) => h_flex().id(id).items_start().border_b(1).border_color(t.border)
+    .text_size(head ? 11 : 12).text_color(head ? t.dim : t.foreground)
+    .child(div().w(120).flex_none().px(8).py(6).child(cells[0]))
+    .children(cells.slice(1).map((c) => div().flex_1().min_w(0).px(8).py(6).child(c)));
+  return v_flex()
+    .child(line("cov-head", COVERAGE_COLS, true))
+    .children(cov.rows.map((r) => line(`cov-${r.provider}`, [
+      r.label,
+      ...["tokens", "cost", "model", "perSession", "limits"].map((k) => cellEl(r.cells[k])),
+      div().text_size(11).text_color(t.dim).child(r.source),
+    ], false)));
+}

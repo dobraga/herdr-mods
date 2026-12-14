@@ -1,4 +1,5 @@
 // ledger.js: views over the scanner's ledger (usage-scan.py). Pure, no imports: the page (main.js) and the tests use it.
+// (plan-usage-all-agents adds reasoning, byHour, providers[].reports/source, limits; see the plan's Decision 1.)
 // Ledger: {generatedAt, days: {date: {model: {provider, in, out, cacheRead, cacheWrite, cost}}},
 //          sessions: {id: {provider, cwd, first, last, model, in, out, cacheRead, cacheWrite, cost, byDay: {date: {...}}}},
 //          skills: {name: {provider, loads, tokensEst, costEst, last, byDay: {date: loads}, tokensByDay, costByDay}},
@@ -20,10 +21,13 @@ export const GROUPS = [
 export const PROVIDER_LABEL = { claude: "Claude", codex: "Codex", opencode: "OpenCode", antigravity: "Antigravity" };
 export const providerLabel = (p) => PROVIDER_LABEL[p] ?? String(p ?? "");
 
+export const PROVIDER_COLORS = { claude: "#e27d60", codex: "#5a9bff", opencode: "#5cc08a", antigravity: "#b08cf0" };
+
 const KEYS = ["in", "out", "cacheRead", "cacheWrite"];
 const zero = () => ({ in: 0, out: 0, cacheRead: 0, cacheWrite: 0, cost: null });
 function add(acc, v) {
   for (const k of KEYS) acc[k] += Number(v?.[k] ?? 0) || 0;
+  if (v?.reasoning) acc.reasoning = (acc.reasoning ?? 0) + Number(v.reasoning); // only present when some row has it, so old ledgers keep their shape
   if (v?.cost != null) acc.cost = (acc.cost ?? 0) + v.cost;
   else if (KEYS.some((k) => v?.[k])) acc.partial = true;
   if (v?.partial || v?.unpriced) acc.partial = true; // a session row already marked partial keeps the "+" in the groups it joins
@@ -86,11 +90,54 @@ export function filterProvider(ledger, provider) {
   return { ...ledger, days, sessions: only(ledger?.sessions), skills: only(ledger?.skills) };
 }
 
-/** {in, out, cacheRead, cacheWrite, cost, partial?}: partial when some tokens have no price. */
+/** {in, out, cacheRead, cacheWrite, cost, partial?}: partial when some tokens have no price.
+ *  When a provider reports reasoning tokens (or any row has them): also reasoning and reasoningBy (provider labels). */
 export function totals(ledger) {
   const acc = zero();
-  for (const models of Object.values(ledger?.days ?? {})) for (const v of Object.values(models)) add(acc, v);
+  const by = new Set();
+  for (const models of Object.values(ledger?.days ?? {})) {
+    for (const v of Object.values(models)) {
+      add(acc, v);
+      if (v?.reasoning > 0) by.add(v.provider ?? "claude");
+    }
+  }
+  for (const [p, v] of Object.entries(ledger?.providers ?? {})) if (v?.reports?.reasoning) by.add(p);
+  if (by.size) {
+    acc.reasoning = acc.reasoning ?? 0;
+    acc.reasoningBy = [...by].map(providerLabel);
+  }
   return acc;
+}
+
+/** The last `n` days oldest first: {date, parts: {provider: {cost, tokens}}, cost, tokens}; cost null when nothing on the day is priced.
+ *  tokens = in + out + cache write, like dailyBars. */
+export function dailyByProvider(ledger, now = new Date(), n = 30) {
+  return lastDays(n, now).map((date) => {
+    const parts = {};
+    let cost = null;
+    let tokens = 0;
+    for (const v of Object.values(ledger?.days?.[date] ?? {})) {
+      const p = v.provider ?? "claude";
+      const t = (Number(v.in) || 0) + (Number(v.out) || 0) + (Number(v.cacheWrite) || 0);
+      const part = (parts[p] ??= { cost: null, tokens: 0 });
+      part.tokens += t;
+      tokens += t;
+      if (v.cost != null) {
+        part.cost = (part.cost ?? 0) + v.cost;
+        cost = (cost ?? 0) + v.cost;
+      }
+    }
+    return { date, parts, cost, tokens };
+  });
+}
+
+/** Share of each provider in a (period-cut) ledger: [{provider, label, cost, tokens, share}], by cost when any row is priced, else tokens. */
+export function shareByProvider(view) {
+  const rows = groupBy(view, "provider").map((r) => ({ provider: r.provider, label: r.label, cost: r.cost, tokens: r.in + r.out + r.cacheWrite }));
+  const byCost = rows.some((r) => r.cost > 0);
+  const w = (r) => (byCost ? r.cost ?? 0 : r.tokens);
+  const total = rows.reduce((a, r) => a + w(r), 0);
+  return rows.map((r) => ({ ...r, share: total > 0 ? w(r) / total : 0 }));
 }
 
 /** One bar per day for the last `n` days, oldest first: {date, tokens (in + out + cache write), cost}. */
@@ -139,23 +186,24 @@ export function groupBy(ledger, kind, ctx = {}) {
     for (const models of Object.values(ledger?.days ?? {})) {
       for (const [model, v] of Object.entries(models)) {
         const p = v.provider ?? "claude";
-        if (kind === "model") into(model, model, p, v);
+        if (kind === "model") into(model, v.model ?? model, p, v);
         else into(p, providerLabel(p), p, v);
       }
     }
-    return sortRows([...rows.values()]);
+    return sortRows([...rows.values()].map((r) => ({ ...r, cache: r.cacheRead + r.cacheWrite })));
   }
   for (const [id, s] of Object.entries(ledger?.sessions ?? {})) {
     const p = s.provider ?? "claude";
     if (kind === "session") {
       const name = ctx.names?.[id];
-      into(id, name || `${base(s.cwd) || "?"} · ${id.slice(0, 8)}`, p, s);
+      into(id, name || s.title || `${base(s.cwd) || "?"} · ${id.split(":").pop().slice(0, 8)}`, p, s);
+      Object.assign(rows.get(id), { model: s.model ?? null, title: s.title ?? null, last: s.last ?? null });
     } else {
       const sp = spaceOfCwd(s.cwd, ctx.spaces, ctx.home);
       into(sp ? sp.id : "other", sp ? sp.name : "Other", p, s);
     }
   }
-  return sortRows([...rows.values()]);
+  return sortRows([...rows.values()].map((r) => ({ ...r, cache: r.cacheRead + r.cacheWrite })));
 }
 
 /** Providers without token data: [{provider, label, reason}], for the "n/a" rows. */

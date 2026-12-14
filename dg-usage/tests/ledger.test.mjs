@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { filterPeriod, filterProvider, groupBy, totals, dailyBars, spaceOfCwd, fmtTokens, fmtCost, naProviders, lastDays, dayKey } from "../mods/dg-usage/ledger.js";
+import { filterPeriod, filterProvider, groupBy, totals, dailyBars, dailyByProvider, shareByProvider, spaceOfCwd, fmtTokens, fmtCost, naProviders, lastDays, dayKey } from "../mods/dg-usage/ledger.js";
 
 // Local dates relative to "now", so the test holds in any time zone.
 const NOW = new Date(2026, 11, 10, 15, 0, 0);
@@ -148,4 +148,41 @@ test("dailyBars keeps the partial marker of a day with an unpriced model", () =>
   const v = { days: { "2026-12-01": { a: { in: 1, out: 0, cacheRead: 0, cacheWrite: 0, cost: 1 }, b: { in: 5, out: 0, cacheRead: 0, cacheWrite: 0, cost: null } } } };
   const bar = dailyBars(v, new Date("2026-12-01T12:00:00"), 1)[0];
   expect(bar.partial).toBe(true);
+});
+
+test("dailyByProvider: 30 stacked days", () => {
+  const l = {
+    days: {
+      [D0]: { a: { provider: "claude", ...t(10, 5, 0, 1, 2) }, "codex:g": { provider: "codex", model: "g", ...t(3, 1, 0, 0, null) } },
+      [D9]: { a: { provider: "claude", ...t(1, 1, 0, 0, 0.5) } },
+    },
+  };
+  const d = dailyByProvider(l, NOW);
+  expect(d).toHaveLength(30);
+  expect(d[0]).toEqual({ date: lastDays(30, NOW)[0], parts: {}, cost: null, tokens: 0 });
+  expect(d[29]).toEqual({ date: D0, parts: { claude: { cost: 2, tokens: 16 }, codex: { cost: null, tokens: 4 } }, cost: 2, tokens: 20 });
+  expect(d[20].parts.claude.cost).toBe(0.5);
+  expect(dailyByProvider(null, NOW, 3)).toHaveLength(3);
+});
+
+test("totals: reasoning and the providers that report it", () => {
+  const l = {
+    days: { [D0]: { a: { provider: "claude", reasoning: 4, ...t(10, 5, 0, 0, 1) }, "codex:g": { provider: "codex", model: "g", reasoning: 0, ...t(3, 1, 0, 0, 1) } } },
+    providers: { claude: { status: "ok", reports: { reasoning: true } }, codex: { status: "ok", reports: { reasoning: true } }, opencode: { status: "ok", reports: { reasoning: false } } },
+  };
+  expect(totals(l)).toMatchObject({ in: 13, out: 6, reasoning: 4, reasoningBy: ["Claude", "Codex"] });
+  // a row with reasoning tokens counts even when the provider block does not say so
+  expect(totals({ days: { [D0]: { a: { provider: "opencode", reasoning: 2, ...t(1, 2, 0, 0, null) } } } }).reasoningBy).toEqual(["OpenCode"]);
+  // nobody reports it: the old shape, no reasoning keys
+  expect(totals(LEDGER).reasoning).toBeUndefined();
+  expect(totals(LEDGER).reasoningBy).toBeUndefined();
+  // session rows carry title, model, cache and last; model rows show the plain model name
+  const g = groupBy({ sessions: { "codex:abcdef123456": { provider: "codex", cwd: "/x", title: "Fix tests", model: "gpt-5.3-codex", last: "2026-12-10T10:00:00", ...t(1, 1, 5, 2, null), byDay: {} } } }, "session");
+  expect(g[0]).toMatchObject({ label: "Fix tests", model: "gpt-5.3-codex", cache: 7, last: "2026-12-10T10:00:00" });
+  const g2 = groupBy({ sessions: { "codex:abcdef123456": { provider: "codex", cwd: "/x", ...t(1, 1, 0, 0, null) } } }, "session");
+  expect(g2[0].label).toBe("x · abcdef12");
+  expect(groupBy({ days: { [D0]: { "codex:g": { provider: "codex", model: "g", ...t(1, 1, 0, 0, null) } } } }, "model")[0]).toMatchObject({ key: "codex:g", label: "g" });
+  const sp = shareByProvider(l);
+  expect(sp.map((x) => x.provider)).toEqual(["claude", "codex"]);
+  expect(sp[0].share).toBeCloseTo(0.5, 9);
 });
