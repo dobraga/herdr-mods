@@ -1658,7 +1658,8 @@ export default class FileView extends View {
 
   launchExternal(app, cx) {
     const slot = this.slot();
-    if (!slot || slot.on || this.openWithLaunching) return;
+    if (!slot || this.openWithLaunching) return;
+    if (slot.on && !/\.x?html?$/i.test(slot.path)) return;
     const fullPath = joinPath(slot.root, slot.path);
     const seq = this.loadSeq;
     this.openWithLaunching = true;
@@ -1667,7 +1668,19 @@ export default class FileView extends View {
 
     cx.spawn(async (cx) => {
       try {
-        const res = await launchApp(app?.id || "--default", fullPath);
+        let target = fullPath;
+        if (slot.on) {
+          // Remote HTML: copy the text to a local cache file, then open that in the local default app.
+          const text = await readTextFile(fullPath, { on: slot.on });
+          const dir = `${appHome()}/data/file-view-cache/remote-html`;
+          await fs.mkdir(dir, { recursive: true });
+          let h = 0;
+          for (const ch of `${slot.on}:${fullPath}`) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+          target = `${dir}/${h.toString(16)}-${fullPath.split("/").pop()}`;
+          const previous = await readTextFile(target).catch(() => null);
+          await writeTextFile(target, text, previous);
+        }
+        const res = await launchApp(app?.id || "--default", target);
         if (seq !== this.loadSeq) return;
         const appLabel = res.app || app?.name || "System Default";
         notify({ title: `Opened ${slot.name || slot.path}`, body: appLabel, level: "info", timeout: 2500 });
@@ -3302,7 +3315,7 @@ export default class FileView extends View {
                 .child(chip("fv-mode-file", "File", (this.modeWanted ?? mode) === "file", (_e, cx) => this.switchMode("file", cx))),
             ),
           )
-          .when(isHtml && !slot.on, (el) =>
+          .when(isHtml, (el) =>
             el.child(
               div()
                 .id("fv-open-browser-btn")
@@ -3316,7 +3329,7 @@ export default class FileView extends View {
                 .bg(t.chrome)
                 .text_color(t.muted)
                 .hover((s) => s.bg(t.hover).text_color(t.foreground))
-                .tooltip("Open in the default browser")
+                .tooltip(slot.on ? "Copy from the server and open in the default browser" : "Open in the default browser")
                 .on_click((_e, cx) => this.launchExternal(null, cx))
                 .child("Open"),
             ),
