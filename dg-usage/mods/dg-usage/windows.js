@@ -275,9 +275,9 @@ export function areaPoints(cols, w, now) {
 }
 
 /** Top 3 spaces by weight in the last `hours` hours: [{space, weight, share}], empty when quiet. */
-export function burningNow(ledger, provider, now, ctx, hours = 2) {
+export function burningNow(ledger, provider, now, ctx, hours = 2, models = null) {
   now = ms(now);
-  return shares(ledger, { provider, from: now - hours * H, to: now }, ctx).filter((s) => s.weight > 0).slice(0, 3);
+  return shares(ledger, { provider, from: now - hours * H, to: now, models }, ctx).filter((s) => s.weight > 0).slice(0, 3);
 }
 
 /**

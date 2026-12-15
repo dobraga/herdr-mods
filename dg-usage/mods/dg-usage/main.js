@@ -11,12 +11,12 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, appHome, checking, exec, hc, home, readTextFile, shared, spaces, theme } from "herdr";
-import { PERIODS, GROUPS, PROVIDER_COLORS, filterPeriod, filterProvider, groupBy, totals, dailyByProvider, shareByProvider, unpricedModels, tokenCount, naProviders, providerLabel, spaceOfCwd, fmtTokens, fmtCost } from "./ledger.js";
+import { PERIODS, GROUPS, PROVIDER_COLORS, dayKey, filterPeriod, filterProvider, groupBy, totals, dailyByProvider, shareByProvider, unpricedModels, tokenCount, naProviders, providerLabel, spaceOfCwd, fmtTokens, fmtCost } from "./ledger.js";
 import { parseAgyUsage } from "./agy-limits.js";
 import { limitWindows, pickWindows, verdict, shares, cumulative, areaPoints, dayCount, burningNow, monthSpend, headline, agyModels } from "./windows.js";
 import { coverage, opencodeHasLimits } from "./coverage.js";
 import { PROVIDER_ORDER, spaceColors, verdictColor, square, dot, grid4, track, windowTicks, axis, yAxis, niceMax, area, columns, shareBar, legend, coverageGrid, hhmm, dayTime } from "./charts.js";
-import { onOf, sh, readOn, pythonRunner } from "./machine-io.js";
+import { onOf, sh, readOn, pythonRunner, agyOn } from "./machine-io.js";
 import { slotOf, usageFor, agentsOn, machineLabel } from "./machine.js";
 
 const EVERY_MS = 10 * 60 * 1000;
@@ -45,6 +45,7 @@ function whenText(ms, now) {
   return days <= 0 ? hhmm(d) : days === 1 ? "yesterday" : `${days}d ago`;
 }
 
+const spacesSig = (list) => (list ?? []).map((s) => `${s.id}|${s.named === false && s.folder ? "" : s.name}|${s.named ?? ""}|${s.folder}|${s.machine ?? ""}`).join(";");
 const clampPct = (x) => Math.max(0, Math.min(100, Number(x) || 0));
 const windowName = (w) => (w.key.includes(":budget:") ? w.label : String(w.label).toLowerCase());
 const card = (t) => v_flex().p(12).gap(8).rounded(10).border_1().border_color(t.border).bg(t.surface ?? t.raised);
@@ -126,7 +127,7 @@ export default class Usage extends View {
     if (slot.agyBusy) return;
     slot.agyBusy = true;
     try {
-      const res = await exec("agy", ["usage", "--json"], on ? { timeout: AGY_TIMEOUT_MS, on } : { timeout: AGY_TIMEOUT_MS });
+      const res = await agyOn(exec, on, ["usage", "--json"], { timeout: AGY_TIMEOUT_MS });
       if (res.code === 127) { slot.agy = { ...slot.agy, missing: true, error: null }; return; }
       const rows = res.code === 0 ? parseAgyUsage(res.stdout) : null;
       if (rows) slot.agy = { rows, okAt: Date.now(), error: null, missing: false };
@@ -170,14 +171,14 @@ export default class Usage extends View {
   }
 
   // The limit sections' data. Space splits and curves walk every hour bucket of the ledger, so the result is kept until
-  // the machine, its ledger, agy, home, the status bar's data, the Provider filter or the minute changes (render also runs
+  // the machine, its ledger, agy, home, spaces, the status bar's data, the Provider filter or the minute changes (render also runs
   // on clicks). The status bar's data counts only when it was read on the same machine.
-  limitModel(now, ctx, slot, on) {
+  limitModel(now, ctx, slot, on, sig) {
     const raw = shared("usage.data");
     const ud = usageFor(raw ?? {}, on);
     const dropped = Boolean(raw) && ud !== raw;
     const critical = (shared("usage.settings") ?? {}).critical ?? 90;
-    const key = [on ?? "", slot.ledger, slot.agy, slot.agyBusy, ctx.home, ud.updatedAt ?? 0, this.provider, critical, Math.floor(now / 60000)];
+    const key = [on ?? "", slot.ledger, slot.agy, slot.agyBusy, ctx.home, sig, ud.updatedAt ?? 0, this.provider, critical, Math.floor(now / 60000)];
     if (this.lmKey?.every((k, i) => k === key[i])) return this.lm;
     this.lmKey = key;
     this.lm = this.computeLimits(ud, critical, now, ctx, slot, dropped ? machineLabel(on) : null);
@@ -185,14 +186,34 @@ export default class Usage extends View {
   }
 
   // The period-cut ledger and the table's grouped rows walk every session (~2300 here), and render also runs on every click,
-  // so they are kept until the ledger, Period, Provider, Group, the spaces or the minute changes.
-  pageModel(now, ctx, slot, on) {
-    const sig = ctx.spaces.map((s) => `${s.id}|${s.name}|${s.folder}|${s.machine ?? ""}`).join(";");
-    const key = [slot.ledger, this.period, this.provider, this.group, slot.names, ctx.home, ctx.machine, sig, on ?? "", Math.floor(now / 60000)];
+  // so they are kept until the ledger, Period, Provider, Group, the spaces or the day changes.
+  pageModel(now, ctx, slot, on, sig) {
+    const nowDate = new Date(now);
+    const key = [slot.ledger, this.period, this.provider, this.group, slot.names, ctx.home, ctx.machine, sig, on ?? "", dayKey(nowDate)];
     if (this.pmKey?.every((k, i) => k === key[i])) return this.pm;
-    const view = filterProvider(filterPeriod(slot.ledger, this.period, new Date(now)), this.provider);
+    const view = filterProvider(filterPeriod(slot.ledger, this.period, nowDate), this.provider);
+    const modelRows = groupBy(view, "model");
+    const shareSlice = (mode) => {
+      const byCost = mode === "cost";
+      const models = modelRows
+        .map((r) => ({ ...r, weight: byCost ? r.cost ?? 0 : tokenCount(r) }))
+        .filter((r) => r.weight > 0)
+        .sort((a, b) => b.weight - a.weight || String(a.label).localeCompare(String(b.label)));
+      return {
+        prov: shareByProvider(view, mode),
+        models,
+        total: models.reduce((a, r) => a + r.weight, 0),
+      };
+    };
     this.pmKey = key;
-    this.pm = { view, rows: groupBy(view, this.group, ctx), unpriced: unpricedModels(view) };
+    this.pm = {
+      view,
+      rows: groupBy(view, this.group, ctx),
+      unpriced: unpricedModels(view),
+      days: dailyByProvider(slot.ledger, nowDate, 30, this.provider),
+      tot: totals(view),
+      share: { tokens: shareSlice("tokens"), cost: shareSlice("cost") },
+    };
     return this.pm;
   }
 
@@ -215,10 +236,8 @@ export default class Usage extends View {
     const rows = pickWindows(wins, now, critical).filter((r) => show(r.agent)).sort((a, b) => rank(a.agent) - rank(b.agent)).map((r) => {
       const models = r.agent === "antigravity" ? agyModels(r.w.group) : undefined;
       const sh = shares(ledger, { provider: r.agent, from: r.w.start, to: Math.min(now, r.w.end), models }, ctx);
-      // An Antigravity group burns only its own models (burningNow has no model filter).
-      const own = models ? { ...ledger, sessions: Object.fromEntries(Object.entries(ledger?.sessions ?? {}).filter(([, s]) => models(s.model))) } : ledger;
       const cols = cumulative(ledger, r.w, ctx, now);
-      return { ...r, v: verdict(r.p, critical), sh, cols, pts: areaPoints(cols, r.w, now), dayCols: () => cumulative(ledger, r.w, ctx, now, dayCount(r.w)), burn: burningNow(own, r.agent, now, ctx, 1) };
+      return { ...r, v: verdict(r.p, critical), sh, cols, pts: areaPoints(cols, r.w, now), dayCols: () => cumulative(ledger, r.w, ctx, now, dayCount(r.w)), burn: burningNow(ledger, r.agent, now, ctx, 1, models) };
     });
     // One color per space across the page: spaces ranked by their summed share in the drawn windows.
     const weight = new Map();
@@ -246,14 +265,22 @@ export default class Usage extends View {
     return { now, rows, heads, cov, ranked, codexPlan: ledger?.limits?.codex?.plan ?? null };
   }
 
+  stabilizeSpaces() {
+    const raw = spaces();
+    const sig = spacesSig(raw);
+    if (sig !== this.spacesSig) { this.spacesSig = sig; this.stableSpaces = raw; }
+    return { spaces: this.stableSpaces, sig };
+  }
+
   render(_cx) {
     const t = theme();
     const now = Date.now();
     const on = onOf(shared("space-folders.machine"));
     const slot = slotOf(this.slots, on);
-    const ctx = { spaces: spaces(), home: on ? (slot.home ?? "") : home(), machine: on ?? "", names: slot.names };
-    const { view, rows, unpriced } = this.pageModel(now, ctx, slot, on);
-    const m = this.limitModel(now, ctx, slot, on);
+    const { spaces: spaceList, sig } = this.stabilizeSpaces();
+    const ctx = { spaces: spaceList, home: on ? (slot.home ?? "") : home(), machine: on ?? "", names: slot.names };
+    const { view, rows, unpriced, days, tot, share } = this.pageModel(now, ctx, slot, on, sig);
+    const m = this.limitModel(now, ctx, slot, on, sig);
     const lm = { ...m, colorOf: spaceColors(t, m.ranked) };
     return v_flex().id("usage-scroll").size_full().overflow_y_scroll().bg(t.background).text_color(t.foreground).text_size(13)
       .child(v_flex().p(16).gap(14).max_w(1100)
@@ -262,15 +289,16 @@ export default class Usage extends View {
         .when(lm.heads.length > 0, (el) => el.child(this.headlines(t, lm.heads)))
         .when(lm.rows.length > 0, (el) => el.child(this.timelines(t, lm)))
         .when(lm.rows.length > 0, (el) => el.child(this.curves(t, lm)))
-        .child(this.totalsRow(t, view))
+        .child(h_flex().gap(10).items_start()
+          .child(this.dailyCard(t, days, "tokens").w("50%").flex_none())
+          .child(this.dailyCard(t, days, "cost").flex_1().min_w(0)))
+        .child(this.periodBar(t))
+        .child(this.totalsRow(t, tot))
         .when(unpriced.length > 0, (el) => el.child(this.unpricedNote(t, unpriced)))
         .child(h_flex().gap(10).items_start()
-          .child(this.dailyCard(t, now, slot, "tokens").w("50%").flex_none())
-          .child(this.dailyCard(t, now, slot, "cost").flex_1().min_w(0)))
-        .child(h_flex().gap(10).items_start()
-          .child(this.shareCard(t, view, slot, "tokens").w("50%").flex_none())
-          .child(this.shareCard(t, view, slot, "cost").flex_1().min_w(0)))
-        .child(this.table(t, view, rows, now, ctx, slot))
+          .child(this.shareCard(t, share.tokens, slot, "tokens").w("50%").flex_none())
+          .child(this.shareCard(t, share.cost, slot, "cost").flex_1().min_w(0)))
+        .child(v_flex().gap(6).child(this.groupBar(t)).child(this.table(t, view, rows, now, ctx, slot)))
         .when(Boolean(lm.cov), (el) => el.child(this.coverageCard(t, lm.cov)))
         .when(Boolean(slot.ledger?.source), (el) => el.child(this.sourceLine(t, slot.ledger, ctx))));
   }
@@ -289,10 +317,6 @@ export default class Usage extends View {
     const status = slot.scanning ? "Scanning…" : `Scanned ${ago(slot.scanAt && slot.ledger ? slot.scanAt : 0)}`;
     return h_flex().gap(10).items_center().flex_wrap()
       .child(div().text_size(16).font_semibold().mr(6).child("Usage"))
-      .child(label(t, "Period"))
-      .child(segmented(t, "period", PERIODS, this.period, (v, c) => { this.period = v; c.notify(); }))
-      .child(label(t, "Group by"))
-      .child(segmented(t, "group", GROUPS, this.group, (v, c) => { this.group = v; c.notify(); }))
       .child(label(t, "Provider"))
       .child(segmented(t, "provider", providers.map((p) => ({ value: p, label: p === "all" ? "All" : providerLabel(p), dot: PROVIDER_COLORS[p] })), this.provider, (v, c) => { this.provider = v; c.notify(); }))
       .child(div().flex_1())
@@ -302,6 +326,18 @@ export default class Usage extends View {
         .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_click((_e, c) => { const m = onOf(shared("space-folders.machine")); this.refresh(c, true, slotOf(this.slots, m), m); }) // the machine at click time
         .child("Refresh"));
+  }
+
+  periodBar(t) {
+    return h_flex().gap(8).items_center().pt(6).border_t(1).border_color(t.border)
+      .child(label(t, "Period"))
+      .child(segmented(t, "period", PERIODS, this.period, (v, c) => { this.period = v; c.notify(); }));
+  }
+
+  groupBar(t) {
+    return h_flex().gap(8).items_center()
+      .child(label(t, "Group by"))
+      .child(segmented(t, "group", GROUPS, this.group, (v, c) => { this.group = v; c.notify(); }));
   }
 
   // One verdict line per agent with data, the number in the verdict color.
@@ -374,8 +410,7 @@ export default class Usage extends View {
     }));
   }
 
-  totalsRow(t, view) {
-    const s = totals(view);
+  totalsRow(t, s) {
     const by = (s.reasoningBy ?? []).filter((l) => this.provider === "all" || l === providerLabel(this.provider)); // providers stay in a filtered ledger
     const period = PERIODS.find((p) => p.value === this.period)?.label ?? this.period;
     const cell = (name, value, small, smallColor) => v_flex().flex_1().min_w(0).p(10).gap(2).rounded(8).border_1().border_color(t.border)
@@ -393,9 +428,8 @@ export default class Usage extends View {
 
   // The last 30 days (the provider filter applied), stacked by provider. mode "tokens" counts every agent;
   // mode "cost" keeps only priced models, so an unpriced agent never disappears from the token chart.
-  dailyCard(t, now, slot, mode) {
+  dailyCard(t, days, mode) {
     const byCost = mode === "cost";
-    const days = dailyByProvider(filterProvider(slot.ledger, this.provider), new Date(now));
     const val = (part) => (part ? (byCost ? part.cost ?? 0 : part.tokens) : 0);
     const fmt = (x) => (byCost ? fmtCost(x) : `${fmtTokens(x)} tok`);
     const fmtAxis = (x) => (x === 0 ? "0" : byCost ? `$${Number.isInteger(x) ? x : x.toFixed(2)}` : fmtTokens(x));
@@ -429,15 +463,10 @@ export default class Usage extends View {
   }
 
   // The period split by provider, then the top 6 models, in one mode: "tokens" (all agents) or "cost" (priced only).
-  shareCard(t, view, slot, mode) {
+  shareCard(t, data, slot, mode) {
     const period = PERIODS.find((p) => p.value === this.period)?.label ?? this.period;
     const byCost = mode === "cost";
-    const prov = shareByProvider(view, mode);
-    const models = groupBy(view, "model")
-      .map((r) => ({ ...r, weight: byCost ? r.cost ?? 0 : tokenCount(r) }))
-      .filter((r) => r.weight > 0)
-      .sort((a, b) => b.weight - a.weight || String(a.label).localeCompare(String(b.label)));
-    const total = models.reduce((a, r) => a + r.weight, 0);
+    const { prov, models, total } = data;
     const box = card(t)
       .child(cardTitle(t, byCost ? "Cost share" : "Token share", byCost ? `${period} · priced models only` : period))
       .child(shareBar(t, prov.map((r) => ({ color: PROVIDER_COLORS[r.provider] ?? t.muted, share: r.share }))));
@@ -462,6 +491,9 @@ export default class Usage extends View {
     const rows = all.slice(0, ROW_CAP); // every row is ~10 elements; an unbounded sessions table outlives the render budget ("interrupted")
     const na = []; // agents without data are listed in the Coverage card, not as empty table rows
     const provCell = (p) => h_flex().gap(6).items_center().child(square(PROVIDER_COLORS[p] ?? t.muted, 8, 3)).child(providerLabel(p));
+    const rowProvCell = (r) => r.providers?.length > 1
+      ? h_flex().gap(4).items_center().children(r.providers.map((p) => square(PROVIDER_COLORS[p] ?? t.muted, 8, 3))).child(div().text_color(t.muted).child("Mixed"))
+      : provCell(r.provider ?? r.providers?.[0]);
     const out = v_flex().rounded(10).border_1().border_color(t.border).overflow_hidden();
     if (skills) {
       const line = (id, cells, { head = false } = {}) => h_flex().id(id).h(28).px(8).gap(8).items_center().border_b(1).border_color(t.border)
@@ -491,7 +523,7 @@ export default class Usage extends View {
       };
       out.child(line("usage-head", ["Provider", "Name", "Model", "Input", "Output", "Cache", "Est. cost"], { head: true }));
       rows.forEach((r, i) => out.child(line(`row-${i}`, [
-        provCell(r.provider),
+        rowProvCell(r),
         nameCell(r),
         this.group === "session" ? r.model ?? "" : "",
         fmtTokens(r.in),

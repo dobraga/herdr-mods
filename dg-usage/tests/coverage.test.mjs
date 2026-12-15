@@ -51,3 +51,45 @@ test("coverage: partial and n/a cells always carry a reason", () => {
   expect(coverage(LEDGER, { opencode: { ok: opencodeHasLimits({ go: {} }) } }).rows[3].cells.limits).toMatchObject({ level: "full", text: "status bar" });
   expect(coverage({}, {})).toEqual({ rows: [], notes: [] });
 });
+
+test("coverage: single pass over ledger sessions", () => {
+  let reads = 0;
+  const sessionsData = {
+    a: { provider: "claude", model: "claude-opus-5-5" },
+    b: { provider: "claude", model: "claude-sonnet-5-5" },
+    c: { provider: "codex", model: "gpt-5.3-codex" },
+    d: { provider: "antigravity", model: "unknown" },
+  };
+  const makeLedger = (providers) => ({
+    days: LEDGER.days,
+    providers,
+    get sessions() {
+      reads += 1;
+      return sessionsData;
+    },
+  });
+
+  // 0 reads when no provider is "ok"
+  const naLedger = makeLedger({
+    claude: { status: "n/a", reason: "none" },
+    codex: { status: "n/a", reason: "none" },
+  });
+  coverage(naLedger, {});
+  expect(reads).toBe(0);
+
+  // 1 read even when 3 providers are "ok"
+  const okLedger = makeLedger({
+    claude: { status: "ok", reports: {}, cost: "estimate" },
+    codex: { status: "ok", reports: {}, cost: "estimate" },
+    antigravity: { status: "ok", reports: {}, cost: "estimate" },
+  });
+  const { rows } = coverage(okLedger, {});
+  expect(reads).toBe(1);
+  const by = Object.fromEntries(rows.map((r) => [r.provider, r]));
+  expect(by.claude.cells.perSession.text).toBe("2 sessions");
+  expect(by.claude.cells.model.text).toBe("2 models");
+  expect(by.codex.cells.perSession.text).toBe("1 sessions");
+  expect(by.codex.cells.model.text).toBe("1 models");
+  expect(by.antigravity.cells.perSession.text).toBe("1 sessions");
+  expect(by.antigravity.cells.model.text).toBe("1 models");
+});

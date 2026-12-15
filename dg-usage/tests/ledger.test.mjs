@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { filterPeriod, filterProvider, groupBy, totals, dailyBars, dailyByProvider, shareByProvider, unpricedModels, tokenCount, spaceOfCwd, fmtTokens, fmtCost, naProviders, lastDays, dayKey } from "../mods/dg-usage/ledger.js";
+import { filterPeriod, filterProvider, groupBy, totals, dailyBars, dailyByProvider, shareByProvider, unpricedModels, tokenCount, spaceOfCwd, spaceLabel, fmtTokens, fmtCost, naProviders, lastDays, dayKey } from "../mods/dg-usage/ledger.js";
 
 // Local dates relative to "now", so the test holds in any time zone.
 const NOW = new Date(2026, 11, 10, 15, 0, 0);
@@ -221,4 +221,62 @@ test("spaceOfCwd: spaces of the chosen machine only, its home for an empty folde
   expect(spaceOfCwd("/w/api/x", [spaces[1]], "", "")).toBe(null);
   expect(spaceOfCwd("/r/home/p", spaces, "/r/home", "pc")?.id).toBe("rhome");
   expect(spaceOfCwd("/r/home/p", spaces, "", "pc")).toBe(null);
+});
+
+test("dailyByProvider: provider filter reads only days", () => {
+  const l = {
+    days: {
+      [D0]: { a: { provider: "claude", ...t(10, 5, 0, 1, 2) }, "codex:g": { provider: "codex", model: "g", ...t(3, 1, 0, 0, null) } },
+      [D9]: { a: { provider: "claude", ...t(1, 1, 0, 0, 0.5) } },
+    },
+    get sessions() {
+      throw new Error("sessions should not be read");
+    },
+  };
+  const claude = dailyByProvider(l, NOW, 30, "claude");
+  expect(claude[29]).toEqual({ date: D0, parts: { claude: { cost: 2, tokens: 16 } }, cost: 2, tokens: 16 });
+  expect(claude[20]).toEqual({ date: D9, parts: { claude: { cost: 0.5, tokens: 2 } }, cost: 0.5, tokens: 2 });
+  const codex = dailyByProvider(l, NOW, 30, "codex");
+  expect(codex[29]).toEqual({ date: D0, parts: { codex: { cost: null, tokens: 4 } }, cost: null, tokens: 4 });
+  expect(codex[20]).toEqual({ date: D9, parts: {}, cost: null, tokens: 0 });
+  expect(dailyByProvider(l, NOW, 30, "all")[29].tokens).toBe(20);
+});
+
+test("spaceOfCwd: unnamed space uses folder basename and prefers named on tie", () => {
+  const unnamed = { id: "u", name: "Magalhães & Bastos", named: false, folder: "/home/me/src/herdr-mods", machine: null };
+  const named = { id: "n", name: "Custom Name", named: true, folder: "/home/me/src/herdr-mods", machine: null };
+  expect(spaceLabel(null)).toBe("Other");
+  expect(spaceLabel(unnamed)).toBe("herdr-mods");
+  expect(spaceLabel({ id: "uh", name: "Live Title", named: false, folder: "" }, "/home/me")).toBe("me");
+  expect(spaceLabel({ id: "ue", name: "Fallback", named: false, folder: "" }, "")).toBe("Fallback");
+  expect(spaceLabel({ id: "un", name: "Legacy", folder: "/home/me/src/x" })).toBe("Legacy");
+
+  expect(spaceOfCwd("/home/me/src/herdr-mods/sub", [unnamed])?.name).toBe("herdr-mods");
+  // Named space wins tie even when unnamed space appears first
+  expect(spaceOfCwd("/home/me/src/herdr-mods/sub", [unnamed, named])?.id).toBe("n");
+  expect(spaceOfCwd("/home/me/src/herdr-mods/sub", [unnamed, named])?.name).toBe("Custom Name");
+  expect(spaceOfCwd("/home/me/src/herdr-mods/sub", [named, unnamed])?.id).toBe("n");
+});
+
+test("groupBy space: multi-provider space reports providers list and null provider", () => {
+  const spaces = [
+    { id: "sp-mix", name: "Live Title", named: false, folder: "/home/me/src/herdr-mods", machine: null },
+    { id: "sp-one", name: "api", named: true, folder: "/home/me/src/api", machine: null },
+  ];
+  const l = {
+    sessions: {
+      s1: { provider: "antigravity", cwd: "/home/me/src/herdr-mods", ...t(10, 5, 0, 0, 1.0) },
+      s2: { provider: "claude", cwd: "/home/me/src/herdr-mods/sub", ...t(20, 10, 0, 0, 2.0) },
+      s3: { provider: "custom", cwd: "/home/me/src/herdr-mods", ...t(1, 1, 0, 0, 0.1) },
+      s4: { provider: "codex", cwd: "/home/me/src/api", ...t(5, 5, 0, 0, 0.5) },
+    },
+  };
+  const rows = groupBy(l, "space", { spaces });
+  const mix = rows.find((r) => r.key === "sp-mix");
+  const one = rows.find((r) => r.key === "sp-one");
+  expect(mix.label).toBe("herdr-mods");
+  expect(mix.provider).toBe(null);
+  expect(mix.providers).toEqual(["claude", "antigravity", "custom"]);
+  expect(one.provider).toBe("codex");
+  expect(one.providers).toEqual(["codex"]);
 });

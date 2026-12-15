@@ -20,6 +20,11 @@ export const GROUPS = [
 ];
 export const PROVIDER_LABEL = { claude: "Claude", codex: "Codex", opencode: "OpenCode", antigravity: "Antigravity" };
 export const providerLabel = (p) => PROVIDER_LABEL[p] ?? String(p ?? "");
+const PROVIDER_ORDER = Object.keys(PROVIDER_LABEL);
+const providerRank = (p) => {
+  const i = PROVIDER_ORDER.indexOf(p);
+  return i < 0 ? 99 : i;
+};
 
 export const PROVIDER_COLORS = { claude: "#e27d60", codex: "#5a9bff", opencode: "#5cc08a", antigravity: "#b08cf0" };
 
@@ -113,13 +118,14 @@ export function totals(ledger) {
 
 /** The last `n` days oldest first: {date, parts: {provider: {cost, tokens}}, cost, tokens}; cost null when nothing on the day is priced.
  *  tokens = in + out + cache write, like dailyBars. */
-export function dailyByProvider(ledger, now = new Date(), n = 30) {
+export function dailyByProvider(ledger, now = new Date(), n = 30, provider = "all") {
   return lastDays(n, now).map((date) => {
     const parts = {};
     let cost = null;
     let tokens = 0;
     for (const v of Object.values(ledger?.days?.[date] ?? {})) {
       const p = v.provider ?? "claude";
+      if (provider && provider !== "all" && p !== provider) continue;
       const t = tokenCount(v);
       const part = (parts[p] ??= { cost: null, tokens: 0 });
       part.tokens += t;
@@ -172,7 +178,16 @@ export function dailyBars(ledger, now = new Date(), n = 30) {
   });
 }
 
-/** The space whose folder holds `cwd` (longest folder wins, on a path boundary); only spaces of `machine` ("" = this computer).
+const base = (p) => String(p ?? "").split("/").filter(Boolean).pop() ?? "";
+
+/** Display label for a space: unnamed spaces use their folder basename (falling back to home), named spaces keep their name. */
+export function spaceLabel(s, home = "") {
+  if (!s) return "Other";
+  if (s.named === false) return base(s.folder || home) || s.name || "Other";
+  return s.name || base(s.folder || home) || "Other";
+}
+
+/** The space whose folder holds `cwd` (longest folder wins, on a path boundary, preferring named spaces on ties); only spaces of `machine` ("" = this computer).
  *  An empty folder means the home folder of that machine. Null when none matches. */
 export function spaceOfCwd(cwd, spaces, home = "", machine = "") {
   if (!cwd) return null;
@@ -197,15 +212,18 @@ export function spaceOfCwd(cwd, spaces, home = "", machine = "") {
   let bestLen = -1;
   for (const { s, folder } of c.folders) {
     if (cwd !== folder && !cwd.startsWith(folder + "/")) continue;
-    if (folder.length > bestLen) { best = s; bestLen = folder.length; }
+    if (folder.length > bestLen || (folder.length === bestLen && s.named === true && best?.named !== true)) {
+      best = s;
+      bestLen = folder.length;
+    }
   }
-  c.hits.set(cwd, best);
-  return best;
+  const result = best ? { ...best, name: spaceLabel(best, home) } : null;
+  c.hits.set(cwd, result);
+  return result;
 }
 const spaceCache = new WeakMap();
 const EMPTY = [];
 
-const base = (p) => String(p ?? "").split("/").filter(Boolean).pop() ?? "";
 const sortRows = (rows) => rows.sort((a, b) => (b.cost ?? -1) - (a.cost ?? -1) || b.in + b.out - (a.in + a.out) || String(a.label).localeCompare(String(b.label)));
 
 /**
@@ -241,10 +259,19 @@ export function groupBy(ledger, kind, ctx = {}) {
       Object.assign(rows.get(id), { model: s.model ?? null, title: s.title ?? null, last: s.last ?? null });
     } else {
       const sp = spaceOfCwd(s.cwd, ctx.spaces, ctx.home, ctx.machine);
-      into(sp ? sp.id : "other", sp ? sp.name : "Other", p, s);
+      const key = sp ? sp.id : "other";
+      into(key, sp ? sp.name : "Other", p, s);
+      (rows.get(key)._provs ??= new Set()).add(p);
     }
   }
-  return sortRows([...rows.values()].map((r) => ({ ...r, cache: r.cacheRead + r.cacheWrite })));
+  return sortRows(
+    [...rows.values()].map((r) => {
+      if (kind !== "space") return { ...r, cache: r.cacheRead + r.cacheWrite };
+      const providers = [...(r._provs ?? [])].sort((a, b) => providerRank(a) - providerRank(b) || a.localeCompare(b));
+      const { _provs, ...rest } = r;
+      return { ...rest, cache: r.cacheRead + r.cacheWrite, providers, provider: providers.length === 1 ? providers[0] : null };
+    }),
+  );
 }
 
 /** Providers without token data: [{provider, label, reason}], for the "n/a" rows. */

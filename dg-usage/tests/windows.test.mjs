@@ -262,3 +262,28 @@ test("areaPoints: stacked bands from the window start, projection from now to th
   expect(empty.bands.map((b) => b.name)).toEqual([NOT_LOCAL]);
   expect(areaPoints([{ t: 1, at: 1, parts: null, total: 5, future: true, even: 100 }], w, NOW).bands).toEqual([]);
 });
+
+test("burningNow: models filter", () => {
+  const h = (i) => hk(NOW - i * H);
+  const ledger = {
+    sessions: {
+      g: sess("antigravity", "/w/api", "gemini-4-hydrogen", [[h(0), bucket(4)]]),
+      c: sess("antigravity", "/w/web", "claude-opus-5-5", [[h(0), bucket(3)]]),
+    },
+  };
+  expect(burningNow(ledger, "antigravity", NOW + 30 * 60000, ctx, 1, agyModels("Gemini Models")).map((x) => x.space)).toEqual(["api"]);
+  expect(burningNow(ledger, "antigravity", NOW + 30 * 60000, ctx, 1, agyModels("Claude and GPT models")).map((x) => x.space)).toEqual(["web"]);
+  expect(burningNow(ledger, "antigravity", NOW + 30 * 60000, ctx, 1).map((x) => x.space)).toEqual(["api", "web"]);
+});
+
+test("shares: unnamed space attributes to folder basename", () => {
+  const h = (i) => hk(NOW - i * H);
+  const spaces = [{ id: "u", name: "Magalhães & Bastos", named: false, folder: "/w/herdr-mods", machine: null }];
+  const ledger = {
+    sessions: {
+      s1: sess("claude", "/w/herdr-mods/sub", "m", [[h(1), bucket(5)]]),
+    },
+  };
+  const res = shares(ledger, { provider: "claude", from: NOW - 6 * H, to: NOW }, { spaces, home: "/home/me", machine: "" });
+  expect(res.map((x) => x.space)).toEqual(["herdr-mods"]);
+});

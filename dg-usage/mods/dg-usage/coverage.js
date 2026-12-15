@@ -25,7 +25,28 @@ const none = (why) => cell("none", "–", why || "no data");
 export function coverage(ledger, limits = {}) {
   const rows = [];
   const notes = [];
-  for (const [provider, info] of Object.entries(ledger?.providers ?? {})) {
+  const providers = Object.entries(ledger?.providers ?? {});
+  const sessionCount = new Map();
+  const modelsBy = new Map();
+  const addModel = (p, m) => {
+    if (!m || m === "unknown") return;
+    let set = modelsBy.get(p);
+    if (!set) modelsBy.set(p, (set = new Set()));
+    set.add(m);
+  };
+  if (providers.some(([, info]) => info?.status === "ok")) {
+    for (const s of Object.values(ledger?.sessions ?? {})) {
+      const p = s.provider ?? "claude";
+      sessionCount.set(p, (sessionCount.get(p) ?? 0) + 1);
+      addModel(p, s.model);
+    }
+    for (const m of Object.values(ledger?.days ?? {})) {
+      for (const [k, v] of Object.entries(m)) {
+        addModel(v.provider ?? "claude", v.model ?? k);
+      }
+    }
+  }
+  for (const [provider, info] of providers) {
     const label = providerLabel(provider);
     const lim = limits[provider] ?? (provider === "codex" ? { ok: !!ledger?.limits?.codex?.windows?.length } : { ok: false });
     const limitsCell = lim.ok ? cell("full", LIMIT_TEXT[provider] ?? "limits") : none(lim.why ?? LIMIT_WHY[provider] ?? "no limits source");
@@ -36,12 +57,8 @@ export function coverage(ledger, limits = {}) {
       const why = info?.reason ?? "no data";
       cells = { tokens: none(why), cost: none(why), model: none(why), perSession: none(why), limits: limitsCell };
     } else {
-      const sessions = Object.values(ledger?.sessions ?? {}).filter((s) => (s.provider ?? "claude") === provider);
-      const models = new Set();
-      for (const m of Object.values(ledger?.days ?? {})) {
-        for (const [k, v] of Object.entries(m)) if ((v.provider ?? "claude") === provider && (v.model ?? k) !== "unknown") models.add(v.model ?? k);
-      }
-      for (const s of sessions) if (s.model && s.model !== "unknown") models.add(s.model);
+      const nModels = modelsBy.get(provider)?.size ?? 0;
+      const nSessions = sessionCount.get(provider) ?? 0;
       const reasoning = !!info.reports?.reasoning;
       const unpriced = info.unpriced ?? [];
       cells = {
@@ -49,8 +66,8 @@ export function coverage(ledger, limits = {}) {
         cost: !info.cost
           ? none("no cost source")
           : cell(unpriced.length ? "partial" : "full", info.cost === "estimate" ? "est." : info.cost, unpriced.length ? `unpriced: ${unpriced.slice(0, 3).join(", ")}` : ""),
-        model: models.size ? cell("full", `${models.size} models`) : none("no model names in the logs"),
-        perSession: sessions.length ? cell("full", `${sessions.length} sessions`) : none("no sessions in the kept days"),
+        model: nModels ? cell("full", `${nModels} models`) : none("no model names in the logs"),
+        perSession: nSessions ? cell("full", `${nSessions} sessions`) : none("no sessions in the kept days"),
         limits: limitsCell,
       };
     }

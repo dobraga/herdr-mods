@@ -6,6 +6,7 @@ export const CHUNK = 12288;
 export const STAGE_DIR = ".cache/herdr-mods";
 export const PY = 'cd "$HOME" || exit 1; command -v python3 >/dev/null 2>&1 || { echo "python3 is not installed there" >&2; exit 127; }; f=$1; shift; exec python3 "$f" "$@"';
 export const TASKS = 'b=$(command -v herdr-tasks 2>/dev/null) || b="$HOME/.local/bin/herdr-tasks"; [ -x "$b" ] || { echo "herdr-tasks is not installed there" >&2; exit 127; }; exec "$b" "$@"';
+export const AGY = 'b=$(command -v agy 2>/dev/null || true); [ -x "$b" ] || b="$HOME/.local/bin/agy"; [ -x "$b" ] || b="$HOME/.gemini/antigravity-cli/bin/agy"; [ -x "$b" ] || { echo "agy is not installed there" >&2; exit 127; }; exec "$b" "$@"';
 
 const first = (s) => String(s ?? "").trim().split("\n")[0];
 
@@ -85,3 +86,4 @@ export async function pythonRunner(exec, readTextFile, on, localPath, cache = {}
 }
 
 export const tasksOn = (exec, on, args, opts = {}) => sh(exec, on, TASKS, args, opts);
+export const agyOn = (exec, on, args, opts = {}) => (onOf(on) ? sh(exec, on, AGY, args, opts) : exec("agy", args, opts));

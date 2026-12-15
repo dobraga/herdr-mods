@@ -33,7 +33,7 @@ import { resolveFocusedAgent } from "./agent-focus.js";
 import { readStats, readDetail, readDiskBytes, readDiskTop, pushHist, fmtRate, pollDelay, sampleFailed } from "./sysstats.js";
 import { sysCard, pillPct, systemItems, ui } from "./sys-card.js";
 import { machineOn, machineEnv, agentsOn, forgeStale, forgeFailure } from "./machine-env.js";
-import { pythonRunner, readOn } from "./machine-io.js";
+import { pythonRunner, readOn, agyOn } from "./machine-io.js";
 import { SEGMENTS, describe } from "./segments/index.js";
 import usageSeg from "./segments/usage.js";
 import { buildSignals, DISK_SAMPLE_MS } from "./signals.js";
@@ -179,7 +179,7 @@ async function readAgyCache(on) {
 
 async function fetchAgyUsage(on) {
   try {
-    const res = await exec("agy", ["-p", "/usage", "--output-format", "json"], on ? { timeout: 25000, on } : { timeout: 25000 });
+    const res = await agyOn(exec, on, ["-p", "/usage", "--output-format", "json"], { timeout: 25000 });
     if (res.code === 127 || /not found|ENOENT|no such file/i.test(res.stderr ?? "")) return null; // not installed: hide
     if (res.code !== 0) return { error: res.stderr?.trim() || "agy /usage failed" };
     const parsed = JSON.parse(res.stdout);

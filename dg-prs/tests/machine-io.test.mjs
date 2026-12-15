@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import {
-  CHUNK, STAGE_DIR, PY, TASKS, onOf, fnv1a, chunks, readOn, writeOn, stageOn, stagedName, pythonRunner, tasksOn,
+  CHUNK, STAGE_DIR, PY, TASKS, AGY, onOf, fnv1a, chunks, readOn, writeOn, stageOn, stagedName, pythonRunner, tasksOn, agyOn,
 } from "../mods/dg-prs/machine-io.js";
 
 const fake = (answers = []) => {
@@ -111,4 +111,64 @@ test("tasksOn", async () => {
   const { exec, calls } = fake();
   await tasksOn(exec, "vps", ["ls"]);
   expect(calls[0]).toEqual({ cmd: "sh", args: ["-c", TASKS, "sh", "ls"], opts: { on: "vps" } });
+});
+
+test("agyOn: direct exec locally, sh wrapper on remote", async () => {
+  const local = fake();
+  await agyOn(local.exec, null, ["usage", "--json"], { timeout: 5000 });
+  expect(local.calls[0]).toEqual({ cmd: "agy", args: ["usage", "--json"], opts: { timeout: 5000 } });
+
+  const remote = fake();
+  await agyOn(remote.exec, "vps", ["-p", "/usage"], { timeout: 25000 });
+  expect(remote.calls[0]).toEqual({ cmd: "sh", args: ["-c", AGY, "sh", "-p", "/usage"], opts: { timeout: 25000, on: "vps" } });
+});
+
+test("AGY wrapper: resolves PATH, ~/.local/bin, ~/.gemini/antigravity-cli/bin, else 127", () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, chmodSync, rmSync } = require("node:fs");
+  const { join } = require("node:path");
+  const { tmpdir } = require("node:os");
+  const { spawnSync } = require("node:child_process");
+
+  const root = mkdtempSync(join(tmpdir(), "agy-wrapper-"));
+  try {
+    const run = (home, pathEnv) =>
+      spawnSync("sh", ["-c", AGY, "sh", "--arg", "val"], {
+        env: { HOME: home, PATH: pathEnv },
+        encoding: "utf8",
+      });
+
+    const mkBin = (dir, label) => {
+      mkdirSync(dir, { recursive: true });
+      const p = join(dir, "agy");
+      writeFileSync(p, `#!/bin/sh\nprintf '%s:%s' '${label}' "$*"\n`);
+      chmodSync(p, 0o755);
+      return p;
+    };
+
+    const emptyHome = join(root, "empty");
+    mkdirSync(emptyHome, { recursive: true });
+    const miss = run(emptyHome, "/bin:/usr/bin");
+    expect(miss.status).toBe(127);
+
+    const gemHome = join(root, "gem");
+    mkBin(join(gemHome, ".gemini/antigravity-cli/bin"), "gem");
+    const rGem = run(gemHome, "/bin:/usr/bin");
+    expect(rGem.status).toBe(0);
+    expect(rGem.stdout).toBe("gem:--arg val");
+
+    const localHome = join(root, "local");
+    mkBin(join(localHome, ".gemini/antigravity-cli/bin"), "gem");
+    mkBin(join(localHome, ".local/bin"), "local");
+    const rLocal = run(localHome, "/bin:/usr/bin");
+    expect(rLocal.status).toBe(0);
+    expect(rLocal.stdout).toBe("local:--arg val");
+
+    const pathDir = join(root, "pathbin");
+    mkBin(pathDir, "path");
+    const rPath = run(localHome, `${pathDir}:/bin:/usr/bin`);
+    expect(rPath.status).toBe(0);
+    expect(rPath.stdout).toBe("path:--arg val");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
