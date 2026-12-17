@@ -7,6 +7,7 @@ import { panel, surface } from "./look.js";
 import { onMachine, nativeOn } from "./machine.js";
 import { readOn } from "./machine-io.js";
 import { liveAlerts, attentionOf } from "./alerts.js";
+import { withShells } from "./busy.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -229,7 +230,7 @@ export default class Agents extends View {
   // Publishes every undismissed alert card as shared("agents.alerts") = {cards, more: 0} for the Inbox to draw, from
   // shared("status.signals") and the agents' state ages. Called by render and by a timer, so it also runs while hidden.
   publishAlerts(now) {
-    const all = agents();
+    const all = withShells(agents(), shared("tabs.busyShells"));
     this.track(all, now);
     const sel = shared("space-folders.machine");
     const onList = onMachine(all, sel);
@@ -392,7 +393,7 @@ export default class Agents extends View {
   render(cx) {
     const t = theme();
     const collapsed = narrow();
-    let list = agents();
+    let list = withShells(agents(), shared("tabs.busyShells"));
     this.listed = new Map(list.map((a) => [a.address, a.status]));
     const all = this.withNative(terminals());
     this.migratePins(all);

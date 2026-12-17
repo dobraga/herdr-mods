@@ -22,7 +22,7 @@ A full-height column (`size_full`) drawn by look.js `panel(t, { part: "bottom" }
 
 ## How it behaves
 
-Status looks (per agent, from `agents()`):
+Status looks (per agent, from `agents()` with `withShells(agents(), shared("tabs.busyShells"))` from `busy.js`; an idle/done agent whose terminal has a running background shell count from `dg-tabs` becomes working, blocked stays blocked):
 - **working:** a 10px spinner (900ms spin, `t.working`) pinned at the bottom-right corner of the agent icon (offset -4px). If the program has no icon, a 12px spinner in the status slot at right.
 - **blocked:** a "Needs you" pill (`t.blocked` at 15% fill, 10.5px semibold) at right. Under a "Needs you" header (Priority mode, not pinned) it shortens to a 14px square with `!`.
 - **done:** a 7px dot in `t.done` at the icon's bottom-right (offset -2px) with a 1px ring matching the row background. With no icon it shows as a dot at right.
@@ -44,13 +44,13 @@ Clicks:
 
 ## Built from
 
-Files: `main.js` (one `View` class, default export), `mod.json` = `{ "place": "none", "title": "Agents" }`. Also ships `jsconfig.json` and `gpui-kit.d.ts` for editor typing only (not needed at run time). No `props` roles.
+Files: `main.js` (one `View` class, default export), `busy.js` (pure: `busyStatus`, `withShells`, tested in `tests/busy.test.mjs`), `mod.json` = `{ "place": "none", "title": "Agents" }`. Also ships `jsconfig.json` and `gpui-kit.d.ts` for editor typing only (not needed at run time). No `props` roles.
 
 Imports: `gpui-kit` (`View, div, image, svg`), `gpui-base` (`v_flex, h_flex`), `herdr` (`agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout`).
 
 Herdr commands via `run`: `pane.focus`, `terminal.peek`, `terminal.pin`, `layout.resize`.
 
-`shared()` keys: `sidebar.width`, `sidebar.collapsed` (written for older mods; the rail is detected from the sidebar's width). Written: `agents.alerts` = `{cards, more}` (above) and `agents.attention` = `{blocked, done, count}` (from the pure `attentionOf(rows)` in `alerts.js`, published by `publishAlerts` before the alerts early return, only when it changed). Reads `status.signals` (from dg-status-bar) and `space-folders.machine` (from dg-spaces): a string keeps only that machine's agents (`""` = this computer); `null` or unset shows all. Local storage: `changed` (each agent's last state and timestamp, pruned after 30 days) `alerts.dismissed` (dismissed alert keys) and `pins` (legacy pending pins, migrated to `terminal.pin`). Native sub-agents come from the chosen machine's `~/.claude/herdr-subagents/index.json`, read through `machine-io.js` (`readOn`, at most every 10 s on a remote) and keyed `<machine>/<terminal>`; the viewer is this computer's, so on a remote a click focuses the parent terminal.
+`shared()` keys: `sidebar.width`, `sidebar.collapsed` (written for older mods; the rail is detected from the sidebar's width). Written: `agents.alerts` = `{cards, more}` (above) and `agents.attention` = `{blocked, done, count}` (from the pure `attentionOf(rows)` in `alerts.js`, published by `publishAlerts` before the alerts early return, only when it changed). Reads `status.signals` (from dg-status-bar), `space-folders.machine` (from dg-spaces): a string keeps only that machine's agents (`""` = this computer); `null` or unset shows all; and `tabs.busyShells` (from dg-tabs, optional: `{terminalAddress: runningShellCount}` overlays idle/done agents in `publishAlerts` and `render` as working). Local storage: `changed` (each agent's last state and timestamp, pruned after 30 days) `alerts.dismissed` (dismissed alert keys) and `pins` (legacy pending pins, migrated to `terminal.pin`). Native sub-agents come from the chosen machine's `~/.claude/herdr-subagents/index.json`, read through `machine-io.js` (`readOn`, at most every 10 s on a remote) and keyed `<machine>/<terminal>`; the viewer is this computer's, so on a remote a click focuses the parent terminal.
 
 Shipped assets used: `mods/workspace-chrome/{clock,layers,check,spinner,chevron-down,chevron-right,pin,pin-off}.svg` (sizes 10 to 14px). Agent icons come from `program.icon` of each agent (an SVG tinted to the text color if `program.tint`, otherwise an image). No art of its own.
 

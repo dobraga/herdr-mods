@@ -36,6 +36,7 @@ Status (per space, per folder, per tab):
 - **working:** an 11px spinner (`t.working`, 900ms) on the space row, 10px on a tab icon; a folded folder shows it only when nothing in it is blocked or done.
 - **idle:** nothing is drawn.
 - Folded folders show the sum of blocked/done in their contents on the header.
+- Background shells (OpenCode/AGY): reads `shared("tabs.busyShells")` from `dg-tabs` (`{terminalAddress: runningShellCount}`); `busy.js` `busyStatus(status, shells)` lifts idle/done (or no status) to working while a shell runs, leaving blocked alone. `effPaneStatus` / `effTabStatus` / `effSpaceStatus` apply it to agent status maps (`this.blocked`, `this.done`, `this.working`), tab rows, compact icon lines, split pane lines, space rows, folder/section counts, rail glyphs and profile dots; `effSpaceStatus` also derives a virtual worktree row's status from its effective tabs. Without `dg-tabs` the shared key is unset and the raw core statuses show.
 
 Clicks, keys, hovers:
 - Click a space row: `space.select`. Click a tab: `space.select` if needed, `tab.select`, and `pane.focus` for a pane of a split tab. Click a virtual worktree row: selects its first tab.
@@ -62,6 +63,7 @@ Files (all in `mods/dg-spaces/`):
 - `pins.js`: pure helpers for pinned spaces and sections: `readExtras`, `isPinned`, `pin`, `unpin`, `addSection`, `renameSection`, `toggleSection`, `moveSection`, `deleteSection`, `setFolderSection`, `sidebarOrder` (tests in `tests/pins.test.mjs`). Each takes a machine's folder data and returns a new one; none touches `of` or a folder's `folded`.
 - `machines.js`: pure helpers `machineChoices`, `showMachinePicker`, `pickMachine`, `profilesFor`, `machineSwitch`, `chipLabel`, `foldedView` (tests in `tests/machines.test.mjs`).
 - `look.js`: byte copy of dg-changes' shared look (`tile`, `iconButton`, `segmented`, `cardRow`, `emptyState`, `button`, `tag`), checked by `tests/look-copy.test.mjs`; never edit it here.
+- `busy.js`: pure `busyStatus(status, shells)` (tested in `tests/busy.test.mjs`): shells > 0 and status not blocked -> working.
 - `main.js` (~1800 lines): the `Spaces` view, folder and profile state, git cache, drag and drop, dialogs. Exports `rule`, `glyph`, `tone`.
 - `groups.js`: pure helpers `groupTabs`, `worktreesFirst`, `tabKey`, `leadCwd`; places a tab under the place of its own cwd (a git top, else the folder).
 - `icon-for.js`: picks a Material Icon Theme icon for a file name; `iconPath` returns `mods/dg-files/icons/<icon>.svg`.
@@ -81,7 +83,7 @@ Files read or written outside the mod folder:
 - `<appHome>/data/space-folders/settings.json` (read once, `{ "style": "tree" | "compact" }`).
 - Browser-style local storage keys `space-folders.profile`, `space-folders.machine`, `space-folders.profileByMachine`, `spaces.tabs.open`.
 
-`shared()` keys: writes `space-folders` (per machine, `""` is local), `space-folders.profile`, `space-folders.machine` (the picked machine, `""` for this computer, `null` while the machine switch is hidden: no filter), `space-folders.machinePick` (the popup's pick, cleared by the sidebar), `space-folders.branches` (`{spaceId: {machine, keys: ["<provider>:<owner>/<repo>::<branch>"]}}`, for dg-prs), `space-folders.new`, `space-folders.tabGroups` ({tabId: sidebarGroupId}, for the tab bar), `space.colors`, `forge.focusPrKey`, `forge.refreshReq`; reads `space-folders.settings` (`style`, `machineSwitch`; written by `dg-settings`), `space-folders.settings.folderFold` (same value, written by `dg-settings`), `space-folders.follow`, `forge.state` (`byBranch["<provider>:<owner>/<repo>::<branch>"]` with `number, title, ciState, reviewState, conflicts, key`), `file-view.slots` and `files-tabs.settings` (`materialIcons`).
+`shared()` keys: writes `space-folders` (per machine, `""` is local), `space-folders.profile`, `space-folders.machine` (the picked machine, `""` for this computer, `null` while the machine switch is hidden: no filter), `space-folders.machinePick` (the popup's pick, cleared by the sidebar), `space-folders.branches` (`{spaceId: {machine, keys: ["<provider>:<owner>/<repo>::<branch>"]}}`, for dg-prs), `space-folders.new`, `space-folders.tabGroups` ({tabId: sidebarGroupId}, for the tab bar), `space.colors`, `forge.focusPrKey`, `forge.refreshReq`; reads `space-folders.settings` (`style`, `machineSwitch`; written by `dg-settings`), `space-folders.settings.folderFold` (same value, written by `dg-settings`), `space-folders.follow`, `forge.state` (`byBranch["<provider>:<owner>/<repo>::<branch>"]` with `number, title, ciState, reviewState, conflicts, key`), `tabs.busyShells` (from dg-tabs, optional), `file-view.slots` and `files-tabs.settings` (`materialIcons`).
 
 Network access: none directly. The PR chips read `forge.state`, which another mod (`dg-prs`) fills from GitHub/Bitbucket; `git` may talk to nothing (reads refs only).
 

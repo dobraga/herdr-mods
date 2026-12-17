@@ -20,6 +20,7 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { spaces, focused, agents, machines, panes, run, openOverlay, closeOverlay, props, exec as hostExec, hc, theme, shared, setShared, watchFolder, window, layout, pickFolder, home, appHome, checking, nextCommand, readTextFile } from "herdr";
 import { limited } from "./exec-limit.js";
+import { busyStatus } from "./busy.js";
 const exec = limited(hostExec, { max: 4 });
 
 // Sidebar style from Settings > Spaces: "tree" (a header per worktree, split tabs one pane per line)
@@ -967,8 +968,8 @@ export default class Spaces extends View {
   // sums what needs you in its folders, as a folded folder does. `inside`: its folders' rows (not pinned).
   sectionHead(sec, machine, count, inside, t) {
     const folded = Boolean(sec.folded);
-    const blockedCount = folded ? inside.reduce((sum, r) => sum + (this.blocked?.get(r.w.id) ?? (r.w.status === "blocked" ? 1 : 0)), 0) : 0;
-    const doneCount = folded ? inside.reduce((sum, r) => sum + (this.done?.get(r.w.id) ?? (r.w.status === "done" ? 1 : 0)), 0) : 0;
+    const blockedCount = folded ? inside.reduce((sum, r) => sum + (this.blocked?.get(r.w.id) ?? (this.effSpaceStatus(r.w, r.items) === "blocked" ? 1 : 0)), 0) : 0;
+    const doneCount = folded ? inside.reduce((sum, r) => sum + (this.done?.get(r.w.id) ?? (this.effSpaceStatus(r.w, r.items) === "done" ? 1 : 0)), 0) : 0;
     return h_flex().id(`section-${sec.id}`).h(26).flex_none().pl(indent(null)).pr(8).gap(6).items_center().rounded(6).cursor_pointer()
       .text_size(11.5).font_medium().text_color(t.muted).hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { saveFolders(machine, toggleSection(folders(machine), sec.id)); cx.notify(); })
@@ -1005,7 +1006,7 @@ export default class Spaces extends View {
   }
 
   folderHead(f, n, machine, inside, t, collapsed) {
-    const status = URGENT.find((s) => inside.some((r) => r.w.status === s));
+    const status = URGENT.find((s) => inside.some((r) => this.effSpaceStatus(r.w, r.items) === s));
     // The folder holding the shown space stays open: the stored `folded` is kept but ignored, its chevron is dim and does nothing.
     const pinned = inside.some((r) => r.w.active);
     const folded = this.foldedNow(f, machine, pinned);
@@ -1049,10 +1050,10 @@ export default class Spaces extends View {
       .child(svg("mods/workspace-chrome/folder.svg").size(13).text_color("#ffffff"));
     if (collapsed) return head.justify_center().child(mark);
     const blockedCount = folded
-      ? inside.reduce((sum, r) => sum + (this.blocked?.get(r.w.id) ?? (r.w.status === "blocked" ? 1 : 0)), 0)
+      ? inside.reduce((sum, r) => sum + (this.blocked?.get(r.w.id) ?? (this.effSpaceStatus(r.w, r.items) === "blocked" ? 1 : 0)), 0)
       : 0;
     const doneCount = folded
-      ? inside.reduce((sum, r) => sum + (this.done?.get(r.w.id) ?? (r.w.status === "done" ? 1 : 0)), 0)
+      ? inside.reduce((sum, r) => sum + (this.done?.get(r.w.id) ?? (this.effSpaceStatus(r.w, r.items) === "done" ? 1 : 0)), 0)
       : 0;
     const projectRepos = new Map();
     for (const r of inside) {
@@ -1463,6 +1464,32 @@ export default class Spaces extends View {
       .when(Boolean(showAheadBehind && g && g.behind > 0), (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2193${g.behind}`)));
   }
 
+  effPaneStatus(pane) {
+    return busyStatus(pane?.status ?? null, ((this.shells ?? {})[pane?.terminal] ?? 0) > 0 ? 1 : 0);
+  }
+
+  effTabStatus(tab, panes = this.panes ?? []) {
+    if (!tab) return null;
+    const busy = panes.some((p) => p.tab === tab.id && p.terminal && ((this.shells ?? {})[p.terminal] ?? 0) > 0);
+    return busyStatus(tab.status ?? null, busy ? 1 : 0);
+  }
+
+  effSpaceStatus(w, items) {
+    if (!w) return null;
+    const blocked = this.blocked?.get(w.id) ?? 0;
+    const done = this.done?.get(w.id) ?? 0;
+    const working = this.working?.get(w.id) ?? 0;
+    if (blocked > 0) return "blocked";
+    if (done > 0) return "done";
+    if (working > 0) return "working";
+    const tabs = (items ?? w.tabs ?? []).map((x) => x.tab ?? x);
+    const sts = tabs.map((tb) => this.effTabStatus(tb));
+    if (sts.includes("blocked")) return "blocked";
+    if (sts.includes("done")) return "done";
+    if (sts.includes("working")) return "working";
+    return null;
+  }
+
   tabsShown(w) {
     // A worktree listed through its tabs (w.top) starts open: the tabs are all it has.
     return this.tabsOpen[w.id] ?? Boolean(w.active || w.top);
@@ -1510,7 +1537,7 @@ export default class Spaces extends View {
                 ? svg(prog.icon).size(12).flex_none().text_color(current && on ? t.foreground : t.muted)
                 : image(prog.icon).size(12).flex_none())
             : div().size(6).rounded(3).bg(t.dim);
-        const status = multi ? (pane?.status === "working" ? "working" : k === 0 ? tab.status : null) : tab.status;
+        const status = multi ? (this.effPaneStatus(pane) === "working" ? "working" : k === 0 ? this.effTabStatus(tab) : null) : this.effTabStatus(tab);
         const connector = multi ? "\u2503" : n === tabs.length - 1 ? "\u2514\u2500" : "\u251c\u2500";
         return h_flex()
           .id(multi ? `space-pane-${pane?.pane ?? k}` : `space-tab-${tab.id}`)
@@ -1596,10 +1623,12 @@ export default class Spaces extends View {
     };
     return lines.map((line, n) => {
       const current = !previewed() && line.some((e) => e.w.active && e.tab.active);
-      const blocked = line.some((e) => e.tab.status === "blocked");
-      const icons = line.map((e) => {
+      const states = line.map((e) => this.effTabStatus(e.tab));
+      const blocked = states.includes("blocked");
+      const icons = line.map((e, ei) => {
         const on = e.w.active && e.tab.active && !previewed();
-        const working = e.tab.status === "working" || ps.some((p) => p.tab === e.tab.id && p.status === "working");
+        const st = states[ei];
+        const working = st === "working" || (st !== "blocked" && st !== "done" && ps.some((p) => p.tab === e.tab.id && this.effPaneStatus(p) === "working"));
         return div().id(`space-ctab-${e.tab.id}`).relative().flex_none().p(3).rounded(4)
           .when(on, (el) => el.bg(t.selected))
           .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
@@ -1608,7 +1637,7 @@ export default class Spaces extends View {
           .on_click((_e, cx) => { cx.stop_propagation(); select(e); })
           .child(icon(e.lead, on))
           .when(working, (el) => el.child(div().absolute().right(-3).bottom(-3).child(svg("mods/workspace-chrome/spinner.svg").size(10).flex_none().text_color(t.working).spin(900))))
-          .when(e.tab.status === "done", (el) => el.child(div().absolute().right(-1).bottom(-1).size(7).rounded(4).bg(t.done).border(1).border_color(current ? t.selected : t.surface)));
+          .when(st === "done", (el) => el.child(div().absolute().right(-1).bottom(-1).size(7).rounded(4).bg(t.done).border(1).border_color(current ? t.selected : t.surface)));
       });
       return h_flex()
         .id(`space-cline-${w.id}-${n}`)
@@ -1639,8 +1668,9 @@ export default class Spaces extends View {
 
   row({ w, i, g, tree, folder, items, virtual }, t, bar = false) {
     const on = w.active && !previewed();
-    const blockedCount = this.blocked?.get(w.id) ?? (w.status === "blocked" ? 1 : 0);
-    const doneCount = this.done?.get(w.id) ?? (w.status === "done" ? 1 : 0);
+    const status = this.effSpaceStatus(w, items);
+    const blockedCount = this.blocked?.get(w.id) ?? (status === "blocked" ? 1 : 0);
+    const doneCount = this.done?.get(w.id) ?? (status === "done" ? 1 : 0);
     const tabs = items ?? w.tabs ?? [];
     const open = this.tabsShown(w);
     const folderName = folder ? (folders(w.machine ?? null).list.find((x) => x.id === folder)?.name ?? "") : "";
@@ -1709,13 +1739,14 @@ export default class Spaces extends View {
           .child(g || tree || w.named ? this.gitTail(g, tree, w, t, folderName, !folder || Boolean(tree), Boolean(tree && folder), on) : div().flex_1())
           .when(blockedCount > 0, (el) => el.child(blockedBadge(t, blockedCount)))
           .when(doneCount > 0, (el) => el.child(doneBadge(t, doneCount)))
-          .when(blockedCount === 0 && doneCount === 0 && w.status === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900)))
+          .when(blockedCount === 0 && doneCount === 0 && status === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900)))
           .when(tabs.length > 0, (el) => el.child(
             iconButton(t, `space-tabs-toggle-${w.id}`, WC + `chevron-${open ? "down" : "right"}.svg`, open ? "Hide tabs" : "Show tabs", (cx) => this.toggleTabs(w, cx), { size: 18 }))),
       );
   }
 
   compact({ w, i }, t) {
+    const status = this.effSpaceStatus(w);
     return h_flex()
       .id(`space-${w.id}`)
       .h(26)
@@ -1726,7 +1757,7 @@ export default class Spaces extends View {
       .hover((s) => s.bg(t.hover))
       .on_click(() => run("space.select", { id: w.id }))
       .child(div().text_color(w.active ? t.foreground : t.muted).child(String(i + 1)))
-      .child(div().text_color(tone(t, w.status)).child(glyph(w.status)));
+      .child(div().text_color(tone(t, status)).child(glyph(status)));
   }
 
   profileAlert(pid, sp, ps) {
@@ -1738,8 +1769,9 @@ export default class Spaces extends View {
       const fid = folderOf(s, f, ps);
       const p = fid ? (f.list.find((x) => x.id === fid)?.profile ?? null) : (f.spaceProfiles[localId(s)] ?? null);
       if (p !== pid) continue;
-      if (s.status === "blocked") return "blocked";
-      if (s.status === "done") urgent = "done";
+      const st = this.effSpaceStatus(s);
+      if (st === "blocked") return "blocked";
+      if (st === "done") urgent = "done";
     }
     return urgent;
   }
@@ -1763,6 +1795,8 @@ export default class Spaces extends View {
     const sp = spaces();
     const ps = panes();
     this.panes = ps;
+    const shells = shared("tabs.busyShells") ?? {};
+    this.shells = shells;
     // The machine switch: only with a machine besides this computer; chips or the dropdown by the setting
     // (machines.js machineSwitch). A chip calls pickMachine; the popup's pick comes back through shared
     // state. The shown machine is published (null: no filter) before follow-focus and the lists read it.
@@ -1801,12 +1835,16 @@ export default class Spaces extends View {
     }
     const blocked = new Map();
     const done = new Map();
+    const working = new Map();
     for (const a of agents()) {
-      if (a.status === "blocked") blocked.set(a.space, (blocked.get(a.space) ?? 0) + 1);
-      else if (a.status === "done") done.set(a.space, (done.get(a.space) ?? 0) + 1);
+      const st = busyStatus(a.status, (shells[a.address] ?? 0) > 0 ? 1 : 0);
+      if (st === "blocked") blocked.set(a.space, (blocked.get(a.space) ?? 0) + 1);
+      else if (st === "done") done.set(a.space, (done.get(a.space) ?? 0) + 1);
+      else if (st === "working") working.set(a.space, (working.get(a.space) ?? 0) + 1);
     }
     this.blocked = blocked;
     this.done = done;
+    this.working = working;
     const ids = new Set(sp.map(p => p.id));
     const kept = Object.fromEntries(Object.entries(shared("space.colors") ?? {}).filter(([id]) => ids.has(id)));
     let changed = Object.keys(kept).length !== Object.keys(shared("space.colors") ?? {}).length;

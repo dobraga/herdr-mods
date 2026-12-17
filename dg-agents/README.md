@@ -11,7 +11,7 @@ Derived from Herdr's agents mod (Apache-2.0), see [NOTICE](../NOTICE).
 ## Highlights
 
 - **Most urgent space first.** Needs you, then done, working and idle, so the agent that waits sits on top.
-- **Status on the icon.** A spinner while working, a green dot when done, a "Needs you" pill when blocked.
+- **Status on the icon.** A spinner while working, a green dot when done, a "Needs you" pill when blocked. OpenCode/AGY agents with running background shells keep the spinner even after reporting idle/done (`dg-tabs` publishes them).
 - **Sub-agents in a tree.** Agents started with `hc run --bg` and native Claude Code sub-agents appear under their parent.
 - **Alerts for the Inbox.** An agent waiting for 10 minutes, a critical usage window or a low disk becomes a card.
 - **A numbered rail.** Drag the sidebar under 160 px and it shrinks to one number per space.

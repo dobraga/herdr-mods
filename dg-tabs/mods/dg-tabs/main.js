@@ -1,10 +1,21 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
 import { iconFor, iconPath } from "./icon-for.js";
-import { spaces, agents, panes, run, openOverlay, theme, window, shared, setShared, layout, settings, props as blockProps, nextCommand, checking, exec, hc, notify } from "herdr";
+import { spaces, agents, panes, run, openOverlay, theme, window, shared, setShared, layout, settings, props as blockProps, nextCommand, checking, exec, hc, notify, home } from "herdr";
 import { randomBytes } from "crypto";
 import { dropPlace, mergeTab, terminalsOf, findTab } from "./move.js";
 import { pageTabs, pageShown, pageClickAction, closeAction, tabDrawnActive, newMenuSpec } from "./pages.js";
+import { classifyAgent, kindOfTerminal, opencodeSessionOf, parseOpencodeSessions, matchOpencode, agyRunningTasks, agyConversationFromLsof, busyStatus } from "./shells.js";
+
+const AGY_LSOF_SH =
+  'b=""; for p in /usr/sbin/lsof /usr/bin/lsof; do [ -x "$p" ] && b="$p" && break; done; ' +
+  '[ -n "$b" ] || b=$(command -v lsof 2>/dev/null) || true; ' +
+  'if [ -n "$b" ]; then "$b" -p "$1" -Fn 2>/dev/null; exit 0; fi; ' +
+  'printf \'p%s\\n\' "$1"; ' +
+  'for f in /proc/"$1"/fd/*; do t=$(readlink "$f" 2>/dev/null) || continue; printf \'n%s\\n\' "$t"; done';
+const OPENCODE_SHELLS_SQL =
+  "select s.id as id, s.title as title, s.directory as directory, s.time_updated as updated, count(j.id) as shells " +
+  "from job j join session_v2 s on s.id = j.session_id where j.kind = 'shell' and j.status = 'running' group by s.id";
 
 // One request to the core over `hc connect` (as herdr-chat's hostpane.js): its
 // result, or a thrown error with the core's `kind` ("conflict" on a stale doc.set).
@@ -52,7 +63,13 @@ export default class TabsFolders extends View {
     this.scroll = ScrollHandle.new();
     this.swipe = { acc: 0, at: 0 };
     this.w = []; this.barW = 0; this.off = 0;
+    this.busyShells = {};
+    this.busyJson = null;
+    this.polling = false;
+    this.agyCache = {};
     if (!checking()) {
+      cx.timer.every(2000, (cx) => { this.pollShells(cx); });
+      cx.spawn(async (cx) => { await this.pollShells(cx); });
       cx.spawn(async (cx) => {
         for (;;) {
           const cmd = String(await nextCommand()).split(".").pop();
@@ -63,6 +80,114 @@ export default class TabsFolders extends View {
         }
       });
     }
+  }
+
+  // Background shells of OpenCode/AGY keep their terminal looking busy after the agent
+  // itself reports idle/done: OpenCode's jobs table (running shell jobs matched to the
+  // terminal's session) and AGY's transcript for the open conversation (running background
+  // run_command tasks). Published as shared("tabs.busyShells") = {address: count}.
+  async pollShells(cx) {
+    if (this.polling) return;
+    this.polling = true;
+    try {
+      const hints = new Map();
+      for (const a of agents()) {
+        if (!a?.address || a.address.includes("/")) continue;
+        const k = classifyAgent(a.program?.key ?? "", a.app ?? "");
+        if (k) hints.set(a.address, k);
+      }
+      for (const p of panes()) {
+        if (!p?.terminal || p.terminal.includes("/")) continue;
+        const k = classifyAgent(p.program?.key ?? "", p.app ?? "");
+        if (k) hints.set(p.terminal, k);
+      }
+      if (!hints.size) { this.setBusyShells(cx, {}); this.agyCache = {}; return; }
+      const infos = await Promise.all([...hints.entries()].map(async ([address, hint]) => {
+        try {
+          const r = await hc(["get", address, "--json"]);
+          if (r.code !== 0 || !r.stdout) return null;
+          const info = JSON.parse(r.stdout);
+          return { address, info, kind: kindOfTerminal(info, hint) };
+        } catch { return null; }
+      }));
+      const cands = [];
+      for (const x of infos) {
+        if (!x?.kind) continue;
+        const fg = x.info.foreground ?? {};
+        cands.push({
+          address: x.address,
+          kind: x.kind,
+          status: x.info.status?.state ?? null,
+          title: x.info.title ?? "",
+          cwd: fg.cwd ?? x.info.cwd ?? "",
+          pid: Number.isInteger(fg.pid) ? fg.pid : null,
+          sessionId: x.kind === "opencode" ? opencodeSessionOf(x.info) : null,
+        });
+      }
+      const busy = {};
+      const isIdle = (c) => c.status === "idle" || c.status === "done" || !c.status;
+
+      const oc = cands.filter((c) => c.kind === "opencode" && isIdle(c));
+      if (oc.length) {
+        try {
+          const db = `${home()}/.local/share/opencode/opencode.db`;
+          const r = await exec("sqlite3", ["-json", db, OPENCODE_SHELLS_SQL], { timeout: 5000 });
+          if (r.code === 0) {
+            const sessions = parseOpencodeSessions(r.stdout);
+            if (sessions) Object.assign(busy, matchOpencode(oc, sessions));
+          }
+        } catch {}
+      }
+
+      const agy = cands.filter((c) => c.kind === "agy" && isIdle(c) && c.pid);
+      if (agy.length) {
+        const byConv = new Map();
+        const nextCache = {};
+        for (const c of agy) {
+          let conv = null;
+          try {
+            const r = await exec("sh", ["-c", AGY_LSOF_SH, "sh", String(c.pid)], { timeout: 4000 });
+            conv = agyConversationFromLsof(r.stdout);
+          } catch {}
+          if (!conv) continue;
+          if (!byConv.has(conv)) byConv.set(conv, []);
+          byConv.get(conv).push(c.address);
+        }
+        for (const [conv, addresses] of byConv) {
+          const path = `${home()}/.gemini/antigravity-cli/brain/${conv}/.system_generated/logs/transcript.jsonl`;
+          try {
+            const sizeR = await exec("sh", ["-c", 'wc -c < "$1" 2>/dev/null', "sh", path], { timeout: 3000 });
+            const size = Number(String(sizeR.stdout ?? "").trim()) || 0;
+            if (size <= 0) continue;
+            const hit = this.agyCache?.[conv];
+            let count = 0;
+            if (hit && hit.size === size) count = hit.count;
+            else {
+              // exec's 8 MiB stdout cap; the newest 4 MiB keeps the parser bounded on long transcripts.
+              const tr = await exec("tail", ["-c", "4000000", path], { timeout: 6000 });
+              count = agyRunningTasks(tr.stdout ?? "").length;
+            }
+            nextCache[conv] = { size, count };
+            if (count > 0) for (const address of addresses) busy[address] = (busy[address] ?? 0) + count;
+          } catch {}
+        }
+        this.agyCache = nextCache;
+      } else this.agyCache = {};
+      this.setBusyShells(cx, busy);
+    } finally {
+      this.polling = false;
+    }
+  }
+
+  setBusyShells(cx, busy) {
+    const map = {};
+    for (const k of Object.keys(busy).sort()) if (busy[k] > 0) map[k] = busy[k];
+    const json = JSON.stringify(map);
+    if (json === this.busyJson) return;
+    this.busyJson = json;
+    this.busyShells = map;
+    setShared("tabs.busyShells", map);
+    cx.notify();
   }
 
   // A tab dropped on the content: all its panes join tab `to` as a split
@@ -204,15 +329,18 @@ export default class TabsFolders extends View {
     const pageIsShown = pageShown(navView);
     const blockedByTab = new Map();
     const doneByTab = new Map();
+    const shellsBusy = shared("tabs.busyShells") ?? this.busyShells ?? {};
     for (const a of agents()) {
-      if (a.status === "blocked") blockedByTab.set(a.tab, (blockedByTab.get(a.tab) ?? 0) + 1);
-      else if (a.status === "done") doneByTab.set(a.tab, (doneByTab.get(a.tab) ?? 0) + 1);
+      const st = busyStatus(a.status, shellsBusy[a.address] ?? 0);
+      if (st === "blocked") blockedByTab.set(a.tab, (blockedByTab.get(a.tab) ?? 0) + 1);
+      else if (st === "done") doneByTab.set(a.tab, (doneByTab.get(a.tab) ?? 0) + 1);
     }
     const item = (entry, i) => {
       const { space: sp, tab: c, indexInSpace } = entry;
       const isActive = tabDrawnActive(sp.active && c.active, pageIsShown);
+      const tabShells = ps.some((p) => p.tab === c.id && p.terminal && (shellsBusy[p.terminal] ?? 0) > 0);
       const blockedCount = blockedByTab.get(c.id) ?? (c.status === "blocked" ? 1 : 0);
-      const doneCount = doneByTab.get(c.id) ?? (c.status === "done" ? 1 : 0);
+      const doneCount = doneByTab.get(c.id) ?? (c.status === "done" && !tabShells ? 1 : 0);
       const lead = ps.find(p => p.tab === c.id && p.program?.agent) ?? ps.find(p => p.tab === c.id);
       const program = lead?.program;
       const fileEntry = lead?.mod === "dg-file-view" ? fileSlots.find(([, s]) => s?.tabId === c.id) : null;
@@ -228,8 +356,8 @@ export default class TabsFolders extends View {
           : doneCount > 0
             ? t.done + "73"
             : t.chrome;
-      const working = blockedCount === 0 && doneCount === 0 && c.status === "working";
-      const stColor = blockedCount > 0 ? t.ansi1 : doneCount > 0 ? t.done : c.status === "working" ? t.working : null;
+      const working = blockedCount === 0 && doneCount === 0 && (c.status === "working" || tabShells);
+      const stColor = blockedCount > 0 ? t.ansi1 : doneCount > 0 ? t.done : working ? t.working : null;
       const iconEl = isFileTab
         ? (fileSlot?.kind === "file" && fileSlot?.path && shared("files-tabs.settings")?.materialIcons !== false
             ? image(iconPath(iconFor(fileSlot.path.split("/").pop(), false, false))).size(14).flex_none().opacity(isPreview ? 0.65 : 1)

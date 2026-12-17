@@ -8,7 +8,7 @@ With many terminals and agents open, you lose track of which tab needs you. Tabs
 
 ## Highlights
 
-- **Agent status on every tab.** A colored dot marks an agent that is blocked or done, and a spinner shows one at work.
+- **Agent status on every tab.** A colored dot marks an agent that is blocked or done, and a spinner shows one at work. For OpenCode and AGY, a running background shell keeps the spinner on even after the agent reports idle/done.
 - **Drag a tab to split.** Drop it on the middle of another tab, or below the bar, to join them side by side.
 - **Pages next to your tabs.** Dashboard, Usage and Skills open as page tabs after the terminal and file tabs.
 - **Live titles and file icons.** An agent tab follows its agent's title; a file tab shows a file-type icon.
@@ -74,7 +74,7 @@ Optional keys for next/previous tab:
 
 - The layout needs a node with id `sidebar` (the tab bar reads its width). The `search` command needs `dg-nav` and its `changes` view.
 - Optional sibling mods in this repo, each degrading to nothing when absent: `dg-new-menu`, `dg-files`, `dg-file-view`, `dg-spaces`, `dg-inbox`, `dg-prs`, `dg-skills`, `dg-tasks`.
-- Programs it runs: `hc` on PATH (installed with Herdr), only when a tab is dragged into a split. It runs `hc label` and pipes JSON to `hc connect` through `/bin/sh`, and rewrites the live `herdr-app` layout document. No network access, and no files read outside its folder.
+- Programs it runs: `hc` on PATH (installed with Herdr): `hc label` and `/bin/sh` piping JSON to `hc connect` when a tab is dragged into a split (rewrites the live `herdr-app` layout document), and `hc get <terminal> --json` every 2 s to read its title and process for the background-shell check. That check also reads OpenCode's `~/.local/share/opencode/opencode.db` with `sqlite3` and AGY transcripts under `~/.gemini/antigravity-cli/brain/<uuid>/.system_generated/logs/transcript.jsonl` with `tail`, finding AGY's open conversation through `lsof` (or `/proc` on Linux). It publishes `shared("tabs.busyShells")` for `dg-agents`. Local machines only; no network access.
 - Material file icons (`icons/*.svg`) are not shipped in this folder; set `files-tabs.settings.materialIcons` to `false` to get the plain file icon.
 
 See [RECIPE.md](RECIPE.md) for how it is built.
