@@ -3,6 +3,7 @@
 
 import json
 import mimetypes
+import hashlib
 import os
 import shutil
 import subprocess
@@ -313,6 +314,70 @@ def cmd_launch_copy(path):
     return cmd_launch("--default", str(dest))
 
 
+CHUNK_MIB = 6  # hc exec returns at most 8 MiB of output per call
+
+
+def _hc():
+    found = shutil.which("hc") or shutil.which("hc.exe")
+    if found:
+        return found
+    for cand in (Path.home() / ".local" / "bin" / "hc", Path.home() / ".local" / "bin" / "hc.exe"):
+        if cand.exists():
+            return str(cand)
+    raise RuntimeError("hc not found on this computer")
+
+
+def _hc_exec(machine, argv, timeout=120):
+    cmd = [_hc(), "exec", "--on", machine, "--timeout", str(timeout), *argv]
+    return subprocess.run(cmd, capture_output=True, timeout=timeout + 30, check=False)  # noqa: S603
+
+
+def _err_text(res, fallback):
+    return (res.stderr or res.stdout or b"").decode("utf-8", "replace").strip() or fallback
+
+
+def _remote_size(machine, remote_path):
+    res = _hc_exec(machine, ["stat", "-c", "%s", remote_path])
+    if res.returncode != 0:
+        res = _hc_exec(machine, ["wc", "-c", remote_path])
+    if res.returncode != 0:
+        raise RuntimeError(_err_text(res, "Cannot read the remote file"))
+    return int(res.stdout.decode().split()[0])
+
+
+def _copy_chunks(machine, remote_path, part, size):
+    """Append 6 MiB pieces to `part`, resuming from the last whole piece."""
+    chunk = CHUNK_MIB * 1024 * 1024
+    have = (part.stat().st_size // chunk) * chunk if part.exists() else 0
+    with open(part, "ab" if have else "wb") as out:
+        out.truncate(have)
+        out.seek(have)
+        block = have // chunk
+        while out.tell() < size:
+            argv = ["dd", f"if={remote_path}", "bs=1048576", f"skip={block * CHUNK_MIB}", f"count={CHUNK_MIB}", "status=none"]
+            res = _hc_exec(machine, argv)
+            if res.returncode != 0 or not res.stdout:
+                raise RuntimeError(_err_text(res, "Copy from the server stopped"))
+            out.write(res.stdout)
+            block += 1
+
+
+def cmd_fetch_open(machine, remote_path):
+    """Copy a file from another machine in chunks (over hc exec) to the temp folder, then open it with the default app."""
+    size = _remote_size(machine, remote_path)
+    key = hashlib.sha256(f"{machine}:{remote_path}".encode()).hexdigest()[:10]
+    dest_dir = Path(tempfile.gettempdir()) / "herdr-file-view" / key
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / Path(remote_path.replace("\\", "/")).name
+    part = dest.with_name(dest.name + ".part")
+    if not (dest.exists() and dest.stat().st_size == size):
+        _copy_chunks(machine, remote_path, part, size)
+        if part.stat().st_size != size:
+            raise RuntimeError(f"Copy incomplete ({part.stat().st_size} of {size} bytes)")
+        os.replace(part, dest)
+    return cmd_launch("--default", str(dest))
+
+
 def cmd_set_default(mime, desktop_id):
     mime = (mime or "").strip()
     if mime in GENERIC_MIMES:
@@ -377,19 +442,20 @@ def main(argv=None):
         emit({"error": "Usage: open-with.py <inspect|launch|set-default|reveal> ..."}, 1)
 
     cmd = args[0]
+    handlers = {
+        "inspect": (1, cmd_inspect),
+        "launch": (2, cmd_launch),
+        "launch-copy": (1, cmd_launch_copy),
+        "fetch-open": (2, cmd_fetch_open),
+        "set-default": (2, cmd_set_default),
+        "reveal": (1, cmd_reveal),
+    }
     try:
-        if cmd == "inspect" and len(args) == 2:
-            emit(cmd_inspect(args[1]))
-        elif cmd == "launch" and len(args) == 3:
-            emit(cmd_launch(args[1], args[2]))
-        elif cmd == "launch-copy" and len(args) == 2:
-            emit(cmd_launch_copy(args[1]))
-        elif cmd == "set-default" and len(args) == 3:
-            emit(cmd_set_default(args[1], args[2]))
-        elif cmd == "reveal" and len(args) == 2:
-            emit(cmd_reveal(args[1]))
-        else:
+        want, fn = handlers.get(cmd, (None, None))
+        if fn is None or len(args) != want + 1:
             emit({"error": f"Invalid arguments for command: {cmd}"}, 1)
+        else:
+            emit(fn(*args[1:]))
     except Exception as exc:
         emit({"error": str(exc)}, 1)
 

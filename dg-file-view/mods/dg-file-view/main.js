@@ -10,7 +10,7 @@ import { diffArgs as buildDiffArgs, countSpec, slotKey as keyOfSlot } from "./di
 import { words, markTokens, newBudget } from "./diff-words.js";
 import { layoutUnified, layoutSplit, colsFor, pickLayout, DIFF_LINE_H } from "./diff-layout.js";
 import { jumpFromProps, pendingJump, lineStart, consumeJump } from "./jump.js";
-import { inspectFile, launchApp, launchCopy, setDefaultApp, revealInFolder, visibleApps, renderOpenWithScreen } from "./open-with-ui.js";
+import { inspectFile, launchApp, launchCopy, fetchOpen, setDefaultApp, revealInFolder, visibleApps, renderOpenWithScreen } from "./open-with-ui.js";
 import {
   AUDIO_RATES,
   loadImagePreview,
@@ -1447,7 +1447,7 @@ export default class FileView extends View {
         const canEdit = !on && !isTruncated;
         const value = isTruncated ? text.slice(0, MAX_CHARS) + "\n… (file truncated)" : text;
         const isMdFile = ext === "md" || ext === "markdown";
-        const isSvgFile = ext === "svg" && !on;
+        const isSvgFile = ext === "svg";
         this.diskText = text;
         this.loadedFilePath = fullPath;
         this.editable = canEdit;
@@ -1491,7 +1491,17 @@ export default class FileView extends View {
           this.mediaLoading = true;
           cx.spawn(async (cx) => {
             try {
-              const svgInfo = await loadImagePreview(fullPath);
+              let svgPath = fullPath;
+              if (on) {
+                // Remote SVG: the preview helper reads local files, so keep a copy of the text in the local cache.
+                const dir = `${appHome()}/data/file-view-cache/remote-svg`;
+                await fs.mkdir(dir, { recursive: true });
+                let h = 0;
+                for (const ch of `${on}:${fullPath}`) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+                svgPath = `${dir}/${h.toString(16)}-${fullPath.split("/").pop()}`;
+                await writeTextFile(svgPath, text, await readTextFile(svgPath).catch(() => null));
+              }
+              const svgInfo = await loadImagePreview(svgPath);
               if (seq !== this.loadSeq) return;
               this.mediaData = svgInfo;
             } catch (svgErr) {
@@ -1659,7 +1669,6 @@ export default class FileView extends View {
   launchExternal(app, cx) {
     const slot = this.slot();
     if (!slot || this.openWithLaunching) return;
-    if (slot.on && !/\.x?html?$/i.test(slot.path)) return;
     const fullPath = joinPath(slot.root, slot.path);
     const seq = this.loadSeq;
     this.openWithLaunching = true;
@@ -1669,7 +1678,10 @@ export default class FileView extends View {
     cx.spawn(async (cx) => {
       try {
         let target = fullPath;
-        if (slot.on) {
+        if (slot.on && !/\.x?html?$/i.test(slot.path)) {
+          // Any other remote file (video, PDF...): copy it in chunks to this computer's temp folder and open it.
+          notify({ title: `Copying ${slot.name || slot.path}`, body: "From the server, then opens here", level: "info", timeout: 4000 });
+        } else if (slot.on) {
           // Remote HTML: copy the text to a local cache file, then open that in the local default app.
           const text = await readTextFile(fullPath, { on: slot.on });
           const dir = `${appHome()}/data/file-view-cache/remote-html`;
@@ -1680,7 +1692,7 @@ export default class FileView extends View {
           const previous = await readTextFile(target).catch(() => null);
           await writeTextFile(target, text, previous);
         }
-        const res = slot.on ? await launchCopy(target) : await launchApp(app?.id || "--default", target);
+        const res = slot.on ? (/\.x?html?$/i.test(slot.path) ? await launchCopy(target) : await fetchOpen(slot.on, fullPath)) : await launchApp(app?.id || "--default", target);
         if (seq !== this.loadSeq) return;
         const appLabel = res.app || app?.name || "System Default";
         notify({ title: `Opened ${slot.name || slot.path}`, body: appLabel, level: "info", timeout: 2500 });
@@ -3315,7 +3327,7 @@ export default class FileView extends View {
                 .child(chip("fv-mode-file", "File", (this.modeWanted ?? mode) === "file", (_e, cx) => this.switchMode("file", cx))),
             ),
           )
-          .when(isHtml, (el) =>
+          .when(isHtml || Boolean(slot.on), (el) =>
             el.child(
               div()
                 .id("fv-open-browser-btn")
@@ -3329,7 +3341,7 @@ export default class FileView extends View {
                 .bg(t.chrome)
                 .text_color(t.muted)
                 .hover((s) => s.bg(t.hover).text_color(t.foreground))
-                .tooltip(slot.on ? "Copy from the server and open in the default browser" : "Open in the default browser")
+                .tooltip(slot.on ? "Copy from the server and open here with the default app" : "Open in the default browser")
                 .on_click((_e, cx) => this.launchExternal(null, cx))
                 .child("Open"),
             ),
