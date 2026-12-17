@@ -97,6 +97,7 @@ function location() {
   return { cwd: pane?.cwd || f?.cwd || fallbackCwd || space?.folder, folder: space?.folder, on, space: space?.id };
 }
 const key = () => JSON.stringify(location());
+const newSearchState = () => ({ query: "", matchCase: false, word: false, regex: false, results: null, error: null, busy: false, cursor: -1, folded: new Set(), seq: 0, rev: 0, version: 0, reveal: false, scroll: VirtualListScrollHandle.new() });
 // Reads write nothing under .git (no index refresh or lock, no fsmonitor cookie):
 // the folder watch would see it, and every refresh would start the next one.
 const AUTO_FETCH_MS = 5 * 60 * 1000; // background `git fetch` so the ↓/↑ indicators stay current
@@ -208,9 +209,11 @@ export default class ChangesTabs extends View {
     this.historyScroll = VirtualListScrollHandle.new();
     this.acx = cx; // init's AsyncContext: the history list's item clicks get no cx of their own
     // Search mode (search.js, search-view.js): one search state per panel copy.
-    this.search = { query: "", matchCase: false, word: false, regex: false, results: null, error: null, busy: false, cursor: -1, folded: new Set(), seq: 0, rev: 0, version: 0, reveal: false, scroll: VirtualListScrollHandle.new() };
+    this.search = newSearchState();
+    this.searchBySpace = new Map(); // space id -> {search, mode}: what each project was left showing
     this.searchInput = InputState.new({ placeholder: "Search in project" });
     this.searchInput.on("change", (_e, cx) => {
+      if (this.restoringSearch) return;
       this.search.query = this.searchInput.value();
       this.scheduleSearch(cx);
       cx.notify();
@@ -445,6 +448,7 @@ export default class ChangesTabs extends View {
       this.pendingDiscard = null;
       this.loading = false;
       this.historyRoot = null; // the History repo choice lives per context
+      if (this.searchSpace === undefined || (space ?? null) !== this.searchSpace) this.switchSearchSpace(space ?? null, cx);
     }
     const state = this.state, now = Date.now();
     if (!cwd) {
@@ -560,6 +564,21 @@ export default class ChangesTabs extends View {
   enterSearch(cx) {
     const s = this.search;
     if (s.query.length >= MIN_QUERY && !s.results && !s.error && !s.busy) this.scheduleSearch(cx);
+  }
+
+  // Another project: park this one's search and screen, bring back the new one's (or a clean search and the saved mode).
+  switchSearchSpace(space, cx) {
+    const first = this.searchSpace === undefined;
+    if (!first) this.searchBySpace.set(this.searchSpace, { search: this.search, mode: this.mode });
+    this.searchSpace = space;
+    if (first) return;
+    const saved = this.searchBySpace.get(space);
+    this.search = saved?.search ?? newSearchState();
+    this.restoringSearch = true;
+    try { this.searchInput.set_value(this.search.query); } finally { this.restoringSearch = false; }
+    const mode = saved ? saved.mode : this.mode === "search" ? readMode() : this.mode;
+    if (mode !== this.mode) this.setMode(mode, cx);
+    else if (mode === "search") this.enterSearch(cx);
   }
 
   scheduleSearch(cx) {
