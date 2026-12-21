@@ -2390,6 +2390,7 @@ export default class FileView extends View {
     const list = this.readyDiagrams();
     if (!list.length) return;
     const n = ((idx % list.length) + list.length) % list.length;
+    if (this.mermaidZoom && n === this.mermaidIdx) return; // already showing it: keep zoom and pan
     if (!this.mermaidZoom) this.savedMediaData = this.mediaData;
     this.mermaidIdx = n;
     this.focusHandle?.focus();
@@ -2451,13 +2452,15 @@ export default class FileView extends View {
           })
           .on_scroll_wheel((e, cx) => {
             const lp = e.local_position ?? { x: g.vw * g.z / 2, y: g.vh * g.z / 2 };
-            this.mmdZoomAt(Math.exp(-e.delta.y * 0.002), lp.x / g.z, lp.y / g.z, cx);
+            this.mmdZoomAt(Math.exp(e.delta.y * 0.002), lp.x / g.z, lp.y / g.z, cx);
             cx.stop_propagation();
           })
           .on_mouse_down("left", (e, cx) => {
             this.mmdDrag = { x: e.position.x, y: e.position.y };
+            cx.stop_propagation();
             cx.notify();
           })
+          .on_mouse_up("left", (_e, cx) => cx.stop_propagation())
           .on_window_mouse_move((e, cx) => {
             const d = this.mmdDrag;
             if (!d) return;
