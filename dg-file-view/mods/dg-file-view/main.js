@@ -2397,7 +2397,109 @@ export default class FileView extends View {
     this.mediaData = this.mermaidZoom;
     this.imgFit = true;
     this.imgZoom = 1;
+    this.mmdView = null;
+    this.mmdDrag = null;
     cx.notify();
+  }
+
+  // Pan/zoom viewer for a diagram: wheel zooms around the pointer, left-drag pans. `mmdView` is null
+  // while fitted, else { scale, x, y } (x/y = image top-left inside the viewport, logical px).
+  mmdGeom() {
+    const d = this.mermaidZoom;
+    const z = Number(settings()?.zoom) || 1;
+    const vw = (this.mmdVp?.width ?? 900) / z;
+    const vh = (this.mmdVp?.height ?? 600) / z;
+    const iw = Math.max(1, d.width || 1);
+    const ih = Math.max(1, d.height || 1);
+    const fit = Math.min(1, (vw - 32) / iw, (vh - 32) / ih);
+    const v = this.mmdView ?? { scale: fit, x: (vw - iw * fit) / 2, y: (vh - ih * fit) / 2 };
+    return { z, vw, vh, iw, ih, fit, v };
+  }
+
+  mmdZoomAt(factor, px, py, cx) {
+    const g = this.mmdGeom();
+    const scale = Math.min(8, Math.max(0.05, g.v.scale * factor));
+    const k = scale / g.v.scale;
+    this.mmdView = { scale, x: px - (px - g.v.x) * k, y: py - (py - g.v.y) * k };
+    cx.notify();
+  }
+
+  renderMermaidViewer(t) {
+    const g = this.mmdGeom();
+    const { v } = g;
+    const w = Math.max(1, Math.round(g.iw * v.scale));
+    const h = Math.max(1, Math.round(g.ih * v.scale));
+    const step = (f) => (_e, cx) => this.mmdZoomAt(f, g.vw / 2, g.vh / 2, cx);
+    return v_flex()
+      .flex_1()
+      .min_h(0)
+      .child(
+        div()
+          .id("fv-mmd-viewport")
+          .relative()
+          .flex_1()
+          .min_h(0)
+          .overflow_hidden()
+          .when(this.mmdDrag, (el) => el.cursor_grabbing())
+          .when(!this.mmdDrag, (el) => el.cursor_grab())
+          .on_size_change((size, cx) => {
+            const p = this.mmdVp;
+            if (!p || Math.abs(p.width - size.width) >= 1 || Math.abs(p.height - size.height) >= 1) {
+              this.mmdVp = size;
+              cx.notify();
+            }
+          })
+          .on_scroll_wheel((e, cx) => {
+            const lp = e.local_position ?? { x: g.vw * g.z / 2, y: g.vh * g.z / 2 };
+            this.mmdZoomAt(Math.exp(-e.delta.y * 0.002), lp.x / g.z, lp.y / g.z, cx);
+            cx.stop_propagation();
+          })
+          .on_mouse_down("left", (e, cx) => {
+            this.mmdDrag = { x: e.position.x, y: e.position.y };
+            cx.notify();
+          })
+          .on_window_mouse_move((e, cx) => {
+            const d = this.mmdDrag;
+            if (!d) return;
+            if (e.pressed_button !== "left") {
+              this.mmdDrag = null;
+              cx.notify();
+              return;
+            }
+            const cur = this.mmdGeom().v;
+            this.mmdView = { scale: cur.scale, x: cur.x + (e.position.x - d.x) / g.z, y: cur.y + (e.position.y - d.y) / g.z };
+            this.mmdDrag = { x: e.position.x, y: e.position.y };
+            cx.notify();
+          })
+          .on_window_mouse_up("left", (_e, cx) => {
+            if (this.mmdDrag) {
+              this.mmdDrag = null;
+              cx.notify();
+            }
+          })
+          .child(image(this.mermaidZoom.relPath).absolute().left(Math.round(v.x)).top(Math.round(v.y)).w(w).h(h)),
+      )
+      .child(
+        h_flex()
+          .h(38)
+          .flex_none()
+          .px(12)
+          .gap(8)
+          .items_center()
+          .bg(t.chrome)
+          .border_t(1)
+          .border_color(t.border)
+          .child(pillBtn("fv-mmd-fit", "Fit", !this.mmdView, t, (_e, cx) => { this.mmdView = null; cx.notify(); }))
+          .child(
+            pillBtn("fv-mmd-100", "100%", !!this.mmdView && Math.abs(v.scale - 1) < 0.01, t, (_e, cx) =>
+              this.mmdZoomAt(1 / v.scale, g.vw / 2, g.vh / 2, cx),
+            ),
+          )
+          .child(pillBtn("fv-mmd-minus", "−", false, t, step(1 / 1.25)))
+          .child(pillBtn("fv-mmd-plus", "+", false, t, step(1.25)))
+          .child(div().px(6).text_size(11.5).text_color(t.muted).child(`${Math.round(v.scale * 100)}%`))
+          .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child("Scroll to zoom · drag to pan")),
+      );
   }
 
   // A ```mermaid block draws as a rendered PNG (mmdr, cached by hash); until it is ready, or if it
@@ -2530,7 +2632,7 @@ export default class FileView extends View {
               .border(1)
               .border_color(t.border)
               .child(bar)
-              .child(renderImageView(this, slot, fullPath, t)),
+              .child(this.renderMermaidViewer(t)),
           ),
       );
   }
