@@ -2,11 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   quickRows, fuzzyScore, parseTokens, buildEntries, rowAction, openTarget, ignoreFilter, listFiles, parseProbeOutput,
-} from "../mods/dg-changes/quick-open.js";
+} from "../mods/dg-file-picker/quick-open.js";
 
 const paths = ["README.md", "src/a.js", "src/b.js", "src/lib/c.js", "src/lib/deep/d.js", "docs/x.md", "top.txt"];
 const files = buildEntries(paths);
@@ -202,13 +203,13 @@ test("quickRows for a ~ query uses the probe result", () => {
 });
 
 test("^name$ is an exact match, not a prefix", async () => {
-  const { fuzzyScore, parseTokens } = await import("../mods/dg-changes/quick-open.js");
+  const { fuzzyScore, parseTokens } = await import("../mods/dg-file-picker/quick-open.js");
   assert.equal(fuzzyScore(parseTokens("^main$"), "mainframe.js", "mainframe.js"), -1);
   assert.ok(fuzzyScore(parseTokens("^main$"), "main", "main") > 0);
 });
 
 test("path helpers: cleanPathInput, isDirectPath, splitParent, shortDir", async () => {
-  const q = await import("../mods/dg-changes/quick-open.js");
+  const q = await import("../mods/dg-file-picker/quick-open.js");
   assert.equal(q.cleanPathInput('"/a b"'), "/a b");
   assert.equal(q.cleanPathInput("file:///x/y"), "/x/y");
   assert.equal(q.cleanPathInput('"'), '"');
@@ -221,7 +222,15 @@ test("path helpers: cleanPathInput, isDirectPath, splitParent, shortDir", async 
 });
 
 test("cleanPathInput decodes a file:// URL", async () => {
-  const { cleanPathInput } = await import("../mods/dg-changes/quick-open.js");
+  const { cleanPathInput } = await import("../mods/dg-file-picker/quick-open.js");
   assert.equal(cleanPathInput("file:///home/u/my%20dir/a.txt"), "/home/u/my dir/a.txt");
   assert.equal(cleanPathInput("file:///100%/a.txt"), "/100%/a.txt");
 });
+
+for (const file of ["icon-for.js", "icon-map.js"]) {
+  test(`dg-file-picker keeps an identical copy of dg-files ${file}`, () => {
+    const a = readFileSync(new URL(`../mods/dg-file-picker/${file}`, import.meta.url), "utf8");
+    const b = readFileSync(new URL(`../../dg-files/mods/dg-files/${file}`, import.meta.url), "utf8");
+    assert.equal(a, b);
+  });
+}

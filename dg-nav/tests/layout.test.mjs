@@ -45,5 +45,5 @@ test("keys: the layout section binds ctrl-tab, ctrl-shift-tab and ctrl-p", () =>
   const section = keys["layout:main-folders"];
   assert.equal(section["ctrl-tab"], "dg-tabs.next");
   assert.equal(section["ctrl-shift-tab"], "dg-tabs.prev");
-  assert.equal(section["ctrl-p"], "dg-tabs.quickopen");
+  assert.equal(section["ctrl-p"], "mod.open:dg-file-picker");
 });

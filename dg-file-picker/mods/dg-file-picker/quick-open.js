@@ -1,5 +1,5 @@
 // Quick Open helpers: pure (no herdr or gpui import), so bun can load them in tests.
-// Used by quick-open-panel.js (tests: dg-changes/tests/quick-open.test.mjs).
+// Used by main.js (tests: dg-file-picker/tests/quick-open.test.mjs).
 
 export const MAX_FILES = 10000;
 export const MAX_SHOWN = 80;

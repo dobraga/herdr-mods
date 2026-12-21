@@ -20,6 +20,7 @@ Each mod is a top-level folder with a `README.md` (everything it does), a `RECIP
 | [`dg-notes`](dg-notes/README.md) | Per-space raw Markdown notes in the sidebar, with auto-save and one-click File View opening |
 | [`dg-files`](dg-files/README.md) | Browse the folder you work in as a tree beside your terminals |
 | [`dg-file-view`](dg-file-view/README.md) | Open any file in Herdr and see it the right way |
+| [`dg-file-picker`](dg-file-picker/README.md) | Quick Open popup (`Ctrl+P`): fuzzy-find files or browse paths on disk |
 | [`dg-changes`](dg-changes/README.md) | Stage, commit and push your Git changes without leaving Herdr |
 | [`dg-prs`](dg-prs/README.md) | Every open pull request you care about, one click from your code |
 | [`dg-skills`](dg-skills/README.md) | See every skill, MCP server and plugin your agents have here |
@@ -60,10 +61,11 @@ The commit history in `dg-changes` is adapted from the `git-panel` package of [h
 
 ### Changes and pull requests
 
-**Files, changes, history and PRs of the folder.** The Changes view (`dg-changes`) browses the folder's files in its Files tab, separates staged from unstaged and shows the commit graph (click a commit's file for its diff). The PRs view (`dg-prs`) lists GitHub and Bitbucket Cloud pull requests across profiles. The lazy file tree's icons come from `dg-files`, Go to file (Ctrl+P) in the Files tab finds a file, and `dg-file-view` opens it as editor, Markdown, image, audio, video, PDF or git diff.
+**Files, changes, history and PRs of the folder.** The Changes view (`dg-changes`) browses the folder's files in its Files tab, separates staged from unstaged and shows the commit graph (click a commit's file for its diff). The PRs view (`dg-prs`) lists GitHub and Bitbucket Cloud pull requests across profiles. The lazy file tree's icons come from `dg-files`, Quick Open (`dg-file-picker`, `Ctrl+P`) pops up to find a file, and `dg-file-view` opens it as editor, Markdown, image, audio, video, PDF or git diff.
 
 ![dg-changes](dg-changes/preview.png)
 ![dg-prs](dg-prs/preview.png)
+![dg-file-picker](dg-file-picker/preview.png)
 ![dg-file-view](dg-file-view/preview.png)
 
 ### Tasks and inbox
