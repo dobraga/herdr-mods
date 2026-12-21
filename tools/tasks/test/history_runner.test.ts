@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { append, latest, markSeen, orphans, trim } from "../src/history.ts";
-import { parseAnswer, promptArgv, runCommand } from "../src/runner.ts";
+import { parseAnswer, promptArgv, runCommand, spawnEnv } from "../src/runner.ts";
 
 const dir = () => mkdtempSync(join(tmpdir(), "ht-"));
 
@@ -183,4 +183,16 @@ test("a torn last line does not swallow the next record", () => {
 
 test("a task whose steps is not an array migrates to no steps", () => {
   expect(_migrateTask({ id: "a", kind: "workflow", steps: "oops" }).steps).toEqual([]);
+});
+
+describe("spawnEnv", () => {
+  test("appends the user bin dirs to a PATH that lacks them, once", () => {
+    const e = spawnEnv(undefined, { HOME: "/h", PATH: "/usr/bin" });
+    expect(e.PATH).toBe("/usr/bin:/h/.local/bin:/h/.bun/bin");
+    expect(spawnEnv(undefined, e).PATH).toBe(e.PATH);
+  });
+  test("keeps a PATH that already has them and honours an override", () => {
+    expect(spawnEnv(undefined, { HOME: "/h", PATH: "/h/.local/bin:/h/.bun/bin:/x" }).PATH).toBe("/h/.local/bin:/h/.bun/bin:/x");
+    expect(spawnEnv({ PATH: "/o" }, { HOME: "/h", PATH: "/usr/bin" }).PATH).toBe("/o:/h/.local/bin:/h/.bun/bin");
+  });
 });

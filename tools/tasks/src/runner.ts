@@ -45,6 +45,18 @@ async function collect(stream: ReadableStream<Uint8Array> | null | undefined, ma
   return text.length > max ? text.slice(-max) : text;
 }
 
+/** Spawn env: PATH always ends with the user bin dirs, since a run started from a GUI/service process may lack them (that is where `claude` lives). */
+export function spawnEnv(extra?: Record<string, string | undefined>, base: Record<string, string | undefined> = process.env): Record<string, string> {
+  const env = { ...base, ...extra } as Record<string, string>;
+  const home = env.HOME;
+  if (home) {
+    const have = (env.PATH ?? "").split(":");
+    const add = [`${home}/.local/bin`, `${home}/.bun/bin`].filter((d) => !have.includes(d));
+    env.PATH = [...have.filter(Boolean), ...add].join(":");
+  }
+  return env;
+}
+
 export async function runArgv(argv: string[], opts: RunOpts): Promise<Outcome> {
   const started = Date.now();
   const max = opts.maxBytes ?? DEFAULT_MAX;
@@ -52,7 +64,7 @@ export async function runArgv(argv: string[], opts: RunOpts): Promise<Outcome> {
   try {
     // detached: the command leads its own process group, so a timeout can kill it and everything it started
     // (killing only the shell would leave a child holding the output pipes open until it ends).
-    proc = Bun.spawn(argv, { cwd: opts.cwd, env: { ...process.env, ...opts.env } as Record<string, string>, stdin: "ignore", stdout: "pipe", stderr: "pipe", detached: true } as any);
+    proc = Bun.spawn(argv, { cwd: opts.cwd, env: spawnEnv(opts.env), stdin: "ignore", stdout: "pipe", stderr: "pipe", detached: true } as any);
   } catch (e) {
     return { exit_code: 127, failed: true, stdout: "", stderr: "", response: "", seconds: 0, error: e instanceof Error ? e.message : String(e) };
   }
