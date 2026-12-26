@@ -9,7 +9,7 @@ A click on a file should not send you to another app. File View is the tab that 
 ## Highlights
 
 - **Edit code in place.** `Ctrl/Cmd+S` saves, a dot marks unsaved edits, and a clash with a change on disk offers Overwrite or Reload.
-- **Rendered Markdown.** A `.md` file opens as a preview, with Mermaid diagrams drawn when `mmdr` is installed.
+- **Rendered Markdown.** A `.md` file opens as a preview, with Mermaid diagrams drawn when `merman-cli` is installed.
 - **Diffs with word highlights.** Unified or split layout, folded unchanged lines, and Stage or Unstage per hunk.
 - **Images, PDF, audio and video.** Zoom an image, turn PDF pages, play audio with a waveform, or see a video's poster and storyboard.
 - **Open with for the rest.** A binary or oversized file shows a list of apps to launch it with.
@@ -67,7 +67,7 @@ See [RECIPE.md](RECIPE.md) for how it is built.
 
 ## Mermaid diagrams
 
-The Markdown preview draws ```` ```mermaid ```` blocks with [`mmdr`](https://github.com/1jehuang/mermaid-rs-renderer), a Rust program with no browser: `cargo install mermaid-rs-renderer`. Without it, diagrams stay as code.
+The Markdown preview draws ```` ```mermaid ```` blocks with [`merman-cli`](https://github.com/Latias94/merman), a Rust program with no browser: `cargo install --locked merman-cli` (needs Rust 1.95+). Without it, diagrams stay as code.
 
 ## Test file
 

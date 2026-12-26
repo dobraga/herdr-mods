@@ -830,7 +830,7 @@ def find_tool(name):
     if found:
         return found
     for d in ("/opt/homebrew/bin", "/usr/local/bin", os.path.expanduser("~/.cargo/bin"), os.path.expanduser("~/.npm-global/bin"), os.path.expanduser("~/.local/bin")):
-        cand = shutil.which(name, path=d)  # honours PATHEXT, so mmdr.exe is found on Windows
+        cand = shutil.which(name, path=d)  # honours PATHEXT, so merman-cli.exe is found on Windows
         if cand:
             return cand
     return None
@@ -840,15 +840,15 @@ def png_dimensions(path):
     with open(path, "rb") as f:
         head = f.read(24)
     if head[:8] != b"\x89PNG\r\n\x1a\n":
-        raise RuntimeError("mmdr did not produce a PNG")
+        raise RuntimeError("merman-cli did not produce a PNG")
     return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
 
 
 def cmd_mermaid(cache_dir, code, theme_json=None):
-    # mmdr (Rust, no browser): cargo install mermaid-rs-renderer. Renders at 1x.
-    mmdr = find_tool("mmdr")
-    if not mmdr:
-        raise RuntimeError("mmdr not found: cargo install mermaid-rs-renderer")
+    # merman-cli (Rust, no browser): cargo install --locked merman-cli. Renders at 1x.
+    merman = find_tool("merman-cli")
+    if not merman:
+        raise RuntimeError("merman-cli not found: cargo install --locked merman-cli")
     scale = 1
     os.makedirs(cache_dir, exist_ok=True)
     colors = {}
@@ -857,7 +857,7 @@ def cmd_mermaid(cache_dir, code, theme_json=None):
             colors = json.loads(theme_json)
         except ValueError:
             colors = {}
-    key = hashlib.sha1((f"mermaid-v6|{sorted(colors.items())}|" + code).encode("utf-8")).hexdigest()[:14]
+    key = hashlib.sha1((f"mermaid-v7|{sorted(colors.items())}|" + code).encode("utf-8"), usedforsecurity=False).hexdigest()[:14]
     out_name = f"{key}-mermaid.png"
     out_path = os.path.join(cache_dir, out_name)
     if os.path.exists(out_path) and os.path.getsize(out_path) > 0:
@@ -868,11 +868,12 @@ def cmd_mermaid(cache_dir, code, theme_json=None):
             with open(src, "w", encoding="utf-8") as f:
                 f.write(code)
             bg = colors.get("background", "white")
-            cmd = [mmdr, "-i", src, "-o", out_path, "-e", "png"]
+            cmd = [merman, "mmdc", "-i", src, "-o", out_path, "-e", "png", "-b", bg, "-q"]
             if colors:
                 cfg = os.path.join(tmp, "c.json")
                 with open(cfg, "w", encoding="utf-8") as f:
-                    json.dump({"themeVariables": {
+                    # only the "base" theme takes every themeVariable
+                    json.dump({"theme": "base", "themeVariables": {
                         "background": bg,
                         "primaryColor": colors.get("raised", bg),
                         "primaryTextColor": colors.get("foreground", "#222"),
@@ -909,7 +910,7 @@ def cmd_mermaid(cache_dir, code, theme_json=None):
         if res.returncode != 0 or not os.path.exists(out_path) or os.path.getsize(out_path) == 0:
             if os.path.exists(out_path):
                 os.remove(out_path)
-            raise RuntimeError((res.stderr or res.stdout).strip()[:300] or "mmdr failed")
+            raise RuntimeError((res.stderr or res.stdout).strip()[:300] or "merman-cli failed")
     w, h = png_dimensions(out_path)
     prune_cache(cache_dir)
     return {"relPath": rel_cache_path(out_name), "width": w, "height": h, "scale": scale}
