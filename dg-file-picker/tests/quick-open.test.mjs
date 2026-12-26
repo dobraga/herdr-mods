@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  quickRows, fuzzyScore, parseTokens, buildEntries, rowAction, openTarget, ignoreFilter, listFiles, parseProbeOutput,
+  quickRows, createSearch, fuzzyScore, parseTokens, buildEntries, rowAction, openTarget, ignoreFilter, listFiles, parseProbeOutput,
 } from "../mods/dg-file-picker/quick-open.js";
 
 const paths = ["README.md", "src/a.js", "src/b.js", "src/lib/c.js", "src/lib/deep/d.js", "docs/x.md", "top.txt"];
@@ -234,3 +234,17 @@ for (const file of ["icon-for.js", "icon-map.js"]) {
     assert.equal(a, b);
   });
 }
+
+test("createSearch in slices matches quickRows, and narrowing matches a full scan", () => {
+  const many = buildEntries(Array.from({ length: 2500 }, (_, i) => `src/m${i % 7}/file_${i}.js`));
+  const run = (filter, prev = null) => {
+    const s = createSearch({ files: many, filter, prev });
+    while (!s.step(100));
+    return s;
+  };
+  const first = run("m1");
+  assert.deepEqual(first.rows(), quickRows({ files: many, filter: "m1" }));
+  assert.deepEqual(run("m1 9", first).rows(), run("m1 9").rows());
+  const neg = run("!m1");
+  assert.deepEqual(run("!m12", neg).rows(), run("!m12").rows());
+});

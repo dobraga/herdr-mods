@@ -4,9 +4,10 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { spaces, panes, focused, exec, run, theme, props, closeOverlay, shared, setShared, window, home, checking } from "herdr";
 import { iconFor, iconPath } from "./icon-for.js";
-import { buildEntries, listFiles, cleanPathInput, isDirectPath, joinFullPath, splitParent, shortDir, expandLocalPath, probePath, quickRows, rowAction, openTarget } from "./quick-open.js";
+import { buildEntries, listFiles, cleanPathInput, isDirectPath, joinFullPath, splitParent, shortDir, expandLocalPath, probePath, quickRows, createSearch, rowAction, openTarget } from "./quick-open.js";
 
 const tint = (c, a = "1f") => (/^#[0-9a-f]{6}$/i.test(c ?? "") ? c + a : c);
+const SLICE = 1000; // entries scored per script call while searching
 const isWindows = () => window()?.platform === "windows";
 
 function location() {
@@ -101,6 +102,9 @@ export default class FilePicker extends View {
     this.cachedScope = null;
     this.cachedFiles = null;
     this.cachedRows = [];
+    this.search = null;
+    this.searchSeq = 0;
+    this.pendingPin = null;
     this.extQuery = null;
     this.extResult = null;
     this.extLoading = false;
@@ -112,13 +116,14 @@ export default class FilePicker extends View {
       this.filter = this.input.value();
       this.at = 0;
       this.scrollTo = true;
-      this.syncExternal(cx);
+      this.syncQuery(cx);
       cx.notify();
     });
     this.input.on("submit", (e, cx) => {
-      const row = this.rows()[this.at];
       const pin = Boolean(e?.shift || e?.secondary || e?.modifiers?.shift || e?.modifiers?.control || e?.modifiers?.platform);
-      this.choose(row, pin, cx);
+      // Enter while a search is running: open the best row once it finishes, not a row of the previous query.
+      if (this.searching()) this.pendingPin = pin;
+      else this.choose(this.rows()[this.at], pin, cx);
     });
     this.input.focus();
     if (checking()) return;
@@ -143,6 +148,7 @@ export default class FilePicker extends View {
         this.root = res.root;
         this.files = buildEntries(res.files);
         this.cachedFiles = null;
+        this.syncQuery(cx);
       } catch (e) {
         if (seq !== this.listSeq) return;
         this.error = String(e || "Cannot list files");
@@ -163,7 +169,7 @@ export default class FilePicker extends View {
     this.at = 0;
     this.scrollTo = true;
     this.cachedQuery = null;
-    this.syncExternal(cx);
+    this.syncQuery(cx);
     this.input.focus();
     cx.notify();
   }
@@ -175,7 +181,7 @@ export default class FilePicker extends View {
     this.at = 0;
     this.scrollTo = true;
     this.cachedQuery = null;
-    this.syncExternal(cx);
+    this.syncQuery(cx);
     this.input.focus();
     cx.notify();
   }
@@ -189,9 +195,50 @@ export default class FilePicker extends View {
     this.at = 0;
     this.scrollTo = true;
     this.cachedQuery = null;
-    this.syncExternal(cx);
+    this.syncQuery(cx);
     this.input.focus();
     cx.notify();
+  }
+
+  syncQuery(cx) {
+    this.syncExternal(cx);
+    this.syncSearch(cx);
+  }
+
+  searching() {
+    return Boolean(this.search && !this.search.done);
+  }
+
+  // Fuzzy-search the listing for the typed query, a slice at a time. The old rows stay up until it finishes.
+  syncSearch(cx) {
+    const seq = ++this.searchSeq;
+    this.pendingPin = null;
+    const q = this.filter.trim();
+    if (!q || (!this.scopeDir && isDirectPath(cleanPathInput(this.filter)))) {
+      this.search = null;
+      return;
+    }
+    const search = createSearch({ files: this.files, filter: this.filter, scope: this.scopeDir, root: this.root, prev: this.search?.done ? this.search : this.search?.prev });
+    search.prev = this.search?.done ? this.search : this.search?.prev;
+    this.search = search;
+    const finish = (cx) => {
+      search.prev = null;
+      this.cachedRows = search.rows();
+      this.at = 0;
+      this.scrollTo = true;
+      const pin = this.pendingPin;
+      this.pendingPin = null;
+      if (pin !== null) this.choose(this.cachedRows[0], pin, cx);
+    };
+    if (search.done || search.step(SLICE)) return finish(cx);
+    cx.spawn(async (cx) => {
+      do {
+        await cx.sleep(1);
+        if (seq !== this.searchSeq) return;
+      } while (!search.step(SLICE));
+      finish(cx);
+      cx.notify();
+    });
   }
 
   syncExternal(cx) {
@@ -278,7 +325,9 @@ export default class FilePicker extends View {
     const q = this.filter.trim();
     const scope = this.scopeDir;
     const direct = !scope && isDirectPath(cleanPathInput(this.filter));
-    // Not cached: a direct path (it follows the probe). An empty query is cached too: it walks every file on each frame.
+    // A query on the listing is searched by syncSearch, outside render.
+    if (q && !direct) return this.cachedRows;
+    // Not cached: a direct path (it follows the probe). An empty query is cached: it walks every file on each frame.
     const cacheable = !direct;
     const openPaths = new Set(
       Object.values(shared("file-view.slots") ?? {})
@@ -406,7 +455,7 @@ export default class FilePicker extends View {
     const direct = !this.scopeDir && isDirectPath(cleanPathInput(this.filter));
     const empty = direct
       ? this.extLoading ? "Looking up path…" : "No matching files"
-      : this.error || (this.loading ? "Indexing files…" : "No matching files");
+      : this.error || (this.loading ? "Indexing files…" : this.searching() ? "Searching…" : "No matching files");
 
     return v_flex()
       .id("file-picker")
@@ -426,7 +475,7 @@ export default class FilePicker extends View {
           cx.stop_propagation();
           return;
         }
-        if (k === "tab" && rows[this.at]?.kind === "dir") {
+        if (k === "tab" && !this.searching() && rows[this.at]?.kind === "dir") {
           if (rows[this.at].externalPath) this.enterExternalDir(rows[this.at].externalPath, cx);
           else this.enterDir(rows[this.at].path, cx);
           cx.stop_propagation();

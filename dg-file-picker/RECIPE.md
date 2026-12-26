@@ -26,7 +26,8 @@ A top-centered popup (`Ctrl+P`) to fuzzy-find files in the active space's folder
 - **Opening a file:** closes the popup, reuses a matching non-diff tab (selecting it, and pinning if requested), else replaces the space's preview tab (clearing `stage`/`commit` so diff fields never leak), else opens a new `dg-file-view` tab; in all cases runs `dg-nav.view:terminals` so a file opens in view even when a page tab is shown.
 - **Folders:** Enter or click enters the folder (scope, breadcrumb appears). Shift/Ctrl/Cmd+Enter on a folder closes the popup, writes `files-tabs.reveal`, and runs `dg-nav.view:files` so the Files tab of `dg-changes` expands and highlights that folder.
 - **Ignore list:** `files-tabs.settings.quickOpenIgnore` (array of segment names or `*.ext` globs); default `*.pyc, __pycache__, .venv, venv, node_modules, .git, .DS_Store, .mypy_cache, .pytest_cache, .ruff_cache`.
-- **Caching & races:** caches both non-empty and empty queries (keyed by open file paths when query is empty) and guards async listings with `listSeq`.
+- **Searching:** never in `render()` (QuickJS interrupts long renders). `createSearch` scores 1000 entries per call with `cx.sleep(1)` between, keeps only the best 80, and rescans just the previous matches when the query is extended. The old rows stay until it finishes; Enter pressed meanwhile opens the new first row.
+- **Caching & races:** caches the empty query (keyed by open file paths); guards searches with `searchSeq` and listings with `listSeq`.
 - **Limits:** 10000 files indexed, 80 rows shown.
 
 ## Built from

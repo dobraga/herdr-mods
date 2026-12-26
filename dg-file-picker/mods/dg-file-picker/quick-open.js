@@ -352,10 +352,59 @@ function scoreEntries(entries, tokens) {
   return scored.slice(0, MAX_SHOWN).map((x) => x.f);
 }
 
+const rank = (a, b) => b.s - a.s || a.f.path.length - b.f.path.length || (a.f.path < b.f.path ? -1 : a.f.path > b.f.path ? 1 : 0);
+
+// The typed text as a query on the listing: "root/x" and "./x" mean "x".
+function normalizeQuery(filter, root) {
+  const q = (filter ?? "").trim();
+  if (root && q.startsWith(root + "/")) return q.slice(root.length + 1);
+  return q.startsWith("./") ? q.slice(2) : q;
+}
+
+// A fuzzy search that runs in slices, so no single script call runs long enough to be interrupted.
+// step(n) scores n more entries and returns true when done; rows() is the best MAX_SHOWN so far.
+// prev: a finished search; when the new query only extends it, only its matches are scanned again.
+export function createSearch({ files, filter, scope = "", root = null, prev = null }) {
+  const q = normalizeQuery(filter, root);
+  const tokens = parseTokens(q);
+  const operators = /[!'^$]/; // these can make a longer query match more
+  const narrow = prev?.done && prev.files === files && prev.scope === scope && prev.q && q.startsWith(prev.q) && !operators.test(prev.q) && !operators.test(q);
+  const source = !tokens.length ? [] : narrow ? prev.matches : files;
+  const scopePrefix = scope ? scope + "/" : "";
+  const matches = [], best = [];
+  let i = 0;
+  const search = {
+    q, files, scope, matches,
+    done: !source.length,
+    step(n = Infinity) {
+      for (const end = Math.min(source.length, i + n); i < end; i++) {
+        const f = source[i];
+        if (scopePrefix && !f.path.startsWith(scopePrefix)) continue;
+        const s = fuzzyScore(tokens, scopePrefix ? f.lp.slice(scopePrefix.length) : f.lp, f.ln);
+        if (s < 0) continue;
+        matches.push(f);
+        const hit = { f, s };
+        if (best.length === MAX_SHOWN && rank(hit, best[MAX_SHOWN - 1]) >= 0) continue;
+        let lo = 0, hi = best.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (rank(hit, best[mid]) < 0) hi = mid;
+          else lo = mid + 1;
+        }
+        best.splice(lo, 0, hit);
+        if (best.length > MAX_SHOWN) best.pop();
+      }
+      return (search.done = i >= source.length);
+    },
+    rows: () => best.map((x) => x.f),
+  };
+  return search;
+}
+
 // Rows for the list. files: buildEntries(); filter: raw query; scope: folder path or ""; openPaths: Set of open
 // file paths; root: listing root; ext: { query, result } for a "~" or "/" query.
 export function quickRows({ files, filter, scope = "", openPaths = new Set(), root = null, ext = null }) {
-  let q = (filter ?? "").trim();
+  const q = (filter ?? "").trim();
   const scopePrefix = scope ? scope + "/" : "";
 
   if (!q) {
@@ -400,25 +449,9 @@ export function quickRows({ files, filter, scope = "", openPaths = new Set(), ro
     return scoreEntries(res.entries, tokens);
   }
 
-  if (root && q.startsWith(root + "/")) {
-    q = q.slice(root.length + 1);
-  } else if (q.startsWith("./")) {
-    q = q.slice(2);
-  }
-  const tokens = parseTokens(q);
-  if (!tokens.length) return [];
-
-  const scopePrefixLen = scopePrefix.length;
-  const scored = [];
-  for (let i = 0; i < files.length; i++) {
-    const f = files[i];
-    if (scopePrefix && !f.path.startsWith(scopePrefix)) continue;
-    const relLp = scopePrefixLen ? f.lp.slice(scopePrefixLen) : f.lp;
-    const s = fuzzyScore(tokens, relLp, f.ln);
-    if (s >= 0) scored.push({ f, s });
-  }
-  scored.sort((a, b) => b.s - a.s || a.f.path.length - b.f.path.length || a.f.path.localeCompare(b.f.path));
-  return scored.slice(0, MAX_SHOWN).map((x) => x.f);
+  const search = createSearch({ files, filter, scope, root });
+  search.step();
+  return search.rows();
 }
 
 // What Enter or a click does on a row. secondary = Shift, Ctrl or Cmd held.
