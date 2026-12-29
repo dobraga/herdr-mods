@@ -139,7 +139,8 @@ export function buildItems({ agents = [], notifs = [], runs = [], asks = [], ski
       if (r.status === "waiting") {
         const { stepId, message } = waitingStep(r);
         // Only the task's newest run counts: an earlier entry of the same task (history is newest first) supersedes this waiting one.
-        if (runs.slice(0, runs.indexOf(r)).some((x) => x.task === r.task)) continue;
+        // Not for event runs: each answers its own event, so a second one must not hide the first one's plan.
+        if (!r.event && runs.slice(0, runs.indexOf(r)).some((x) => x.task === r.task)) continue;
         out.push({ key: `approve-${r.run_id}-${stepId}`, group: "asks", section: 0, kind: "APPROVE", tone: "blocked", title: r.name ?? r.task, body: message ?? "Waiting for approval", time: toMs(r.at), profiles: folderProfiles(r.task), data: { runId: r.run_id, task: r.task, name: r.name ?? r.task, stepId, message } });
         continue;
       }

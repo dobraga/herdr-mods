@@ -14,6 +14,10 @@ export function paths(home = process.env.HERDR_TASKS_HOME ?? homedir()) {
     pauseFlag: join(state, "paused"),
     worktrees: join(state, "worktrees"),
     runs: join(state, "runs"),
+    events: join(state, "events"),
     log: join(state, "daemon.log"),
   };
 }
+
+/** While this file exists, the run is asked to stop (`herdr-tasks stop`). */
+export const stopFile = (runs: string, runId: string) => join(runs, `${runId}.stop`);

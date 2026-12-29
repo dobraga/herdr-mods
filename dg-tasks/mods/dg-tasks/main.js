@@ -103,7 +103,7 @@ export default class Tasks extends View {
     return { rows, scripts, names: new Set(rows.map((r) => r.name)) };
   }
 
-  isScheduled(r) { return Boolean(r.schedule?.cron || r.schedule?.at) && !r.paused; }
+  isScheduled(r) { return Boolean(r.schedule?.cron || r.schedule?.at || r.schedule?.on) && !r.paused; }
 
   // The run of a task that stopped at an approval step (its newest run, and none running), else null.
   waitingRun(id) {
@@ -157,6 +157,12 @@ export default class Tasks extends View {
     if (this.isRunning(r.id)) return;
     this.note = null;
     this.act(cx, ["reject", run.run_id, "--step", stepId], () => notify({ title: "Rejected", body: r.name, level: "info" }));
+  }
+
+  // Ask a running run to stop (`herdr-tasks stop`): its processes are killed and it ends as "cancelled".
+  stop(run, cx) {
+    this.note = null;
+    this.act(cx, ["stop", run.run_id], () => notify({ title: "Stopping", body: run.name ?? run.task, level: "info" }));
   }
 
   openRunFile(run, cx) {

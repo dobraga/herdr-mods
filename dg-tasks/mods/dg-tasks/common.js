@@ -5,6 +5,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { shared } from "herdr";
 import { profileNameFor } from "./scope.js";
 import { highlight } from "./highlight.js";
+import { hookText } from "./graph.js";
 
 export const PRESETS = [
   ["Hourly", "0 * * * *"],
@@ -26,8 +27,9 @@ export const pad2 = (n) => String(n).padStart(2, "0");
 // An ISO time as "YYYY-MM-DD HH:mm" (local time), the form the editor's `at` field takes.
 export const atText = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
 
-// The trigger of a scheduled task in words: the preset name or the cron, or "Once at YYYY-MM-DD HH:mm" (local time).
+// The trigger of a scheduled task in words: the preset name or the cron, "Once at YYYY-MM-DD HH:mm" (local time), or a hook's event.
 export function scheduleText(r) {
+  if (r.schedule?.on) return hookText(r.schedule.on);
   if (!r.schedule?.at) return human(r.schedule?.cron);
   return `Once at ${atText(r.schedule.at)}`;
 }

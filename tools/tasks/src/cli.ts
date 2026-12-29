@@ -8,6 +8,10 @@
 //   herdr-tasks run <id> --from <step> --retry-of <run> [--approve]   resume at a step; with --approve the step is an approval step and the waiting run continues under its own run id
 //   herdr-tasks reject <run-id> --step <step>   end a run waiting at that approval step: it becomes "cancelled" and the steps after it do not run
 //   herdr-tasks pause|resume <task-id> | --all     pause one task, or every task (a global flag the daemon honours)
+//   herdr-tasks stop <run-id> | --all     ask running runs to stop: the step's processes are killed and the run ends "cancelled"
+//   herdr-tasks emit --source <name> [--kind k] [--key k] [--title t] [--body-file f | -] [--url u] [--ref r] [--folder d]
+//                                         send an event to the hooks; a repeated key is ignored; prints {id, duplicate}
+//   herdr-tasks events [--limit n]        the latest events, one JSON object per line, with the hooks each was queued for
 //   herdr-tasks worktrees prune           remove clean worktrees that never got commits of their own
 //   herdr-tasks import-automations [file] [--dry-run] one-time import of a herdr-automations automations.yaml
 //   herdr-tasks own <owner> <file> | <owner> --remove   sync the tasks a mod owns ({"folder","tasks":[...]}, ids start "<owner>."); idempotent, user fields kept
@@ -20,10 +24,11 @@
 import { spawn } from "node:child_process";
 import { runDaemon, lockHolder, writeRunDocument, writeRunResults, readRunResults, loadState } from "./daemon.ts";
 import { executeTask } from "./exec.ts";
-import { append, latest, markSeen, newRunId, rejection } from "./history.ts";
+import { append, expired, latest, markSeen, newRunId, rejection } from "./history.ts";
+import { accept, recentEvents, summary } from "./events.ts";
 import { cronProblem, nextRuns } from "./cron.ts";
 import { nextRun } from "./schedule.ts";
-import { paths } from "./paths.ts";
+import { paths, stopFile } from "./paths.ts";
 import * as service from "./service.ts";
 import { applyOwned, loadTasks, setPaused, type Task } from "./tasks.ts";
 import { pruneWorktrees } from "./worktree.ts";
@@ -87,14 +92,20 @@ async function runNow(task: Task, o: { from?: string; retryOf?: string; approve?
   // Approve continues the waiting run under its own id (one record: waiting, then running, then done); anything else is a new run.
   const run_id = approve ? retryOf! : newRunId(task.id);
   if (approve && !claimApproval(p.runs, run_id, from!)) die(`run ${run_id} is already being approved`);
+  // A run of an event stays one when retried or approved: the event comes back with the saved results.
+  const event = prior?.event;
+  const about = event ? { event: summary(event) } : {};
+  const stop = stopFile(p.runs, run_id);
+  rmSync(stop, { force: true }); // a stop that came too late for the part of this run before its approval
   if (approve) append(p.history, { run_id, task: task.id, name: task.name, status: "running", pid: process.pid, seen: false });
-  else append(p.history, { run_id, task: task.id, name: task.name, status: "running", trigger: "manual", started: new Date().toISOString(), pid: process.pid });
+  else append(p.history, { run_id, task: task.id, name: task.name, status: "running", trigger: "manual", ...about, started: new Date().toISOString(), pid: process.pid });
   const { output, results, ...res } = await executeTask(task, {
-    worktrees: p.worktrees, tasks: loadTasks(p.tasks),
+    worktrees: p.worktrees, tasks: loadTasks(p.tasks), event, stopped: () => existsSync(stop),
     ...(from ? { from, seed: prior?.results, reuse: prior?.worktree && prior.branch ? { path: prior.worktree, branch: prior.branch } : undefined } : {}),
     ...(approve ? { approve: from } : {}),
   });
-  if (results) writeRunResults(p.runs, run_id, { results, worktree: res.worktree, branch: res.branch });
+  rmSync(stop, { force: true });
+  if (results) writeRunResults(p.runs, run_id, { results, worktree: res.worktree, branch: res.branch, event });
   // An approval continues the waiting run under its own id: keep the document of the steps that ran before it.
   let doc = output;
   if (doc && approve) { try { doc = `${readFileSync(`${p.runs}/${run_id}.md`, "utf8").trimEnd()}\n\n---\n\n## After approval\n\n${doc}`; } catch {} }
@@ -134,7 +145,7 @@ async function main() {
         scheduler: lockHolder(p.lock),
         paused_all: existsSync(p.pauseFlag),
         tasks: loadTasks(p.tasks).map((t) => ({
-          id: t.id, name: t.name, kind: t.kind, folder: t.folder, cron: t.schedule?.cron ?? null, ...(t.schedule?.at ? { at: t.schedule.at } : {}), paused: Boolean(t.paused),
+          id: t.id, name: t.name, kind: t.kind, folder: t.folder, cron: t.schedule?.cron ?? null, ...(t.schedule?.at ? { at: t.schedule.at } : {}), ...(t.schedule?.on ? { on: t.schedule.on } : {}), paused: Boolean(t.paused),
           next: t.paused ? null : (t.schedule?.cron ? nextRun(t.schedule.cron, now) : t.schedule?.at ? nextRun({ at: t.schedule.at, last: state.last[t.id] }, now) : null)?.toISOString() ?? null,
           last: runs.find((r) => r.task === t.id && r.status !== "running" && r.status !== "skipped") ?? null,
         })),
@@ -160,6 +171,7 @@ async function main() {
         if (task.steps.find((s) => s.id === from)?.kind !== "approval") die(`step ${from} is not an approval step`);
         const waiting = latest(p.history).find((r) => r.run_id === retryOf);
         if (!waiting || waiting.task !== id || waiting.status !== "waiting") die(`run ${retryOf} is not waiting`);
+        if (expired(waiting, Date.now())) die(`run ${retryOf} can no longer be approved: its approval expired`);
       }
       if (!flag("--wait") && !flag("--foreground")) return detach(["run", id, "--foreground", ...args.slice(2).filter((a) => a !== "--wait" && a !== "--foreground")], { started: true, task: id });
       await runNow(task, { from, retryOf, approve, wait: flag("--wait") });
@@ -187,6 +199,39 @@ async function main() {
         return;
       }
       if (!setPaused(p.tasks, sub ?? die(`${cmd} needs a task id or --all`), paused)) die(`no task "${sub}"`);
+      return;
+    }
+
+    case "stop": {
+      // The process running the step watches for the file, so this answers at once.
+      const running = latest(p.history).filter((r) => r.status === "running").map((r) => r.run_id);
+      const ids = flag("--all") ? running : [sub ?? die("stop needs a run id or --all")];
+      if (!flag("--all") && !running.includes(ids[0])) die(`run ${ids[0]} is not running`);
+      mkdirSync(p.runs, { recursive: true });
+      for (const id of ids) writeFileSync(stopFile(p.runs, id), new Date().toISOString());
+      json({ stopping: ids });
+      return;
+    }
+
+    case "emit": {
+      // Flags and values in pairs: a title or a reference may itself start with dashes.
+      const names = ["source", "kind", "key", "title", "body-file", "url", "ref", "folder"];
+      const f: Record<string, string> = {};
+      for (let i = 1; i < args.length; i += 2) {
+        const name = args[i].replace(/^--/, "");
+        if (!args[i].startsWith("--") || !names.includes(name)) die(`emit does not take "${args[i]}"`);
+        f[name] = args[i + 1] ?? die(`${args[i]} needs a value`);
+      }
+      const source = f.source || die("emit needs --source <name>");
+      if (source === "herdr") die('the source "herdr" is kept for Herdr\'s own events');
+      const file = f["body-file"];
+      const body = file === undefined ? "" : file === "-" ? await Bun.stdin.text() : readFileSync(file, "utf8");
+      json(accept(p.events, { source, kind: f.kind, key: f.key, title: f.title, body, url: f.url, ref: f.ref, folder: f.folder }));
+      return;
+    }
+
+    case "events": {
+      for (const e of recentEvents(p.events, intOpt("--limit", 20))) console.log(JSON.stringify(e));
       return;
     }
 
@@ -254,7 +299,7 @@ async function main() {
     }
 
     default:
-      console.log("usage: herdr-tasks daemon|ls|history|run|reject|pause|resume|worktrees|import-automations|own|seen|next|service|ask|version (see the header of src/cli.ts)");
+      console.log("usage: herdr-tasks daemon|ls|history|run|reject|pause|resume|stop|emit|events|worktrees|import-automations|own|seen|next|service|ask|version (see the header of src/cli.ts)");
       process.exit(cmd ? 2 : 0);
   }
 }

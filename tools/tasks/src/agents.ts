@@ -5,7 +5,13 @@
 export type Permission = "read-only" | "edit" | "full";
 export const PERMISSIONS: Permission[] = ["read-only", "edit", "full"];
 
-export interface PromptOpts { model?: string; effort?: string; permission?: Permission }
+export interface PromptOpts {
+  model?: string;
+  effort?: string;
+  permission?: Permission;
+  /** An event run before any approval: only read tools, whatever the permission. Claude only. */
+  locked?: boolean;
+}
 
 export interface Headless {
   /**
@@ -33,7 +39,9 @@ export const HEADLESS: Record<string, Headless> = {
       "claude", "-p", safeArg(prompt), "--output-format", "json",
       ...(o.model ? ["--model", o.model] : []),
       ...(o.effort ? ["--effort", o.effort] : []),
-      ...(o.permission === "full" ? ["--dangerously-skip-permissions"] : o.permission === "edit" ? ["--permission-mode", "acceptEdits"] : []),
+      // Locked: no shell, edits, web or connectors (no mode flag alone stops those); the session hooks still load.
+      ...(o.locked ? ["--tools", "Read,Grep,Glob", "--strict-mcp-config"]
+        : o.permission === "full" ? ["--dangerously-skip-permissions"] : o.permission === "edit" ? ["--permission-mode", "acceptEdits"] : []),
     ],
     read(stdout) {
       const j = tryJson(stdout);

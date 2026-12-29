@@ -15,7 +15,7 @@
 //         An alert's `message` (with results filled in) is what it says, at `level`; a condition's `check` is answered yes or no;
 //         a step with `branch` runs only when its condition (a step above) answered `on`.
 // Result: command -> { stdout, stderr, exit_code, failed }   prompt -> { response, exit_code, failed }
-//         approval -> { response: "approved", exit_code, failed }
+//         approval -> { response: "approved", exit_code, failed }  (its `message` may use earlier results; `expiresHours` closes it unanswered)
 //         alert -> { response (the message, results filled in), exit_code, failed }   condition -> { response: "yes" | "no", exit_code, failed }
 
 export const ID_RE = /^[a-z][a-z0-9_]{0,31}$/;
@@ -32,10 +32,11 @@ export const FIELDS = {
   condition: ["response"],
 };
 export const MAX_LAYER = 3;
+const APPROVAL_MAX = 1000; // characters of an approval message, with results filled in
 const REF_RE = /\{\{\s*steps\.([a-z][a-z0-9_]{0,31})\.([a-z_]+)\s*\}\}/g;
 
 // A task step has no text of its own; its optional `input` (extra context for a referenced prompt) is what can use results.
-export const textOf = (s) => (s.kind === "prompt" ? s.prompt : s.kind === "task" ? s.input : s.kind === "alert" ? s.message : s.kind === "condition" ? "" : s.command) ?? "";
+export const textOf = (s) => (s.kind === "prompt" ? s.prompt : s.kind === "task" ? s.input : s.kind === "alert" || s.kind === "approval" ? s.message : s.kind === "condition" ? "" : s.command) ?? "";
 
 /** The step of a workflow whose only step is a command or prompt step (a one-step workflow), else null. */
 export const soleStep = (task) => (task?.steps?.length === 1 && (task.steps[0].kind === "command" || task.steps[0].kind === "prompt") ? task.steps[0] : null);
@@ -178,6 +179,7 @@ export function validateWorkflow(steps) {
     if (!["command", "prompt", "workflow", "task", "approval", "alert", "condition"].includes(s.kind)) problems.push(`${at}: unknown kind "${s.kind}".`);
     if (s.kind === "task" && !s.ref) problems.push(`${at}: no task chosen.`);
     if (s.kind !== "task" && s.kind !== "workflow" && s.kind !== "approval" && s.kind !== "condition" && !String(textOf(s)).trim()) problems.push(`${at}: ${s.kind === "prompt" ? "the prompt" : s.kind === "alert" ? "the message" : "the command"} is empty.`);
+    if (s.kind === "approval" && s.expiresHours != null && !(Number.isFinite(s.expiresHours) && s.expiresHours > 0)) problems.push(`${at}: "expires after" must be a number of hours above 0.`);
     if (s.kind === "alert" && !LEVELS.includes(s.level ?? "info")) problems.push(`${at}: unknown alert level "${s.level}".`);
     if (s.kind === "condition") {
       const c = s.check ?? {};
@@ -221,6 +223,33 @@ export function validateWorkflow(steps) {
   return problems;
 }
 
+/**
+ * What would make a hook (`schedule.on`) fail at run time because it could act before a person approved it: [] unless the
+ * task is a hook without `actOnEvents`. Branches are ignored (the run checks them). `tasks` are the saved ones, to see
+ * what a reference step runs; a reference that cannot be found is left to the run.
+ */
+export function eventProblems(task, tasks = []) {
+  if (!task?.schedule?.on || task.actOnEvents === true) return [];
+  const problems = [];
+  const acts = (s, owner) => s.kind === "prompt" && ((s.agent ?? "claude") !== "claude" || (s.permission ?? owner.permission ?? "read-only") !== "read-only");
+  const steps = migrateTask(task).steps ?? [];
+  for (let i = 0; i < steps.length; i++) {
+    const s = steps[i];
+    if (s.kind === "approval") break;
+    let acting = acts(s, task) || s.kind === "workflow";
+    if (s.kind === "task") {
+      const found = tasks.find((t) => t.id === s.ref);
+      if (found) {
+        const t = migrateTask(found);
+        const one = soleStep(t);
+        acting = one ? acts(one, t) : true;
+      }
+    }
+    if (acting) problems.push(`Step ${i + 1}: needs an approval before it, or "act without asking"`);
+  }
+  return problems;
+}
+
 /** Substitute {{steps.id.field}} with recorded results. A reference to a step that did not run becomes an empty string. */
 export function render(text, results) {
   return String(text ?? "").replace(REF_RE, (_m, id, field) => {
@@ -235,14 +264,16 @@ export function render(text, results) {
  * written and `env` holds the previous results as HERDR_<ID>_<FIELD> variables. Returns { status, steps: [{ id, status, result?, reason? }] }.
  * Steps run in layers (`levelsOf`): the steps of a layer run at the same time and see only the results of earlier layers.
  * Retry: `hooks.from` (index) and `hooks.seed` (results by step id) resume a workflow at a step; a step inside a layer resumes at
- * the start of its layer. `hooks.approve` (a step id) lets the run pass that approval step.
+ * the start of its layer. `hooks.approve` (a step id) lets the run pass that approval step. Once `hooks.stopped()` answers
+ * true, no further step starts (recorded "skipped: stopped") and the workflow is not "done".
  * Step status: "done" | "failed" | "skipped" | "waiting". Workflow status: "done" | "failed" | "waiting".
  *   - `when` decides whether a step runs, looking at the previous layer: "prev_ok" needs all of it to have succeeded;
  *     "prev_output" additionally needs its joined stdout/response to be non-empty.
  *   - `onFailure: "stop"` ends the workflow after a layer with a failed step (later steps are recorded "skipped: workflow stopped");
  *     "continue" goes on. A workflow with any failed step is failed, even when it continued.
  *   - An approval step never calls `execStep`: it is done when `hooks.approve` names it, else it is "waiting" and every later
- *     step is skipped ("waiting for approval"). The workflow is then "waiting" unless a step failed.
+ *     step is skipped ("waiting for approval"). The workflow is then "waiting" unless a step failed. `hooks.onEnd` is called
+ *     for a passed approval.
  *   - A condition and an alert step never call `execStep` either and never fail. A condition answers "yes" or "no" (`checkHolds`);
  *     an alert is done with its message, results filled in, and its record carries `level` and `message`. `hooks.onEnd` is called for both.
  *   - A step with `branch` runs only when its condition answered `branch.on`; otherwise it is skipped ("branch not taken", or
@@ -257,6 +288,7 @@ export async function runWorkflow(steps, execStep, hooks = {}) {
   let stopped = false;
   let waiting = false;
   let anyFailed = false;
+  let halted = false;
   // Retry: layers before `hooks.from` keep the results of the earlier run (`hooks.seed`) and are not run again.
   const from = Math.max(0, hooks.from ?? 0);
   let first = layers.findIndex((l) => l[l.length - 1] >= from);
@@ -286,6 +318,7 @@ export async function runWorkflow(steps, execStep, hooks = {}) {
       const step = steps[i];
       if (stopped) { records[i] = { id: step.id, status: "skipped", reason: "workflow stopped" }; continue; }
       if (waiting) { records[i] = { id: step.id, status: "skipped", reason: "waiting for approval" }; continue; }
+      if (hooks.stopped?.()) { halted = true; records[i] = { id: step.id, status: "skipped", reason: "stopped" }; continue; }
       if (step.branch) {
         const c = results[step.branch.of];
         if (!c) { records[i] = { id: step.id, status: "skipped", reason: "condition did not run" }; continue; }
@@ -317,9 +350,11 @@ export async function runWorkflow(steps, execStep, hooks = {}) {
           const result = { response: "approved", exit_code: 0, failed: false };
           results[step.id] = result;
           records[i] = { id: step.id, status: "done", result };
+          hooks.onEnd?.(step, i, records[i]);
         } else {
           waiting = true;
-          records[i] = { id: step.id, status: "waiting", reason: "waiting for approval", ...(String(step.message ?? "").trim() ? { message: String(step.message).trim() } : {}) };
+          const message = render(step.message, snapshot).trim().slice(0, APPROVAL_MAX);
+          records[i] = { id: step.id, status: "waiting", reason: "waiting for approval", ...(message ? { message } : {}), ...(step.expiresHours > 0 ? { expiresHours: step.expiresHours } : {}) };
         }
         continue;
       }
@@ -348,5 +383,5 @@ export async function runWorkflow(steps, execStep, hooks = {}) {
       }
     }
   }
-  return { status: anyFailed ? "failed" : waiting ? "waiting" : "done", steps: records };
+  return { status: anyFailed || halted ? "failed" : waiting ? "waiting" : "done", steps: records };
 }

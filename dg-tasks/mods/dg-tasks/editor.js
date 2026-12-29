@@ -4,9 +4,9 @@ import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import { exec as hostExec, theme, spaces, panes, run, notify, readTextFile, props, focused } from "herdr";
 import { TASKS_REL } from "./scope.js";
-import { tasksOn, readOn } from "./machine-io.js";
-import { availableVars, insertionFor, validateWorkflow, soleStep, runsAlone, OPS, FIELD_WORDS, needsValue } from "./workflows.js";
-import { newDraft, normalizeParallel, keepLayer, insertAt, layerEnd, problemsByNode, dropBranch, pickCheckStep, checkFields } from "./graph.js";
+import { tasksOn, readOn, sh } from "./machine-io.js";
+import { availableVars, insertionFor, validateWorkflow, eventProblems, soleStep, runsAlone, OPS, FIELD_WORDS, needsValue } from "./workflows.js";
+import { newDraft, normalizeParallel, keepLayer, insertAt, layerEnd, problemsByNode, dropBranch, pickCheckStep, checkFields, hookText, hookSteps } from "./graph.js";
 import { parseStore, newId, tasksFor, upsert, remove } from "./store.js";
 import { limited } from "./exec-limit.js";
 import { PRESETS, tint, WC, human, atText, scheduleText, until, activeProfile, profileName, colored } from "./common.js";
@@ -30,6 +30,13 @@ const CATCHUP = [["", "Use the default from Settings"], ["-1", "Only on time: sk
 
 const WHEN = [["always", "Always run this step"], ["prev_ok", "Only if the previous step succeeded"], ["prev_output", "Only if the previous step succeeded and printed something"]];
 const ON_FAIL = [["stop", "Stop the workflow (the remaining steps are skipped)"], ["continue", "Keep going (the workflow still ends as failed)"]];
+
+const HOOK_KINDS = [["blocked", "Blocked"], ["done", "Done"], ["error", "Error"]];
+const HOOK_PRESETS = [["triage", "Triage only"], ["plan", "Plan, then ask me"], ["act", "Plan and act"]];
+const EXPIRES = [["", "Never"], ["24", "24 hours"], ["48", "48 hours"], ["168", "7 days"]];
+
+// The brain briefing of a folder on the task's machine; $1 empty = the home folder.
+const BRAIN = 'b=$(command -v brain 2>/dev/null) || b="$HOME/.local/bin/brain"; [ -x "$b" ] || exit 127; exec "$b" context --cwd "${1:-$HOME}"';
 
 // "YYYY-MM-DD HH:MM" in local time as an ISO string, or null when it is not a real time in that form.
 function parseAt(text) {
@@ -62,19 +69,25 @@ export const editorMethods = {
       return s;
     };
     const steps = (src.steps ?? []).reduce((acc, st) => (acc.push(this.stepEditor(st, acc.map((x) => x.id))), acc), []);
-    const trigger = src.schedule?.at ? "at" : src.schedule?.cron ? "cron" : "manual";
+    const on = src.schedule?.on;
+    const trigger = on ? "on" : src.schedule?.at ? "at" : src.schedule?.cron ? "cron" : "manual";
+    const sourceKind = !on || on.source === "herdr" ? "herdr" : "script";
     this.form = {
       id: task?.id ?? null, original: task, steps, trigger,
       selected: preset.select === "trigger" ? "trigger" : steps[0]?.id ?? "trigger",
       name: field(src.name, "backup, nightly-tests, issue-triage"),
       cron: field(src.schedule?.cron ?? "0 9 * * 1-5", "0 9 * * 1-5", (cx) => this.preview(cx)),
       at: field(src.schedule?.at ? atText(src.schedule.at) : "", "YYYY-MM-DD HH:MM"),
+      sourceKind, sourceName: field(sourceKind === "script" ? on.source : "", "name given to emit, empty = any script"),
+      kinds: on ? [...(on.kinds ?? [])] : ["blocked"], contains: field(on?.contains, "optional text in the title, message or folder"),
+      actOnEvents: src.actOnEvents === true, preset: null, brain: {},
       catchUp: src.catchUpMinutes ? String(src.catchUpMinutes) : "",
       workspace: src.workspace === "root" ? "root" : "worktree",
       global: task?.folder === "@*", profile: task?.folder?.startsWith("@") && task.folder !== "@*" ? task.folder.slice(1) : null,
       result: null, seq: 0, error: null, openId: null, menu: null, checked: false, saving: false,
     };
     this.preview(cx);
+    this.brainLookup(cx);
     this.claimTab();
     this.baseline = this.snapshot();
     cx.spawn(async (cx) => { await this.loadAgents(); cx.notify(); });
@@ -93,7 +106,7 @@ export const editorMethods = {
   // Everything the person can change, as one string: compared with the baseline to know about unsaved changes.
   snapshot() {
     const f = this.form;
-    return JSON.stringify([f.name.value(), this.stepsOut(f), f.trigger, f.cron.value(), f.at.value(), f.catchUp, f.workspace]);
+    return JSON.stringify([f.name.value(), this.stepsOut(f), f.trigger, f.cron.value(), f.at.value(), f.catchUp, f.workspace, f.sourceKind, f.sourceName.value(), f.kinds, f.contains.value(), f.actOnEvents]);
   },
 
   isDirty() {
@@ -126,7 +139,9 @@ export const editorMethods = {
       prompt: notify_(TextareaState.new({ placeholder: "What should the agent do each time?", value: st.prompt ?? "" })),
       model: notify_(InputState.new({ placeholder: "agent default", value: st.model ?? "" })),
       input: notify_(TextareaState.new({ placeholder: "Optional extra context for this prompt. Use the chips to pass an earlier result.", value: st.input ?? "" })),
-      message: notify_(InputState.new({ placeholder: kind === "alert" ? "What to say, e.g. Backup failed: {{steps.s1.stderr}}" : "Continue?", value: st.message ?? "" })),
+      // How long an approval waits (hours); the stored value stays on offer among the pills.
+      expiresHours: st.expiresHours ?? null, storedExpires: st.expiresHours ?? null,
+      message: notify_(TextareaState.new({ placeholder: kind === "alert" ? "What to say, e.g. Backup failed: {{steps.s1.stderr}}" : "Continue?", value: st.message ?? "" })),
       level: st.level === "warn" ? "warn" : "info",
       check: { step: st.check?.step ?? null, field: st.check?.field ?? "exit_code", op: st.check?.op ?? "equals", value: notify_(InputState.new({ placeholder: "a value, e.g. 0", value: st.check?.value ?? "0" })) },
       branch: st.branch ? { of: st.branch.of, on: st.branch.on } : null,
@@ -134,6 +149,7 @@ export const editorMethods = {
     e.command.set_auto_grow(3, 8);
     e.prompt.set_auto_grow(4, 12);
     e.input.set_auto_grow(2, 8);
+    e.message.set_auto_grow(2, 8);
     return e;
   },
 
@@ -144,7 +160,7 @@ export const editorMethods = {
         ...(e.branch ? { branch: { of: e.branch.of, on: e.branch.on } } : {}) };
       if (e.kind === "alert") return { ...common, kind: "alert", level: e.level, message: e.message.value().trim() };
       if (e.kind === "condition") return { ...common, kind: "condition", check: { step: e.check.step, field: e.check.field, op: e.check.op, ...(needsValue(e.check.op) ? { value: e.check.value.value().trim() } : {}) } };
-      if (e.kind === "approval") return { ...common, kind: "approval", ...(e.message.value().trim() ? { message: e.message.value().trim() } : {}) };
+      if (e.kind === "approval") return { ...common, kind: "approval", ...(e.message.value().trim() ? { message: e.message.value().trim() } : {}), ...(e.expiresHours !== null ? { expiresHours: e.expiresHours } : {}) };
       if (e.kind === "task") return { ...common, kind: "task", ref: e.ref, ...(e.input.value().trim() ? { input: e.input.value() } : {}) };
       if (e.kind === "prompt") {
         const model = e.model.value().trim();
@@ -240,6 +256,45 @@ export const editorMethods = {
     });
   },
 
+  // The `schedule.on` the form describes; kinds are kept for a script source too (they have no control there).
+  hookOn(f) {
+    const source = f.sourceKind === "herdr" ? "herdr" : f.sourceName.value().trim();
+    const contains = f.contains.value().trim();
+    return { ...(source ? { source } : {}), ...(f.kinds.length ? { kinds: [...f.kinds] } : {}), ...(contains ? { contains } : {}) };
+  },
+
+  // The folder a run of this task starts in, as brain sees it: "" (home) for a profile or global task.
+  brainFolder(f) {
+    return f.global || f.profile ? "" : this.folder ?? "";
+  },
+
+  // The brain project of that folder, asked once per folder: the name, or null (none, or no brain there).
+  brainLookup(cx) {
+    const f = this.form;
+    const folder = this.brainFolder(f);
+    if (folder in f.brain) return;
+    f.brain[folder] = undefined;
+    cx.spawn(async (cx) => {
+      let project = null;
+      try {
+        const r = await sh(exec, this.on, BRAIN, [folder]);
+        if (r.code === 0) project = /^# Brain context: (.+)$/m.exec(r.stdout)?.[1].trim() ?? null;
+      } catch {}
+      f.brain[folder] = project;
+      cx.notify();
+    });
+  },
+
+  // A preset replaces the steps of a new workflow; "Plan and act" also lets the hook act without asking.
+  applyPreset(f, mode, cx) {
+    f.preset = mode;
+    f.steps = hookSteps(mode).reduce((acc, st) => (acc.push(this.stepEditor(st, acc.map((x) => x.id))), acc), []);
+    f.actOnEvents = mode === "act";
+    f.workspace = "worktree";
+    f.menu = null;
+    cx.notify();
+  },
+
   // The trigger's problems: a bad cron (from the preview) or an `at` time that is not a time or not in the future.
   triggerProblems(f) {
     if (f.trigger === "cron") return f.result?.problem ? [f.result.problem] : [];
@@ -253,6 +308,10 @@ export const editorMethods = {
   editorProblems(f) {
     const steps = this.stepsOut(f);
     const problems = validateWorkflow(steps);
+    if (f.trigger === "on") {
+      const hook = { steps, schedule: { on: this.hookOn(f) }, actOnEvents: f.actOnEvents };
+      problems.push(...eventProblems(hook, Object.values(this.store.folders).flat()));
+    }
     steps.forEach((s, i) => { if (s.kind === "task" && s.ref && !this.taskById(s.ref)) problems.push(`Step ${i + 1}: the chosen task no longer exists. Remove or replace it.`); });
     const out = problemsByNode(problems, steps);
     const trig = this.triggerProblems(f);
@@ -280,11 +339,14 @@ export const editorMethods = {
     const steps = this.stepsOut(f);
     const target = f.global ? "@*" : f.profile ? `@${f.profile}` : this.folder;
     const old = f.original;
-    const schedule = f.trigger === "cron" ? { cron: f.cron.value().trim() } : f.trigger === "at" ? { at: parseAt(f.at.value()) } : null;
+    const max = old?.schedule?.maxPerHour; // no control for it: the stored value is kept
+    const schedule = f.trigger === "cron" ? { cron: f.cron.value().trim() } : f.trigger === "at" ? { at: parseAt(f.at.value()) }
+      : f.trigger === "on" ? { on: this.hookOn(f), ...(max !== undefined ? { maxPerHour: max } : {}) } : null;
     const task = {
       id: f.id ?? newId(), name: f.name.value().trim(), kind: "workflow", steps, schedule,
       ...(steps.some((x) => x.kind === "prompt") ? { workspace: f.workspace } : {}),
-      ...(schedule && f.catchUp ? { catchUpMinutes: Number(f.catchUp) } : {}),
+      ...(schedule && !schedule.on && f.catchUp ? { catchUpMinutes: Number(f.catchUp) } : {}),
+      ...(schedule?.on && f.actOnEvents ? { actOnEvents: true } : {}),
       ...(old?.timeoutMinutes ? { timeoutMinutes: old.timeoutMinutes } : {}),
       paused: false,
       ...(old?.pinned ? { pinned: true } : {}),
@@ -446,9 +508,9 @@ export const editorMethods = {
     // The canvas draws the editor's state as a task; the trigger card shows the time as typed.
     const draft = {
       id: f.id ?? "", name: f.name.value(), paused: false, steps: this.stepsOut(f),
-      schedule: f.trigger === "cron" ? { cron: f.cron.value().trim() } : f.trigger === "at" ? { at: f.at.value() } : null,
+      schedule: f.trigger === "cron" ? { cron: f.cron.value().trim() } : f.trigger === "at" ? { at: f.at.value() } : f.trigger === "on" ? { on: this.hookOn(f) } : null,
     };
-    const triggerText = () => (f.trigger === "at" ? `Once at ${f.at.value().trim() || "…"}` : human(f.cron.value().trim()));
+    const triggerText = () => (f.trigger === "on" ? hookText(this.hookOn(f)) : f.trigger === "at" ? `Once at ${f.at.value().trim() || "…"}` : human(f.cron.value().trim()));
     const canvas = div().id("e-canvas").flex_1().min_w(0).h_full().overflow_y_scrollbar()
       .child(h_flex().w_full().justify_center().py(10).child(this.renderCanvas(draft, t, cx, { width: 560, editor: { f, problems }, scheduleText: triggerText })));
     const side = div().id("e-side").w(340).flex_none().h_full().border_l(1).border_color(t.border).overflow_y_scrollbar().child(this.renderSide(t, cx, problems));
@@ -472,7 +534,7 @@ export const editorMethods = {
   // Trigger selected: when it runs (by hand, a cron schedule, or once at a time), catch-up, where it shows and where prompts run.
   triggerSide(f, col, t, { label, input }) {
     const when = this.formCard("e-when").child(label("TRIGGER"))
-      .child(this.segmented("when", [["manual", "Run manually"], ["cron", "On a schedule"], ["at", "Once at a time"]], f.trigger, (v, cx) => { f.trigger = v; this.preview(cx); cx.notify(); }));
+      .child(this.segmented("when", [["manual", "Run manually"], ["cron", "On a schedule"], ["at", "Once at a time"], ["on", "On an event"]], f.trigger, (v, cx) => { f.trigger = v; this.preview(cx); cx.notify(); }));
     if (f.trigger === "cron") {
       const res = f.result;
       when.child(this.pills("sched", PRESETS.map(([n, c]) => [c, n]), f.cron.value().trim(), t, (c, cx) => { f.cron.set_value(c); this.preview(cx); cx.notify(); }))
@@ -484,7 +546,8 @@ export const editorMethods = {
       when.child(input(f.at))
         .child(div().text_size(12).text_color(ahead ? t.muted : t.dim).child(ahead ? `Runs once, ${until(iso)}` : "Local time, as YYYY-MM-DD HH:MM."));
     }
-    if (f.trigger !== "manual") {
+    if (f.trigger === "on") this.hookFields(f, when, t, { label, input });
+    else if (f.trigger !== "manual") {
       when.child(label("IF THE COMPUTER WAS OFF OR ASLEEP"))
         .child(this.dropdown("catchup", CATCHUP, f.catchUp, f, t, (v, cx) => { f.catchUp = v; cx.notify(); }))
         .child(div().text_size(11).text_color(t.dim).child("Run by the herdr-tasks service, without a terminal: output and exit code show in the Tasks panel."));
@@ -492,12 +555,49 @@ export const editorMethods = {
     const prof = f.profile ?? activeProfile();
     const opts = [["folder", "This project"], ...(prof ? [["profile", `All ${profileName(prof)} projects`]] : []), ["global", "Global"]];
     const where = this.formCard("e-where").child(label("SHOW IN"))
-      .child(this.pills("show", opts, f.global ? "global" : f.profile ? "profile" : "folder", t, (v, cx) => { f.global = v === "global"; f.profile = v === "profile" ? prof : null; cx.notify(); }));
+      .child(this.pills("show", opts, f.global ? "global" : f.profile ? "profile" : "folder", t, (v, cx) => { f.global = v === "global"; f.profile = v === "profile" ? prof : null; this.brainLookup(cx); cx.notify(); }));
+    const project = f.brain[this.brainFolder(f)];
+    where.child(div().text_size(11).text_color(t.dim).child(project === undefined ? "Brain: …" : project ? `Brain: ${project}` : "No brain project for this folder"));
     if (f.steps.some((e) => e.kind === "prompt")) {
       where.child(label("RUNS IN")).child(this.pills("ws", WORKSPACES, f.workspace, t, (v, cx) => { f.workspace = v; cx.notify(); }))
         .child(div().text_size(11).text_color(t.dim).child("Where the prompt steps run: a new git worktree, or the folder itself."));
     }
     return col.child(when).child(where);
+  },
+
+  // "On an event": where events come from, which ones, and whether the runs may act before anyone approves.
+  hookFields(f, card, t, { label, input }) {
+    card.child(label("SOURCE")).child(this.pills("source", [["herdr", "Herdr agents"], ["script", "A script"]], f.sourceKind, t, (v, cx) => {
+      if (v === f.sourceKind) return;
+      f.sourceKind = v;
+      f.kinds = v === "herdr" ? ["blocked"] : [];
+      cx.notify();
+    }));
+    if (f.sourceKind === "herdr") {
+      card.child(label("WHEN AN AGENT IS"))
+        .child(h_flex().flex_wrap().gap(5).children(HOOK_KINDS.map(([v, text]) => {
+          const picked = f.kinds.includes(v);
+          return h_flex().id(`kind-on-${v}`).h(24).px(8).items_center().rounded(6).text_size(12).cursor_pointer()
+            .bg(picked ? t.selected : t.raised).text_color(picked ? t.foreground : t.muted).border_1().border_color(picked ? t.accent : t.border)
+            .hover((s) => s.bg(t.hover)).on_click((_e, cx) => { f.kinds = HOOK_KINDS.map(([k]) => k).filter((k) => (k === v ? !picked : f.kinds.includes(k))); cx.notify(); })
+            .child(text);
+        })));
+      if (!f.kinds.length) card.child(div().text_size(11).text_color(t.dim).child("None picked: blocked, done and error all start it."));
+    } else {
+      card.child(input(f.sourceName)).child(div().text_size(11).text_color(t.dim).child("The --source of `herdr-tasks emit`."));
+    }
+    card.child(label("ONLY IF IT CONTAINS")).child(input(f.contains));
+    if (!f.id) {
+      card.child(label("START FROM"))
+        .child(this.pills("preset", HOOK_PRESETS, f.preset, t, (v, cx) => this.applyPreset(f, v, cx)))
+        .child(div().text_size(11).text_color(t.dim).child("Picking one replaces the steps."));
+    }
+    card.child(h_flex().gap(8).items_center()
+      .child(this.switch_("act-on-events", f.actOnEvents, t, (cx) => { f.actOnEvents = !f.actOnEvents; cx.notify(); }))
+      .child(div().flex_1().min_w(0).text_size(12).child("Let it act without asking me")))
+      .child(div().text_size(11).text_color(f.actOnEvents ? t.ansi1 : t.dim).child(f.actOnEvents
+        ? "Text from an event can steer an agent that edits files and runs commands, with nobody checking first."
+        : "Until you approve, an event run can only read files."));
   },
 
   // Step selected: its kind and fields, how it runs after the step above, and moving or removing it.
@@ -555,7 +655,7 @@ export const editorMethods = {
     } else if (e.kind === "alert") {
       what.child(label("LEVEL"))
         .child(this.pills(`lv-${e.id}`, [["info", "Info"], ["warn", "Warning"]], e.level, t, (v, cx) => { e.level = v; cx.notify(); }))
-        .child(label("MESSAGE")).child(input(e.message))
+        .child(label("MESSAGE")).child(area(e.message))
         .child(div().text_size(11).text_color(t.dim).child("Shown when the run ends: a toast, the run's Inbox row and this card. It never stops the workflow."));
     } else if (e.kind === "condition") {
       const earlier = this.earlierVars(f, i);
@@ -570,11 +670,16 @@ export const editorMethods = {
       if (needsValue(e.check.op)) what.child(label("VALUE")).child(input(e.check.value));
       what.child(div().text_size(11).text_color(t.dim).child("Yes when the test holds: the steps under Yes run and the steps under No are skipped. Add them with + Yes and + No on its card."));
     } else {
-      what.child(label("MESSAGE")).child(input(e.message))
-        .child(div().text_size(11).text_color(t.dim).child("The workflow stops here and waits, with no timeout, until someone presses Approve (the same run goes on) or Reject (the run ends as cancelled)."));
+      const stored = e.storedExpires === null ? "" : String(e.storedExpires);
+      const expires = EXPIRES.some(([v]) => v === stored) ? EXPIRES : [...EXPIRES, [stored, `${stored} hours`]];
+      what.child(label("MESSAGE")).child(area(e.message))
+        .child(label("EXPIRES AFTER"))
+        .child(this.pills(`ex-${e.id}`, expires, e.expiresHours === null ? "" : String(e.expiresHours), t,
+          (v, cx) => { e.expiresHours = v === "" ? null : v === stored ? e.storedExpires : Number(v); cx.notify(); }))
+        .child(div().text_size(11).text_color(t.dim).child("The workflow stops here and waits until someone presses Approve (the same run goes on) or Reject (the run ends as cancelled). Left unanswered past the time above, the run ends as cancelled."));
     }
     // Earlier results: a template for a prompt, an environment variable for a command (never text in a shell command).
-    const target = e.kind === "alert" ? ["alert", e.message] : e.kind === "prompt" ? ["prompt", e.prompt] : e.kind === "command" ? ["command", e.command] : e.kind === "task" && this.stepKind(e) === "prompt" ? ["prompt", e.input] : null;
+    const target = e.kind === "alert" || e.kind === "approval" ? ["alert", e.message] : e.kind === "prompt" ? ["prompt", e.prompt] : e.kind === "command" ? ["command", e.command] : e.kind === "task" && this.stepKind(e) === "prompt" ? ["prompt", e.input] : null;
     if (target) {
       const vars = this.earlierVars(f, i);
       const chips = vars.flatMap((v) => v.fields.filter((fl) => fl === "response" || (fl === "stdout" && v.kind === "command")).map((fl) => [v.id, fl]));

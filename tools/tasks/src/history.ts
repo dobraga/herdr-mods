@@ -6,7 +6,7 @@ import { appendFileSync, closeSync, existsSync, fstatSync, openSync, readSync, m
 import { dirname } from "node:path";
 
 export type Status = "running" | "done" | "failed" | "skipped" | "missed" | "cancelled" | "waiting";
-export type Trigger = "cron" | "catchup" | "manual";
+export type Trigger = "cron" | "catchup" | "manual" | "event";
 
 export interface Run {
   run_id: string;
@@ -14,6 +14,10 @@ export interface Run {
   name?: string;
   status: Status;
   trigger?: Trigger;
+  /** The event that started the run (kept on a Retry, whatever its trigger). */
+  event?: { id: string; source: string; kind?: string; title?: string };
+  /** A waiting run closes unanswered after this time; null clears an earlier approval's. */
+  expires_at?: string | null;
   started?: string;
   /** When this record was written (for a finished run, when it finished). */
   at: string;
@@ -31,7 +35,7 @@ export interface Run {
   /** Last lines of output, for the detail view. */
   tail?: string;
   /** One entry per step. */
-  steps?: { id: string; status: string; exit_code?: number; tail?: string; reason?: string; message?: string; level?: "info" | "warn" }[];
+  steps?: { id: string; status: string; exit_code?: number; tail?: string; reason?: string; message?: string; level?: "info" | "warn"; expiresHours?: number }[];
   seen?: boolean;
   /** Process that is running this record, so a run whose process vanished can be closed. */
   pid?: number;
@@ -77,6 +81,24 @@ export function markSeen(file: string, runIds: string[]): void {
   for (const id of runIds) append(file, { run_id: id, seen: true });
 }
 
+/** A waiting run's steps once its approval is closed without passing: that step and the ones it held back say why. */
+const closedSteps = (run: Run, why: string) => (run.steps ?? []).map((s) => (s.status === "waiting" ? { ...s, status: "skipped", reason: why }
+  : s.status === "skipped" && s.reason === "waiting for approval" ? { ...s, reason: `approval ${why}` } : s));
+
+/** Whether a run still waits at an approval whose time is up at `nowMs`. */
+export const expired = (run: Run | undefined, nowMs: number): boolean =>
+  run?.status === "waiting" && Boolean(run.expires_at) && nowMs >= Date.parse(run.expires_at!);
+
+/**
+ * The history line that closes a waiting run whose approval expired: "cancelled", unread, and keeping the waiting record's
+ * `at` so it does not sort above newer waiting runs. Null when the run does not wait; the caller checks `expired` first.
+ */
+export function expiry(run: Run | undefined): (Partial<Run> & { run_id: string }) | null {
+  if (!run || run.status !== "waiting") return null;
+  const hours = (run.steps ?? []).find((s) => s.status === "waiting")?.expiresHours;
+  return { run_id: run.run_id, task: run.task, name: run.name, status: "cancelled", reason: `approval expired${hours ? ` after ${hours}h` : ""}`, seen: false, at: run.at, steps: closedSteps(run, "expired") };
+}
+
 /**
  * The history line that ends a run waiting at approval step `stepId` because the person rejected it: the run is
  * "cancelled" and already seen, its approval step and the steps it held back stay skipped with a "rejected" reason.
@@ -86,9 +108,7 @@ export function rejection(run: Run | undefined, runId: string, stepId: string): 
   if (!run || run.status !== "waiting") return `run ${runId} is not waiting`;
   const at = (run.steps ?? []).find((s) => s.status === "waiting");
   if (!at || at.id !== stepId) return `run ${runId} is not waiting at step ${stepId}`;
-  const steps = (run.steps ?? []).map((s) => (s === at ? { ...s, status: "skipped", reason: "rejected" }
-    : s.status === "skipped" && s.reason === "waiting for approval" ? { ...s, reason: "approval rejected" } : s));
-  return { run_id: runId, task: run.task, name: run.name, status: "cancelled", reason: `rejected at step ${stepId}`, seen: true, steps };
+  return { run_id: runId, task: run.task, name: run.name, status: "cancelled", reason: `rejected at step ${stepId}`, seen: true, steps: closedSteps(run, "rejected") };
 }
 
 /** Keep the file small: past `maxBytes`, keep only the newest `keepLines` lines (written atomically). */

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canvasModel, centerPct, edgesBetween, newDraft, normalizeParallel, keepLayer, insertAt, layerEnd, problemsByNode, branchEnd, dropBranch, pickCheckStep, checkFields } from "../mods/dg-tasks/graph.js";
-import { levelsOf, validateWorkflow, availableVars } from "../mods/dg-tasks/workflows.js";
+import { canvasModel, centerPct, edgesBetween, newDraft, normalizeParallel, keepLayer, insertAt, layerEnd, problemsByNode, branchEnd, dropBranch, pickCheckStep, checkFields, hookText, hookSteps } from "../mods/dg-tasks/graph.js";
+import { levelsOf, validateWorkflow, eventProblems, availableVars } from "../mods/dg-tasks/workflows.js";
 
 const cmd = (id, extra = {}) => ({ id, kind: "command", command: `run ${id}`, ...extra });
 const model = (task, lastRun = null, running = false, taskById = () => null) =>
@@ -192,4 +192,28 @@ test("editing: picking the step a condition checks picks that step's first field
   // the picked field is valid for the step it checks
   const picked = steps.map((s) => (s.id === "c1" ? { ...s, check: { ...s.check, ...pickCheckStep(vars, "a1", s.check.field) } } : s));
   assert.deepEqual(validateWorkflow(picked), []);
+});
+
+test("hook presets pass validation and the event rule", () => {
+  for (const mode of ["triage", "plan", "act"]) {
+    const steps = hookSteps(mode);
+    assert.deepEqual(validateWorkflow(steps), [], mode);
+    const task = { id: "h", name: "H", kind: "workflow", steps, schedule: { on: { source: "herdr" } }, ...(mode === "act" ? { actOnEvents: true } : {}) };
+    assert.deepEqual(eventProblems(task, [task]), [], mode);
+  }
+  assert.deepEqual(hookSteps("triage").map((s) => s.id), ["lookup", "triage"]);
+  assert.deepEqual(hookSteps("plan").map((s) => s.id), ["lookup", "plan", "ask", "act"]);
+  assert.deepEqual(hookSteps("act").map((s) => s.id), ["lookup", "plan", "act"]);
+  assert.equal(hookSteps("plan")[2].expiresHours, 48);
+  // "act" without the switch would act before anyone approves
+  assert.equal(eventProblems({ steps: hookSteps("act"), schedule: { on: {} } }).length, 1);
+});
+
+test("a hook's trigger in words, on the text and on the canvas card", () => {
+  assert.equal(hookText({ source: "herdr", kinds: ["blocked"] }), "On an event: Herdr agents, blocked");
+  assert.equal(hookText({ source: "ci", contains: "prod" }), 'On an event: ci, with "prod"');
+  assert.equal(hookText({}), "On an event: any script");
+  const task = { name: "H", schedule: { on: { source: "herdr" } }, steps: [cmd("s1")] };
+  const { layers } = canvasModel({ task, lastRun: null, running: false, taskById: () => null, scheduleText: (t) => hookText(t.schedule.on) });
+  assert.equal(layers[0][0].text, "On an event: Herdr agents");
 });

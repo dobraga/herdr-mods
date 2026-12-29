@@ -14,6 +14,8 @@ export interface Step {
   kind: "command" | "prompt" | "task" | "workflow" | "approval" | "alert" | "condition";
   /** An approval's text for the person; also an alert's text (results can be filled in with {{steps.<id>.<field>}}). */
   message?: string;
+  /** An approval left unanswered this long closes the run. */
+  expiresHours?: number;
   /** An alert's level (missing = info). */
   level?: "info" | "warn";
   /** A condition's test of one field of an earlier step; `value` only for the tests that compare. */
@@ -36,6 +38,20 @@ export interface Step {
   permission?: "read-only" | "edit" | "full";
 }
 
+/** Something that happened outside, which starts the hooks that match it. Its text is outside data. */
+export interface HookEvent {
+  id: string;
+  source: string;
+  kind?: string;
+  key?: string;
+  title?: string;
+  body?: string;
+  url?: string;
+  ref?: string;
+  folder?: string;
+  at?: string;
+}
+
 export interface Task {
   id: string;
   name: string;
@@ -47,8 +63,14 @@ export interface Task {
   permission?: "read-only" | "edit" | "full";
   /** "worktree" (a new git worktree and branch per run) or "root" (the folder itself). */
   workspace?: "worktree" | "root";
-  /** `cron` repeats; `at` (an ISO time) runs once. */
-  schedule?: { cron: string; at?: undefined } | { at: string; cron?: undefined } | null;
+  /** `cron` repeats; `at` (an ISO time) runs once; `on` makes the task a hook that events start. */
+  schedule?:
+    | { cron: string; at?: undefined; on?: undefined }
+    | { at: string; cron?: undefined; on?: undefined }
+    | { on: { source?: string; kinds?: string[]; contains?: string }; maxPerHour?: number; cron?: undefined; at?: undefined }
+    | null;
+  /** A hook may act without a person approving first. */
+  actOnEvents?: boolean;
   paused?: boolean;
   catchUpMinutes?: number;
   timeoutMinutes?: number;

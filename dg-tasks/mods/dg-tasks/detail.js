@@ -45,9 +45,10 @@ export const detailMethods = {
     if (!r) return div().p(14).text_color(t.dim).child("This task is gone.");
     const history = this.runs.filter((x) => x.task === r.id && x.status !== "running").slice(0, 30).map((x) => ({
       key: x.run_id, status: x.status, run: x, at: x.at,
-      info: x.error || x.reason || [x.late_seconds ? "late" : "", x.branch ?? ""].filter(Boolean).join(" · "),
+      info: [x.event?.title, x.error || x.reason || [x.late_seconds ? "late" : "", x.branch ?? ""].filter(Boolean).join(" · ")].filter(Boolean).join(" · "),
     }));
     const running = this.isRunning(r.id);
+    const live = this.runs.find((x) => x.task === r.id && x.status === "running");
     const deleting = this.deleting === r.id;
     const scheduledNow = this.isScheduled(r);
     const manage = r.source === "task";
@@ -114,7 +115,11 @@ export const detailMethods = {
         .when(!history.length && !running, (el) => el.child(div().px(6).py(4).text_size(12).text_color(t.dim).child("No runs yet.")))
         .when(running, (el) => el.child(h_flex().id("d-running").h(26).px(6).gap(8).items_center().rounded(s.r(6)).text_size(11.5)
           .child(div().size(6).flex_none().rounded(s.r(3)).bg(t.working))
-          .child(div().text_color(t.working).child("Running…"))))
+          .child(div().text_color(t.working).child("Running…"))
+          .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(live?.event?.title ?? ""))
+          .child(h_flex().id("d-stop").h(20).px(7).flex_none().items_center().rounded(s.r(6)).bg(tint(t.ansi1, "1a")).text_color(t.ansi1)
+            .cursor_pointer().hover((x) => x.bg(tint(t.ansi1, "33"))).tooltip("Stop this run")
+            .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => this.stop(live, cx)).child("Stop"))))
         .children(history.map((h) => {
           const c = h.status === "done" ? t.ansi2 : h.status === "failed" ? t.ansi1 : h.status === "waiting" ? t.accent : t.dim;
           const failedStep = (r.steps ?? []).length > 1 && h.status === "failed" ? (h.run.steps ?? []).find((x) => x.status === "failed")?.id : null;

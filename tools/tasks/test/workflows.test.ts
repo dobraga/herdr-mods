@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { assignIds, availableVars, checkHolds, describeCheck, envFor, envName, insertionFor, levelsOf, referencesIn, render, runWorkflow, runsAlone, validateWorkflow, migrateTask, soleStep } from "../src/workflows.js"
+import { assignIds, availableVars, checkHolds, describeCheck, envFor, envName, insertionFor, levelsOf, referencesIn, render, runWorkflow, runsAlone, validateWorkflow, eventProblems, migrateTask, soleStep } from "../src/workflows.js"
 import { parseTasks } from "../src/tasks.ts";
 
 const cmd = (command: string, extra = {}) => ({ kind: "command", command, ...extra });
@@ -457,5 +457,31 @@ describe("alert and condition steps", () => {
   test("insertionFor gives an alert the template, like a prompt", () => {
     expect(insertionFor("alert", "s1", "stdout")).toBe("{{steps.s1.stdout}}");
     expect(availableVars(assignIds([cmd("a"), alert("x")]), 1)).toEqual([{ id: "s1", kind: "command", fields: ["stdout", "stderr", "exit_code", "failed"] }]);
+  });
+});
+
+describe("hooks", () => {
+  const appr = (extra = {}) => ({ kind: "approval", message: "ok?", ...extra });
+  test("an approval's expiry and message are checked before saving", () => {
+    const problems = (steps: any[]) => validateWorkflow(assignIds(steps)).join("\n");
+    expect(problems([cmd("a"), appr({ expiresHours: 48, message: "{{steps.s1.stdout}}" })])).toBe("");
+    for (const expiresHours of [0, -1, Infinity, NaN, "48"]) expect(problems([appr({ expiresHours })])).toContain("above 0");
+    expect(problems([appr({ message: "{{steps.s9.response}}" })])).toContain("refers to a step that does not exist");
+  });
+
+  test("eventProblems names each acting step with no approval above it", () => {
+    const hook = (steps: any[], extra = {}) => ({ id: "h", schedule: { on: { source: "herdr" } }, steps, ...extra });
+    const edit = prompt("go", { permission: "edit" });
+    const agy = prompt("go", { agent: "agy" });
+    const saved = [
+      { id: "C", kind: "command", command: "true" },
+      { id: "W", kind: "workflow", steps: [cmd("a"), cmd("b")] },
+    ];
+    const msg = (n: number) => `Step ${n}: needs an approval before it, or "act without asking"`;
+    const steps = [prompt("look"), edit, agy, { kind: "task", ref: "C" }, { kind: "task", ref: "W" }, appr(), edit];
+    expect(eventProblems(hook(steps), saved)).toEqual([msg(2), msg(3), msg(5)]);
+    expect(eventProblems(hook([prompt("go")], { permission: "full" }))).toEqual([msg(1)]);
+    expect(eventProblems(hook(steps, { actOnEvents: true }), saved)).toEqual([]);
+    expect(eventProblems({ id: "h", schedule: { cron: "* * * * *" }, steps })).toEqual([]);
   });
 });

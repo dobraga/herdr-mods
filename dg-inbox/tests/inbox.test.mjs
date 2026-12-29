@@ -444,3 +444,13 @@ test("items: a run with alert steps shows them on its row; warn goes to REVIEW",
   const counted = apItems({ runs: [taskRun({ run_id: "r21", status: "failed", error: "boom" }), taskRun({ steps: [alert("warn", "Disk 91% full")] })] });
   assert.equal(needsYouCount(counted), 1);
 });
+
+test("items: every waiting event run keeps its approval card", () => {
+  const run = (run_id, at, over = {}) => ({ ...waiting, run_id, at, ...over });
+  const event = { id: "e1", source: "herdr", kind: "blocked", title: "Agent" };
+  const two = [run("r11", "2026-12-10T11:00:00Z", { event }), run("r10", "2026-12-10T10:00:00Z", { event })];
+  assert.deepEqual(apItems({ runs: two }).map((i) => i.key).sort(), ["approve-r10-s2", "approve-r11-s2"]);
+  // other tasks keep the rule: only the newest waiting run of the task has a card
+  const plain = [run("r11", "2026-12-10T11:00:00Z"), run("r10", "2026-12-10T10:00:00Z")];
+  assert.deepEqual(apItems({ runs: plain }).map((i) => i.key), ["approve-r11-s2"]);
+});

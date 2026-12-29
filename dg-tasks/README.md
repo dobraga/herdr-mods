@@ -11,6 +11,7 @@ Project scripts, agent prompts and cron jobs usually live in different places, a
 - **Scripts found for you.** npm, bun, pnpm, yarn, make, just and pyproject scripts show up, and `▶` runs one in a new tab.
 - **Workflows on a canvas.** Chain commands, agent prompts, saved tasks, approvals, alerts and conditions as cards, side by side or in sequence.
 - **Schedule it your way.** Run by hand, on a cron expression with a live "Next:" preview, or once at a chosen time.
+- **Start on an event.** A blocked or finished agent, or any script, can start a workflow that only reads until you approve.
 - **Approve before it goes on.** An approval step pauses the run until you press Approve or Reject on its card.
 - **See what happened.** The last 30 runs show per task, failures raise a toast, and "Retry from <step>" picks a failed run up.
 
@@ -52,6 +53,9 @@ The mod ships with `"place": "none"`, so it is not placed anywhere by default. A
 - **`+` and Edit:** open the workflow editor in its own tab: the canvas on the left (click a card to edit it, `+` to add a step: Command, Prompt, Saved task, Script or Approval), the selected card's fields on the right, and Cancel / Save on top. A new workflow starts with a trigger and one empty step. Save checks everything first and marks each problem on its card, then closes the tab.
 - **Steps:** a step can run after the step above or alongside it (up to 3 side by side; side-by-side prompt steps share one worktree). Later steps can use earlier results.
 - **Approve or Reject:** an approval step stops the run as "waiting for approval" until you press Approve or Reject on its card; Approve lets the same run go on, Reject ends it as cancelled and the steps after it do not run.
+- **Hooks:** the trigger "On an event" starts a workflow when a Herdr agent turns blocked, done or error, or when a script runs `herdr-tasks emit --source <name>`; "Only if it contains" filters on the title, message and folder. Until an approval in the run is passed, a Claude prompt step can only read files and a prompt step that would act fails; command steps always run. "Let it act without asking me" lifts this, so text from an event can steer an agent that edits files. New hooks can start from three presets: Triage only; Plan, then ask me; Plan and act. Under SHOW IN the editor names the brain project the folder belongs to. A hook runs one event at a time, 10 an hour by default, and events that happen while the scheduler is stopped are lost.
+- **Stop:** a running run has a Stop button in the detail view's History (`herdr-tasks stop <run>` or `stop --all`); it ends as cancelled. To switch hooks off, run `herdr-tasks pause --all` and then `herdr-tasks stop --all`.
+- **Expiry:** an approval step can expire after 24 hours, 48 hours or 7 days; left unanswered, the run ends as cancelled.
 - **Alerts and conditions:** an alert step shows a message at level info or warn when the run ends (a toast, the run's Inbox row and its card). A condition step checks an earlier step's exit code or output and runs either its Yes steps or its No steps, drawn as two lanes under its card.
 - **`▶`:** runs a workflow through `herdr-tasks` in the background (Running… and History, like a scheduled run). A detected script's `▶` opens a new tab named after it that runs it in its folder (not in History).
 - **Clock button / trigger:** run manually, on a schedule (presets or a cron expression, with a live "Next:" preview) or once at a time (`YYYY-MM-DD HH:MM`), with a catch-up option for missed runs.
@@ -66,6 +70,7 @@ The mod ships with `"place": "none"`, so it is not placed anywhere by default. A
 
 - `herdr-tasks` (installed by `./install.sh dg-tasks`, needs bun) for schedules and background runs.
 - Companion mods `dg-file-view` (opens run output) and `dg-spaces` (space and profile folders), plus `dg-settings` for the settings section.
+- `brain` is optional: with it, the editor names the folder's project and the hook presets look up earlier memories.
 - `claude` or `agy` on PATH for prompt tasks. Scheduled prompts run an agent unattended; "Full access" disables its safety prompts.
 - The mod runs programs on its own: `herdr-tasks`, `git`, `sh`, `mkdir` and the agent CLIs (`--help`, `models`). Clicking Run executes whatever command is stored.
 - It makes no network calls itself, but the agents and commands it launches may.

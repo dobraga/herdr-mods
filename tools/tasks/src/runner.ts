@@ -21,12 +21,16 @@ export interface RunOpts {
   timeoutMs?: number;
   /** Keep at most this many bytes of each stream (the end of it). */
   maxBytes?: number;
+  /** Polled while the process runs: once true, its process group is killed. */
+  stopped?(): boolean;
 }
 
 const DEFAULT_TIMEOUT = 60 * 60_000;
 
 export const humanDuration = (ms: number) => (ms < 60_000 ? `${Math.round(ms / 1000)} seconds` : `${Math.round(ms / 60_000)} minutes`);
 const DEFAULT_MAX = 256 * 1024;
+const STOP_POLL_MS = 500;
+const notStarted = { failed: true, stdout: "", stderr: "", response: "", seconds: 0 };
 
 /** Reads a stream to its end, or until `halt` resolves (the process ended but a background child still holds the pipe). */
 async function collect(stream: ReadableStream<Uint8Array> | null | undefined, max: number, halt: Promise<void>): Promise<string> {
@@ -61,6 +65,7 @@ export async function runArgv(argv: string[], opts: RunOpts): Promise<Outcome> {
   const started = Date.now();
   const max = opts.maxBytes ?? DEFAULT_MAX;
   let proc: ReturnType<typeof Bun.spawn>;
+  if (opts.stopped?.()) return { ...notStarted, exit_code: 130, error: "stopped" };
   try {
     // detached: the command leads its own process group, so a timeout can kill it and everything it started
     // (killing only the shell would leave a child holding the output pipes open until it ends).
@@ -68,22 +73,31 @@ export async function runArgv(argv: string[], opts: RunOpts): Promise<Outcome> {
   } catch (e) {
     return { exit_code: 127, failed: true, stdout: "", stderr: "", response: "", seconds: 0, error: e instanceof Error ? e.message : String(e) };
   }
-  let timedOut = false;
+  let timedOut = false, stopped = false;
   const killGroup = (sig: NodeJS.Signals) => { try { process.kill(-proc.pid, sig); } catch { try { proc.kill(sig); } catch {} } };
-  const timer = setTimeout(() => {
-    timedOut = true;
+  const end = () => {
     killGroup("SIGTERM");
     setTimeout(() => killGroup("SIGKILL"), 5000).unref?.();
-  }, opts.timeoutMs ?? DEFAULT_TIMEOUT);
+  };
+  const timer = setTimeout(() => { if (stopped) return; timedOut = true; end(); }, opts.timeoutMs ?? DEFAULT_TIMEOUT);
+  const poll = opts.stopped ? setInterval(() => {
+    if (stopped || timedOut || !opts.stopped!()) return;
+    stopped = true;
+    end();
+  }, STOP_POLL_MS) : undefined;
   // Once the process itself has exited, its output pipes get a short grace period: a child it left running in the
   // background keeps them open, and must not make a finished command look hung (or timed out).
   const halt = proc.exited.then(() => new Promise<void>((r) => setTimeout(r, 300)));
   const [stdout, stderr] = await Promise.all([collect(proc.stdout as ReadableStream<Uint8Array>, max, halt), collect(proc.stderr as ReadableStream<Uint8Array>, max, halt)]);
   const code = await proc.exited;
   clearTimeout(timer);
-  const exit_code = timedOut ? 124 : code;
+  clearInterval(poll);
+  // Whatever outlived the leader goes now: this process may exit before the delayed SIGKILL.
+  if (stopped) killGroup("SIGKILL");
+  const exit_code = stopped ? 130 : timedOut ? 124 : code;
   return {
     exit_code, failed: exit_code !== 0, stdout, stderr, response: "", seconds: Math.round((Date.now() - started) / 1000),
+    ...(stopped ? { error: "stopped" } : {}),
     ...(timedOut ? { timedOut: true, error: `timed out after ${humanDuration(opts.timeoutMs ?? DEFAULT_TIMEOUT)}` } : {}),
   };
 }
@@ -93,8 +107,8 @@ export const runCommand = (command: string, opts: RunOpts) => runArgv(["sh", "-c
 import { HEADLESS, type Permission } from "./agents.ts";
 
 /** Headless argv for an agent's print mode, or null when we do not know how to run that agent without a terminal. */
-export function promptArgv(agent: string, prompt: string, model?: string, effort?: string, permission: Permission = "read-only"): string[] | null {
-  return HEADLESS[agent]?.argv(prompt, { model, effort, permission }) ?? null;
+export function promptArgv(agent: string, prompt: string, model?: string, effort?: string, permission: Permission = "read-only", locked?: boolean): string[] | null {
+  return HEADLESS[agent]?.argv(prompt, { model, effort, permission, locked }) ?? null;
 }
 
 /** The agent's answer from its JSON print-mode output; falls back to the raw text. */
@@ -102,9 +116,9 @@ export function parseAnswer(stdout: string, agent = "claude"): string {
   return (HEADLESS[agent] ?? HEADLESS.claude).read(stdout).answer;
 }
 
-export async function runPrompt(step: { agent?: string; model?: string; effort?: string; permission?: Permission }, prompt: string, opts: RunOpts): Promise<Outcome> {
+export async function runPrompt(step: { agent?: string; model?: string; effort?: string; permission?: Permission; locked?: boolean }, prompt: string, opts: RunOpts): Promise<Outcome> {
   const agent = step.agent ?? "claude";
-  const argv = promptArgv(agent, prompt, step.model, step.effort, step.permission);
+  const argv = promptArgv(agent, prompt, step.model, step.effort, step.permission, step.locked);
   if (!argv) return { exit_code: 127, failed: true, stdout: "", stderr: "", response: "", seconds: 0, error: `agent "${agent}" has no headless mode here` };
   const o = await runArgv(argv, opts);
   const read = HEADLESS[agent].read(o.stdout);

@@ -196,3 +196,30 @@ describe("spawnEnv", () => {
     expect(spawnEnv({ PATH: "/o" }, { HOME: "/h", PATH: "/usr/bin" }).PATH).toBe("/o:/h/.local/bin:/h/.bun/bin");
   });
 });
+
+test("an expired approval closes the run and keeps its place in history", async () => {
+  const { expired, expiry, rejection } = await import("../src/history.ts");
+  const f = _jn(_mk(_jn(_td(), "h-")), "history.jsonl");
+  const steps = [{ id: "s1", status: "waiting", reason: "waiting for approval", expiresHours: 48 }, { id: "s2", status: "skipped", reason: "waiting for approval" }];
+  _append(f, { run_id: "old", task: "t", name: "n", status: "waiting", steps, expires_at: "2026-01-03T00:00:00.000Z", at: "2026-01-01T00:00:00.000Z" });
+  _append(f, { run_id: "new", task: "t", status: "waiting", at: "2026-01-02T00:00:00.000Z" });
+  const [fresh, old] = _latest(f);
+  const due = Date.parse("2026-01-03T00:00:00.000Z");
+  expect(expired(old, due - 1)).toBe(false);
+  expect(expired(old, due)).toBe(true);
+  expect(expired(fresh, due * 2)).toBe(false); // no expiry
+  _append(f, expiry(old)!);
+  const after = _latest(f);
+  expect(after.map((r) => r.run_id)).toEqual(["new", "old"]);
+  expect(after[1]).toMatchObject({ status: "cancelled", reason: "approval expired after 48h", seen: false, at: "2026-01-01T00:00:00.000Z" });
+  expect(after[1].steps?.map((s) => `${s.status}:${s.reason}`)).toEqual(["skipped:expired", "skipped:approval expired"]);
+  expect(expired(after[1], due * 2)).toBe(false);
+  expect(expiry(after[1])).toBeNull();
+  expect((rejection(old, "old", "s1") as any).steps.map((s: any) => `${s.status}:${s.reason}`)).toEqual(["skipped:rejected", "skipped:approval rejected"]);
+});
+
+test("a locked claude gets only read tools, whatever the permission", () => {
+  const argv = promptArgv("claude", "hi", undefined, undefined, "full", true)!;
+  expect(argv.slice(-3)).toEqual(["--tools", "Read,Grep,Glob", "--strict-mcp-config"]);
+  expect(argv).not.toContain("--dangerously-skip-permissions");
+});

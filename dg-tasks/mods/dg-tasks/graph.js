@@ -94,6 +94,30 @@ export function canvasModel({ task, lastRun, running, taskById, scheduleText }) 
 
 // ---- editing (the editor tab works on step objects that carry `id`, `kind` and `parallel`, like stored steps) ----
 
+const KIND_WORDS = { blocked: "blocked", done: "done", error: "error" };
+
+/** A hook's trigger (`schedule.on`) in words, e.g. "On an event: Herdr agents, blocked". No source means any script. */
+export function hookText(on) {
+  const from = on?.source === "herdr" ? "Herdr agents" : on?.source || "any script";
+  const kinds = (on?.kinds ?? []).map((k) => KIND_WORDS[k] ?? k);
+  return `On an event: ${[from, ...kinds].join(", ")}${on?.contains ? `, with "${on.contains}"` : ""}`;
+}
+
+/**
+ * The steps of a hook preset: "triage" says what the event is, "plan" writes a plan and waits for Approve before acting,
+ * "act" plans and acts (its task also needs `actOnEvents`). Ordinary steps the person can change.
+ */
+export function hookSteps(mode) {
+  const lookup = { id: "lookup", kind: "command", command: 'brain memory search "$HERDR_EVENT_TITLE" --limit 5 || true' };
+  const memory = "Related memory: {{steps.lookup.stdout}}"; // a command step's output is `stdout`
+  const ask = (id, text) => ({ id, kind: "prompt", agent: "claude", permission: "read-only", prompt: `${text} ${memory}` });
+  if (mode === "triage") return [lookup, ask("triage", "Say what this event is, whether it needs action and what you would do, in under 15 lines. Do not act.")];
+  const plan = ask("plan", "Write a short plan: goal, steps, files, risks. Do not act.");
+  const act = { id: "act", kind: "prompt", agent: "claude", permission: "edit", prompt: "Carry out this plan and nothing else:\n{{steps.plan.response}}" };
+  if (mode === "act") return [lookup, plan, act];
+  return [lookup, plan, { id: "ask", kind: "approval", message: "Approve this plan?\n{{steps.plan.response}}", expiresHours: 48 }, act];
+}
+
 /** What New starts from: a trigger (run by hand) and one empty command step, selected. */
 export const newDraft = () => ({ name: "", schedule: null, steps: [{ id: "s1", kind: "command", command: "" }], selected: "s1" });
 

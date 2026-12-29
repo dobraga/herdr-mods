@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, readdirSync, rmSync, utimesSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Scheduler, type Deps } from "../src/scheduler.ts";
+import { accept, loadQueue, recentEvents, saveQueue, type EventInput } from "../src/events.ts";
 import type { State } from "../src/schedule.ts";
 import type { Run } from "../src/history.ts";
 import type { Task } from "../src/tasks.ts";
@@ -165,5 +169,170 @@ describe("Scheduler with an at trigger", () => {
     s.tick();
     await s.idle();
     expect(r.executed).toEqual(["o"]);
+  });
+});
+
+/** A scheduler with a mailbox in a temp dir; `send` stamps events with the fake clock. */
+function hooks(tasks: Task[], run?: (task: Task) => Promise<any>) {
+  const r = rig(tasks, t(2026, 8, 10, 8, 0), run);
+  const dir = mkdtempSync(join(tmpdir(), "events-"));
+  const got: string[] = [];
+  const execute = r.deps.execute;
+  const deps: Deps = { ...r.deps, events: dir, execute: (task, runId, event) => { got.push(`${task.id}:${event?.title}`); return execute(task, runId, event); } };
+  const send = (title: string, extra: Partial<EventInput> = {}) => accept(dir, { source: "test", key: title, title, ...extra }, deps.now().getTime());
+  return { ...r, deps, dir, got, send, s: new Scheduler(deps) };
+}
+const hook = (id: string, on: NonNullable<NonNullable<Task["schedule"]>["on"]> = { source: "test" }, extra: Partial<Task> & { maxPerHour?: number } = {}): Task => {
+  const { maxPerHour, ...rest } = extra;
+  return { id, name: id, kind: "workflow", folder: "/p", steps: [{ id: "s1", kind: "command", command: "true" }], schedule: { on, maxPerHour }, ...rest };
+};
+const skips = (h: any[]) => h.filter((r) => r.status === "skipped").map((r) => `${r.task}:${r.event?.title}:${r.reason}`);
+/** A run that stays going until released. */
+function gate() {
+  let open!: () => void;
+  const wait = new Promise<void>((res) => (open = res));
+  return { open, run: async () => { await wait; return { status: "done", exit_code: 0, seconds: 0 }; } };
+}
+
+describe("Scheduler with hooks", () => {
+  test("an event starts every hook that matches it", async () => {
+    const r = hooks([
+      hook("any", {}), hook("named"), hook("kind", { source: "test", kinds: ["bad"] }), hook("text", { contains: "DISK" }),
+      hook("other", { source: "ci" }), hook("herdr", { source: "herdr" }), hook("off", { source: "test" }, { paused: true }),
+      cmd("cron", "0 9 * * *"),
+    ]);
+    r.send("disk full", { kind: "bad" });
+    r.s.tick();
+    await r.s.idle();
+    expect(r.got.sort()).toEqual(["any:disk full", "kind:disk full", "named:disk full", "text:disk full"]);
+    expect(recentEvents(r.dir)[0].hooks.sort()).toEqual(["any", "kind", "named", "text"]);
+    expect(r.history.filter((h) => h.task === "named")[0]).toMatchObject({ status: "running", trigger: "event", event: { source: "test", kind: "bad", title: "disk full" } });
+    r.got.length = 0;
+    r.send("blocked", { source: "herdr" }); // no source means every emit source, never Herdr
+    r.s.tick();
+    await r.s.idle();
+    expect(r.got).toEqual(["herdr:blocked"]);
+  });
+
+  test("an event survives a restart and still runs once", async () => {
+    const r = hooks([hook("a")]);
+    r.send("one");
+    const second = new Scheduler(r.deps); // the daemon restarted before it ever saw the event
+    second.tick();
+    await second.idle();
+    const third = new Scheduler(r.deps);
+    third.tick();
+    r.send("one");
+    third.tick();
+    await third.idle();
+    expect(r.got).toEqual(["a:one"]);
+  });
+
+  test("a daemon that died before marking a queued event does not queue it twice", async () => {
+    const g = gate();
+    const r = hooks([hook("a")], g.run);
+    r.send("one");
+    r.s.tick();
+    const { id } = r.send("two");
+    r.s.tick(); // queued behind "one"
+    rmSync(join(r.dir, `${id}.routed`));
+    r.s.tick();
+    expect(loadQueue(r.dir).queue).toEqual([{ taskId: "a", eventId: id }]);
+    g.open();
+    await r.s.idle();
+  });
+
+  test("events for a busy hook wait their turn", async () => {
+    const g = gate();
+    const r = hooks([hook("a")], g.run);
+    r.send("one");
+    r.set(t(2026, 8, 10, 8, 1));
+    r.send("two");
+    r.send("three", { title: "three" });
+    r.s.tick();
+    r.s.tick();
+    expect(r.got).toEqual(["a:one"]);
+    expect(loadQueue(r.dir).queue).toHaveLength(2);
+    g.open();
+    await r.s.idle();
+    // A Retry or an Approve of the hook in another process holds the queue too.
+    const elsewhere = [{ run_id: "x", task: "a", status: "running" as const, at: "" }];
+    r.s.tick(elsewhere);
+    expect(r.got).toEqual(["a:one"]);
+    r.s.tick();
+    await r.s.idle();
+    r.s.tick();
+    await r.s.idle();
+    expect(r.got.slice(1).sort()).toEqual(["a:three", "a:two"]);
+    expect(skips(r.history)).toEqual([]);
+    expect(loadQueue(r.dir).queue).toEqual([]);
+  });
+
+  test("the hourly limit holds events back", async () => {
+    const r = hooks([hook("a", { source: "test" }, { maxPerHour: 2 }), hook("b")]);
+    for (let i = 0; i < 12; i++) r.send(`e${i}`);
+    for (let i = 0; i < 14; i++) { r.s.tick(); await r.s.idle(); }
+    expect(r.got.filter((x) => x.startsWith("a:"))).toHaveLength(2);
+    expect(r.got.filter((x) => x.startsWith("b:"))).toHaveLength(10); // the default
+    r.set(t(2026, 8, 10, 8, 59));
+    new Scheduler(r.deps).tick(); // the start times are saved, not held in memory
+    expect(r.got).toHaveLength(12);
+    r.set(t(2026, 8, 10, 9, 0));
+    r.s.tick();
+    await r.s.idle();
+    expect(r.got).toHaveLength(14);
+  });
+
+  test("events waiting over a day are dropped with a record", async () => {
+    const r = hooks([hook("a", { source: "test" }, { maxPerHour: 1 })]);
+    r.send("one");
+    r.send("two");
+    r.s.tick();
+    await r.s.idle();
+    saveQueue(r.dir, { ...loadQueue(r.dir), starts: { a: [t(2026, 8, 11, 8, 0).getTime()] } }); // still at its limit a day later
+    r.set(t(2026, 8, 11, 8, 0));
+    r.s.tick();
+    expect(skips(r.history)).toEqual([]); // exactly a day is not over it
+    r.set(t(2026, 8, 11, 8, 1));
+    r.s.tick();
+    await r.s.idle();
+    expect(r.got).toHaveLength(1);
+    expect(skips(r.history)).toHaveLength(1);
+    expect(skips(r.history)[0]).toContain("waited more than 24 hours");
+    expect(loadQueue(r.dir).queue).toEqual([]);
+  });
+
+  test("events during a global pause are recorded and dropped", async () => {
+    let paused = false;
+    const g = gate();
+    const r = hooks([hook("a"), hook("off", { source: "test" }, { paused: true })], g.run);
+    const s = new Scheduler({ ...r.deps, paused: () => paused });
+    r.send("one");
+    s.tick();
+    r.send("two");
+    s.tick(); // queued
+    paused = true;
+    r.send("three");
+    s.tick();
+    expect(skips(r.history).sort()).toEqual(["a:three:all tasks are paused", "a:two:all tasks are paused"]);
+    paused = false;
+    g.open();
+    await s.idle();
+    s.tick();
+    await s.idle();
+    expect(r.got).toEqual(["a:one"]);
+    expect(recentEvents(r.dir).find((e) => e.title === "three")!.hooks).toEqual([]);
+  });
+
+  test("events are forgotten after 30 days, with their mark", async () => {
+    const r = hooks([hook("a")]);
+    r.send("old");
+    r.s.tick();
+    await r.s.idle();
+    const day = 86_400_000;
+    for (const n of readdirSync(r.dir)) utimesSync(join(r.dir, n), new Date(r.deps.now().getTime() - 31 * day), new Date(r.deps.now().getTime() - 31 * day));
+    r.s.tick();
+    expect(readdirSync(r.dir)).toEqual(["queue.json"]);
+    expect(r.send("old").duplicate).toBe(false);
   });
 });
