@@ -22,3 +22,6 @@ Rules distilled from bugs and corrections. Each one names the rule and the reaso
 
 - A `{{steps.<id>.<field>}}` template written in a plan must use a field that step kind really has (a command step has `stdout`, no `response`): check the field list in `workflows.js` before writing it.
   - Why: the always-on presets were planned with `{{steps.lookup.response}}` on a command step, which `validateWorkflow` rejects.
+
+- When code rebuilds a step or record from a list of copied fields (`resolveSteps` in `tools/tasks/src/exec.ts`), adding a step field means adding it there too, with a test through a saved-task step.
+  - Why: `branch` was not copied, so a saved-task step inside a condition branch ran whichever way the condition answered.

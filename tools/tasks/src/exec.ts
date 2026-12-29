@@ -98,7 +98,7 @@ export function resolveSteps(task: Task, steps: Step[], ctx: ExecCtx): Step[] | 
     if (chain.includes(t.id)) return `step ${st.id} uses "${t.name}", which would loop back into this workflow`;
     if ((t.steps ?? []).some((x) => is(x, "approval"))) return `step ${st.id} uses "${t.name}", which has an approval step; approvals work only in the workflow you run`;
     if ((t.steps ?? []).some((x) => is(x, "alert"))) return `step ${st.id} uses "${t.name}", which has an alert step; alerts work only in the workflow you run`;
-    const base = { id: st.id, when: st.when, onFailure: st.onFailure, parallel: st.parallel };
+    const base = { id: st.id, when: st.when, onFailure: st.onFailure, parallel: st.parallel, branch: st.branch };
     const one = soleStep(t) as Step | null;
     // A referenced one-step workflow runs in place as its step; any other nests as a workflow.
     if (is(one, "command")) out.push({ ...base, kind: "command", command: one.command, cwd: t.folder === task.folder ? one.cwd : (one.cwd && isAbsolute(one.cwd) ? one.cwd : join(t.folder, one.cwd ?? "")) } as Step);

@@ -488,3 +488,20 @@ describe("event runs", () => {
     expect(existsSync(mark)).toBe(false);
   }, 20_000);
 });
+
+test("a saved task step inside a condition branch runs only when the branch is taken", async () => {
+  const folder = dir();
+  const one = { id: "one", name: "one", folder, steps: [{ id: "s1", kind: "command", command: "touch one" }] };
+  const many = { id: "many", name: "many", folder, steps: [{ id: "s1", kind: "command", command: "touch many" }, { id: "s2", kind: "command", command: "true" }] };
+  for (const [want, ran] of [["yes", false], ["no", true]] as const) {
+    const task = { id: "outer", name: "outer", folder, steps: [
+      { id: "check", kind: "command", command: "echo no" },
+      { id: "if", kind: "condition", check: { step: "check", field: "stdout", op: "equals", value: want } },
+      { id: "a", kind: "task", ref: "one", branch: { of: "if", on: "yes" } },
+      { id: "b", kind: "task", ref: "many", branch: { of: "if", on: "yes" } },
+    ] } as unknown as Task;
+    const r = await executeTask(task, { tasks: [one, many] as unknown as Task[] });
+    expect(r.status).toBe("done");
+    expect([existsSync(join(folder, "one")), existsSync(join(folder, "many"))]).toEqual([ran, ran]);
+  }
+});
