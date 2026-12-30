@@ -24,6 +24,10 @@ export function loadImagePreview(fullPath) {
   return runPythonHelper("media-helper.py", ["image-info", mediaCacheDir(), fullPath], { timeout: 25000 });
 }
 
+export function copyImage(path) {
+  return runPythonHelper("media-helper.py", ["copy-image", mediaCacheDir(), path], { timeout: 25000 });
+}
+
 export function loadAudioPreview(fullPath) {
   return runPythonHelper("media-helper.py", ["audio-info", mediaCacheDir(), fullPath], { timeout: 25000 });
 }
@@ -169,13 +173,38 @@ export function renderImageView(view, slot, fullPath, t) {
   if (data.size != null) metaParts.push(formatBytes(data.size));
 
   const stage = div()
+    .relative()
     .border(1)
     .border_color(t.border)
     .rounded(8)
     .overflow_hidden()
     .bg(t.chrome)
     .p(4)
+    .on_mouse_down("right", (e, cx) => {
+      cx.stop_propagation();
+      view.imgMenu = { x: e.local_position.x, y: e.local_position.y };
+      cx.notify();
+    })
     .child(image(data.relPath).w(drawW).h(drawH));
+  if (view.imgMenu) {
+    stage.child(
+      div()
+        .id("fv-img-menu")
+        .absolute()
+        .left(view.imgMenu.x)
+        .top(view.imgMenu.y)
+        .p(4)
+        .rounded(8)
+        .border(1)
+        .border_color(t.border)
+        .bg(t.raised)
+        .on_mouse_down_out((_e, cx) => {
+          view.imgMenu = null;
+          cx.notify();
+        })
+        .child(pillBtn("fv-img-copy-image", "Copy image", false, t, (_e, cx) => view.copyImageToClipboard(data.relPath, cx))),
+    );
+  }
 
   return v_flex()
     .id("fv-image-root")
@@ -238,7 +267,7 @@ export function renderImageView(view, slot, fullPath, t) {
           }),
         )
         .child(div().px(6).text_size(11.5).text_color(t.muted).child(pct))
-        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(metaParts.join(" · ")))
+        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(view.imgCopyNote || metaParts.join(" · ")))
         .when(!slot.on, (el) =>
           el.child(pillBtn("fv-img-reveal", "Reveal in Files", false, t, (_e, cx) => view.revealCurrentFile(fullPath, cx))),
         )

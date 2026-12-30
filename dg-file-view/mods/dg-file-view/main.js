@@ -24,6 +24,7 @@ import {
   loadPdfPage,
   loadPdfText,
   renderImageView,
+  copyImage,
   pillBtn,
   renderAudioView,
   renderVideoView,
@@ -1058,6 +1059,8 @@ export default class FileView extends View {
     this.error = null;
     this.mediaMode = kind;
     this.mediaData = null;
+    this.imgMenu = null;
+    this.imgCopyNote = null;
     // The file the media helpers read: fullPath itself, or the copy of a remote file on this computer.
     this.mediaPath = null;
     this.mediaLoading = true;
@@ -1614,6 +1617,29 @@ export default class FileView extends View {
       this.openWithInput.focus();
     }
     cx.notify();
+  }
+
+  // `relPath` is the preview file on screen, so a remote or converted image copies too.
+  copyImageToClipboard(relPath, cx) {
+    const seq = this.loadSeq;
+    this.imgMenu = null;
+    this.imgCopyNote = "Copying image…";
+    cx.notify();
+    cx.spawn(async (cx) => {
+      let note = "Image copied";
+      try {
+        await copyImage(`${appHome()}/${relPath}`);
+      } catch (e) {
+        note = String(e?.message || e);
+      }
+      if (seq !== this.loadSeq) return;
+      this.imgCopyNote = note;
+      cx.notify();
+      cx.timer.after(2500, (cx) => {
+        this.imgCopyNote = null;
+        cx.notify();
+      });
+    });
   }
 
   copyFilePath(fullPath, cx) {

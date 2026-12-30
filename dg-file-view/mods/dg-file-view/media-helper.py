@@ -155,6 +155,46 @@ def png_dimensions(path):
     return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
 
 
+def clipboard_command(png):
+    """(argv, env, stdin path) that puts a PNG file on this computer's clipboard."""
+    script = (
+        "Add-Type -AssemblyName System.Windows.Forms,System.Drawing;"
+        "[System.Windows.Forms.Clipboard]::SetImage([System.Drawing.Image]::FromFile($env:HERDR_IMG))"
+    )
+    shell = ["-NoProfile", "-STA", "-Command", script]
+    if sys.platform == "win32":
+        return ["powershell", *shell], {"HERDR_IMG": png}, None
+    if sys.platform == "darwin":
+        apple = "set the clipboard to (read (POSIX file (item 1 of argv)) as \u00abclass PNGf\u00bb)"
+        return ["osascript", "-e", "on run argv", "-e", apple, "-e", "end run", png], {}, None
+    if os.environ.get("WSL_DISTRO_NAME") and shutil.which("powershell.exe"):
+        win = subprocess.run(["wslpath", "-w", png], capture_output=True, text=True, check=True, timeout=10).stdout.strip()  # noqa: S603, S607
+        return ["powershell.exe", *shell], {"HERDR_IMG": win, "WSLENV": "HERDR_IMG"}, None
+    if os.environ.get("WAYLAND_DISPLAY") and shutil.which("wl-copy"):
+        return ["wl-copy", "--type", "image/png"], {}, png
+    if shutil.which("xclip"):
+        return ["xclip", "-selection", "clipboard", "-t", "image/png", "-i", png], {}, None
+    raise RuntimeError("Install wl-clipboard or xclip to copy images")
+
+
+def cmd_copy_image(cache_dir, file_path):
+    png = file_path
+    if not file_path.lower().endswith(".png"):
+        os.makedirs(cache_dir, exist_ok=True)
+        key, _ = cache_key(file_path)
+        png = os.path.join(cache_dir, f"{key}-copy.png")
+        ffmpeg_transcode_image(file_path, png)
+    argv, env, stdin = clipboard_command(png)
+    # wl-copy and xclip stay running to serve the clipboard, so their output must not be a pipe we wait on.
+    with open(stdin or os.devnull, "rb") as src:
+        res = subprocess.run(  # noqa: S603
+            argv, stdin=src, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env={**os.environ, **env}, timeout=20, check=False
+        )
+    if res.returncode != 0:
+        raise RuntimeError(f"{argv[0]} could not copy the image")
+    return {"ok": True}
+
+
 def cmd_image_info(cache_dir, file_path):
     if not os.path.isfile(file_path):
         raise FileNotFoundError(f"File not found: {file_path}")
@@ -922,33 +962,33 @@ def cmd_mermaid(cache_dir, code, theme_json=None):
     return {"relPath": rel_cache_path(out_name), "width": w, "height": h, "scale": scale}
 
 
+# command -> (function, required argument count, defaults for the optional arguments after them)
+COMMANDS = {
+    "copy-image": (cmd_copy_image, 2, ()),
+    "image-info": (cmd_image_info, 2, ()),
+    "audio-info": (cmd_audio_info, 2, ()),
+    "video-info": (cmd_video_info, 2, ()),
+    "video-frame": (cmd_video_frame, 3, ()),
+    "audio-start": (cmd_audio_start, 1, ()),
+    "pdf-info": (cmd_pdf_info, 2, ()),
+    "pdf-page": (cmd_pdf_page, 3, (150,)),
+    "mermaid": (cmd_mermaid, 2, (None,)),
+    "pdf-text": (cmd_pdf_text, 1, (None,)),
+}
+
+
 def main(argv=None):
     args = sys.argv[1:] if argv is None else argv
     if not args:
-        emit({"error": "Usage: media-helper.py <image-info|audio-info|video-info|video-frame|audio-start|pdf-info|pdf-page|pdf-text|mermaid> ..."}, 1)
+        emit({"error": "Usage: media-helper.py <image-info|audio-info|video-info|video-frame|audio-start|pdf-info|pdf-page|pdf-text|mermaid|copy-image> ..."}, 1)
 
-    cmd = args[0]
+    cmd, params = args[0], list(args[1:])
     try:
-        if cmd == "image-info" and len(args) == 3:
-            emit(cmd_image_info(args[1], args[2]))
-        elif cmd == "audio-info" and len(args) == 3:
-            emit(cmd_audio_info(args[1], args[2]))
-        elif cmd == "video-info" and len(args) == 3:
-            emit(cmd_video_info(args[1], args[2]))
-        elif cmd == "video-frame" and len(args) == 4:
-            emit(cmd_video_frame(args[1], args[2], args[3]))
-        elif cmd == "audio-start" and len(args) == 2:
-            emit(cmd_audio_start(args[1]))
-        elif cmd == "pdf-info" and len(args) == 3:
-            emit(cmd_pdf_info(args[1], args[2]))
-        elif cmd == "pdf-page" and len(args) in (4, 5):
-            emit(cmd_pdf_page(args[1], args[2], args[3], args[4] if len(args) == 5 else 150))
-        elif cmd == "mermaid" and len(args) in (3, 4):
-            emit(cmd_mermaid(args[1], args[2], args[3] if len(args) == 4 else None))
-        elif cmd == "pdf-text" and len(args) in (2, 3):
-            emit(cmd_pdf_text(args[1], args[2] if len(args) == 3 else None))
-        else:
+        func, required, defaults = COMMANDS.get(cmd, (None, 0, ()))
+        optional = len(params) - required
+        if func is None or not 0 <= optional <= len(defaults):
             emit({"error": f"Invalid arguments for command: {cmd}"}, 1)
+        emit(func(*params, *defaults[optional:]))
     except PdfEncryptedError as exc:
         emit({"encrypted": True, "error": str(exc)}, 1)
     except Exception as exc:
