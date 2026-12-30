@@ -146,6 +146,15 @@ def ffmpeg_transcode_image(src, dst):
         raise RuntimeError(res.stderr.strip() or "Failed to decode image")
 
 
+def png_dimensions(path):
+    """Width and height from a PNG's IHDR chunk, so no image library is needed."""
+    with open(path, "rb") as f:
+        head = f.read(24)
+    if len(head) < 24 or head[:8] != b"\x89PNG\r\n\x1a\n":
+        raise RuntimeError("Cannot read the preview image size")
+    return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+
+
 def cmd_image_info(cache_dir, file_path):
     if not os.path.isfile(file_path):
         raise FileNotFoundError(f"File not found: {file_path}")
@@ -234,10 +243,7 @@ def cmd_image_info(cache_dir, file_path):
     else:
         touch_file(out_path)
 
-    w, h = 800, 600
-    if HAS_PIL:
-        with Image.open(out_path) as cached:
-            w, h = cached.size
+    w, h = png_dimensions(out_path)
     prune_cache(cache_dir)
     return {
         "relPath": rel_cache_path(out_name),

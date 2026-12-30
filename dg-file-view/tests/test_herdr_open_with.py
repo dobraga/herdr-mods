@@ -161,6 +161,16 @@ class TestMediaAndAudioDaemon(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg not installed")
+    def test_image_info_reports_real_size(self):
+        ppm = self.root / "tall.ppm"
+        ppm.write_bytes(b"P6 12 34 255\n" + bytes(12 * 34 * 3))
+        png = self.root / "tall.png"
+        subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-i", str(ppm), str(png)], check=True)  # noqa: S603
+        rc, data, err = run_cli(MEDIA_HELPER_PY, "image-info", str(self.cache_dir), str(png))
+        self.assertEqual(rc, 0, err)
+        self.assertEqual((data["width"], data["height"]), (12, 34))
+
     def test_image_info_png_gif_svg_and_lru_prune(self):
         from PIL import Image
 
