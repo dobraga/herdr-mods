@@ -1,7 +1,7 @@
 // Inline "Open With" UI and Python/Gio bridge for Herdr's file-view mod.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input } from "gpui-base";
-import { exec, appHome, run } from "herdr";
+import { exec, appHome } from "herdr";
 
 const TILE_PALETTE = ["ansi4", "ansi5", "ansi2", "ansi3", "ansi6", "ansi1"];
 
@@ -48,6 +48,10 @@ export function launchApp(desktopIdOrDefault, fullPath) {
 
 export function launchCopy(fullPath) {
   return runPythonHelper("open-with.py", ["launch-copy", fullPath], { timeout: 10000 });
+}
+
+export function fetchFile(machine, remotePath) {
+  return runPythonHelper("open-with.py", ["fetch", machine, remotePath], { timeout: 600000 });
 }
 
 export function fetchOpen(machine, remotePath) {
@@ -147,73 +151,12 @@ export function renderOpenWithScreen(view, slot, fullPath, t) {
     (slot.kind === "open-with" ? "Open externally" : "Open with application");
 
   if (slot.on) {
-    return v_flex()
-      .id("fv-open-with-remote")
-      .flex_1()
-      .min_h(0)
-      .overflow_y_scrollbar()
-      .items_center()
-      .p(28)
-      .child(
-        v_flex()
-          .max_w(620)
-          .w_full()
-          .p(20)
-          .gap(14)
-          .rounded(10)
-          .bg(t.chrome)
-          .border(1)
-          .border_color(t.border)
-          .child(
-            h_flex()
-              .gap(12)
-              .items_center()
-              .child(
-                div()
-                  .px(10)
-                  .py(6)
-                  .rounded(7)
-                  .bg(t.raised)
-                  .border(1)
-                  .border_color(t.border)
-                  .text_size(11)
-                  .font_semibold()
-                  .text_color(t.accent)
-                  .child(extBadge),
-              )
-              .child(
-                v_flex()
-                  .flex_1()
-                  .min_w(0)
-                  .gap(2)
-                  .child(div().truncate().text_size(15).font_semibold().text_color(t.foreground).child(fileName))
-                  .child(div().truncate().text_size(12).text_color(t.muted).child(`Remote file on ${slot.on}`)),
-              ),
-          )
-          .child(
-            div()
-              .text_size(12.5)
-              .text_color(t.muted)
-              .child(
-                `${view.unsupported?.detail || "This file cannot be previewed as text"} and lives on remote machine "${slot.on}", so local desktop applications cannot open it directly.`,
-              ),
-          )
-          .child(div().truncate().text_size(11.5).text_color(t.dim).child(fullPath))
-          .child(
-            h_flex()
-              .gap(8)
-              .child(
-                actionBtn("fv-ow-remote-copy", view.openWithCopied ? "Copied" : "Copy path", true, t, (_e, cx) =>
-                  view.copyFilePath(fullPath, cx),
-                ),
-              )
-              .child(
-                actionBtn("fv-ow-remote-term", "Open Terminal", false, t, () =>
-                  run("terminal.open", { place: "right", folder: slot.root }),
-                ),
-              ),
-          ),
-      );
+    // The header's Open button is the only action a remote file needs here.
+    return div()
+      .p(20)
+      .text_size(13)
+      .text_color(t.dim)
+      .child(`${view.unsupported?.detail || "No preview for this file"} · Open copies it here and opens it`);
   }
 
   const defaultApp = data?.recommended?.find((a) => a.isDefault) ?? data?.recommended?.[0] ?? null;

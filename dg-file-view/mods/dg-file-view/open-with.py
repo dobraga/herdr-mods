@@ -336,13 +336,16 @@ def _err_text(res, fallback):
     return (res.stderr or res.stdout or b"").decode("utf-8", "replace").strip() or fallback
 
 
-def _remote_size(machine, remote_path):
-    res = _hc_exec(machine, ["stat", "-c", "%s", remote_path])
-    if res.returncode != 0:
-        res = _hc_exec(machine, ["wc", "-c", remote_path])
+def _remote_stat(machine, remote_path):
+    """(size, mtime) of a remote file; mtime is "" where GNU stat is missing."""
+    res = _hc_exec(machine, ["stat", "-c", "%s %Y", remote_path])
+    if res.returncode == 0:
+        size, mtime = res.stdout.decode().split()[:2]
+        return int(size), mtime
+    res = _hc_exec(machine, ["wc", "-c", remote_path])
     if res.returncode != 0:
         raise RuntimeError(_err_text(res, "Cannot read the remote file"))
-    return int(res.stdout.decode().split()[0])
+    return int(res.stdout.decode().split()[0]), ""
 
 
 def _copy_chunks(machine, remote_path, part, size):
@@ -362,10 +365,10 @@ def _copy_chunks(machine, remote_path, part, size):
             block += 1
 
 
-def cmd_fetch_open(machine, remote_path):
-    """Copy a file from another machine in chunks (over hc exec) to the temp folder, then open it with the default app."""
-    size = _remote_size(machine, remote_path)
-    key = hashlib.sha256(f"{machine}:{remote_path}".encode()).hexdigest()[:10]
+def cmd_fetch(machine, remote_path):
+    """Copy a file from another machine in chunks (over hc exec) to the temp folder; return the copy's path."""
+    size, mtime = _remote_stat(machine, remote_path)
+    key = hashlib.sha256(f"{machine}:{remote_path}:{size}:{mtime}".encode()).hexdigest()[:10]
     dest_dir = Path(tempfile.gettempdir()) / "herdr-file-view" / key
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / Path(remote_path.replace("\\", "/")).name
@@ -375,7 +378,12 @@ def cmd_fetch_open(machine, remote_path):
         if part.stat().st_size != size:
             raise RuntimeError(f"Copy incomplete ({part.stat().st_size} of {size} bytes)")
         os.replace(part, dest)
-    return cmd_launch("--default", str(dest))
+    return {"ok": True, "path": str(dest)}
+
+
+def cmd_fetch_open(machine, remote_path):
+    """Copy a file from another machine, then open the copy with the default app."""
+    return cmd_launch("--default", cmd_fetch(machine, remote_path)["path"])
 
 
 def cmd_set_default(mime, desktop_id):
@@ -446,6 +454,7 @@ def main(argv=None):
         "inspect": (1, cmd_inspect),
         "launch": (2, cmd_launch),
         "launch-copy": (1, cmd_launch_copy),
+        "fetch": (2, cmd_fetch),
         "fetch-open": (2, cmd_fetch_open),
         "set-default": (2, cmd_set_default),
         "reveal": (1, cmd_reveal),

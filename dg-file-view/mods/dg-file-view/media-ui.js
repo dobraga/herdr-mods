@@ -135,7 +135,7 @@ export function pillBtn(id, label, active, t, onClick, { primary = false } = {})
     .child(label);
 }
 
-export function renderImageView(view, _slot, fullPath, t) {
+export function renderImageView(view, slot, fullPath, t) {
   const data = view.mediaData;
   if (view.mediaLoading && !data) {
     return div().p(20).text_size(13).text_color(t.dim).child("Loading image preview…");
@@ -145,7 +145,9 @@ export function renderImageView(view, _slot, fullPath, t) {
       .p(20)
       .gap(10)
       .child(div().text_size(13).text_color(t.ansi1).child(view.mediaError))
-      .child(pillBtn("fv-img-err-ow", "Open with external app", false, t, (_e, cx) => view.openExternalPicker(cx)));
+      .when(!slot.on, (el) =>
+        el.child(pillBtn("fv-img-err-ow", "Open with external app", false, t, (_e, cx) => view.openExternalPicker(cx))),
+      );
   }
   if (!data) {
     return div().p(20).text_size(13).text_color(t.dim).child("Preparing image preview…");
@@ -237,7 +239,9 @@ export function renderImageView(view, _slot, fullPath, t) {
         )
         .child(div().px(6).text_size(11.5).text_color(t.muted).child(pct))
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(metaParts.join(" · ")))
-        .child(pillBtn("fv-img-reveal", "Reveal in Files", false, t, (_e, cx) => view.revealCurrentFile(fullPath, cx)))
+        .when(!slot.on, (el) =>
+          el.child(pillBtn("fv-img-reveal", "Reveal in Files", false, t, (_e, cx) => view.revealCurrentFile(fullPath, cx))),
+        )
         .child(
           pillBtn("fv-img-copy", view.openWithCopied ? "Copied" : "Copy path", false, t, (_e, cx) =>
             view.copyFilePath(fullPath, cx),
@@ -256,7 +260,7 @@ export function renderAudioView(view, slot, fullPath, t) {
       .p(20)
       .gap(10)
       .child(div().text_size(13).text_color(t.ansi1).child(view.mediaError))
-      .child(pillBtn("fv-aud-err-ow", "Open with external app", false, t, (_e, cx) => view.openExternalPicker(cx)));
+      .when(!slot.on, (el) => el.child(pillBtn("fv-aud-err-ow", "Open with external app", false, t, (_e, cx) => view.openExternalPicker(cx))));
   }
   if (!data) {
     return div().p(20).text_size(13).text_color(t.dim).child("Preparing audio player…");
@@ -438,7 +442,7 @@ export function renderAudioView(view, slot, fullPath, t) {
             .border_t(1)
             .border_color(t.border)
             .child(div().flex_1().truncate().text_size(11).text_color(t.dim).child("Space: Play/Pause · ←/→: ±5s"))
-            .child(pillBtn("fv-aud-reveal", "Reveal in Files", false, t, (_e, cx) => view.revealCurrentFile(fullPath, cx)))
+            .when(!slot.on, (el) => el.child(pillBtn("fv-aud-reveal", "Reveal in Files", false, t, (_e, cx) => view.revealCurrentFile(fullPath, cx))))
             .child(
               pillBtn("fv-aud-copy", view.openWithCopied ? "Copied" : "Copy path", false, t, (_e, cx) =>
                 view.copyFilePath(fullPath, cx),
@@ -448,7 +452,7 @@ export function renderAudioView(view, slot, fullPath, t) {
     );
 }
 
-export function renderVideoView(view, _slot, fullPath, t) {
+export function renderVideoView(view, slot, fullPath, t) {
   const data = view.mediaData;
   if (view.mediaLoading && !data) {
     return div().p(20).text_size(13).text_color(t.dim).child("Extracting video preview and storyboard…");
@@ -458,7 +462,7 @@ export function renderVideoView(view, _slot, fullPath, t) {
       .p(20)
       .gap(10)
       .child(div().text_size(13).text_color(t.ansi1).child(view.mediaError))
-      .child(pillBtn("fv-vid-err-ow", "Open with external app", false, t, (_e, cx) => view.openExternalPicker(cx)));
+      .when(!slot.on, (el) => el.child(pillBtn("fv-vid-err-ow", "Open with external app", false, t, (_e, cx) => view.openExternalPicker(cx))));
   }
   if (!data) {
     return div().p(20).text_size(13).text_color(t.dim).child("Preparing video preview…");
@@ -599,7 +603,7 @@ export function renderVideoView(view, _slot, fullPath, t) {
             .border_t(1)
             .border_color(t.border)
             .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(metaParts.join(" · ")))
-            .child(pillBtn("fv-vid-reveal", "Reveal in Files", false, t, (_e, cx) => view.revealCurrentFile(fullPath, cx)))
+            .when(!slot.on, (el) => el.child(pillBtn("fv-vid-reveal", "Reveal in Files", false, t, (_e, cx) => view.revealCurrentFile(fullPath, cx))))
             .child(
               pillBtn("fv-vid-copy", view.openWithCopied ? "Copied" : "Copy path", false, t, (_e, cx) =>
                 view.copyFilePath(fullPath, cx),
@@ -610,7 +614,7 @@ export function renderVideoView(view, _slot, fullPath, t) {
     );
 }
 
-export function renderPdfView(view, _slot, fullPath, t) {
+export function renderPdfView(view, slot, fullPath, t) {
   const data = view.mediaData;
   if (view.mediaLoading && !data) {
     return div().p(20).text_size(13).text_color(t.dim).child("Rendering PDF preview…");
@@ -620,7 +624,7 @@ export function renderPdfView(view, _slot, fullPath, t) {
       .p(20)
       .gap(10)
       .child(div().text_size(13).text_color(t.ansi1).child(view.mediaError))
-      .child(pillBtn("fv-pdf-err-ow", "Open with external app", false, t, (_e, cx) => view.openExternalPicker(cx)));
+      .when(!slot.on, (el) => el.child(pillBtn("fv-pdf-err-ow", "Open with external app", false, t, (_e, cx) => view.openExternalPicker(cx))));
   }
   if (!data) {
     return div().p(20).text_size(13).text_color(t.dim).child("Preparing PDF preview…");
@@ -811,7 +815,7 @@ export function renderPdfView(view, _slot, fullPath, t) {
             view.copyPdfPageText(fullPath, cx),
           ),
         )
-        .child(pillBtn("fv-pdf-reveal", "Reveal in Files", false, t, (_e, cx) => view.revealCurrentFile(fullPath, cx)))
+        .when(!slot.on, (el) => el.child(pillBtn("fv-pdf-reveal", "Reveal in Files", false, t, (_e, cx) => view.revealCurrentFile(fullPath, cx))))
         .child(
           pillBtn("fv-pdf-copy", view.openWithCopied ? "Copied" : "Copy path", false, t, (_e, cx) =>
             view.copyFilePath(fullPath, cx),

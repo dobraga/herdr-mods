@@ -10,7 +10,7 @@ import { diffArgs as buildDiffArgs, countSpec, slotKey as keyOfSlot } from "./di
 import { words, markTokens, newBudget } from "./diff-words.js";
 import { layoutUnified, layoutSplit, colsFor, pickLayout, DIFF_LINE_H } from "./diff-layout.js";
 import { jumpFromProps, pendingJump, lineStart, consumeJump } from "./jump.js";
-import { inspectFile, launchApp, launchCopy, fetchOpen, setDefaultApp, revealInFolder, visibleApps, renderOpenWithScreen } from "./open-with-ui.js";
+import { inspectFile, launchApp, launchCopy, fetchFile, fetchOpen, setDefaultApp, revealInFolder, visibleApps, renderOpenWithScreen } from "./open-with-ui.js";
 import {
   AUDIO_RATES,
   loadImagePreview,
@@ -1045,7 +1045,7 @@ export default class FileView extends View {
     }
   }
 
-  async loadMediaKind(kind, fullPath, seq, cx) {
+  async loadMediaKind(kind, fullPath, seq, cx, on = null) {
     this.code?.release();
     this.code = null;
     this.markdownText = null;
@@ -1058,6 +1058,8 @@ export default class FileView extends View {
     this.error = null;
     this.mediaMode = kind;
     this.mediaData = null;
+    // The file the media helpers read: fullPath itself, or the copy of a remote file on this computer.
+    this.mediaPath = null;
     this.mediaLoading = true;
     this.mediaError = null;
     this.videoFrame = null;
@@ -1094,15 +1096,14 @@ export default class FileView extends View {
     this.setSliderValue(this.pdfPageSlider, 1);
     cx.notify();
 
+    let src = null;
     try {
-      const data =
-        kind === "image"
-          ? await loadImagePreview(fullPath)
-          : kind === "audio"
-            ? await loadAudioPreview(fullPath)
-            : kind === "pdf"
-              ? await loadPdfPreview(fullPath)
-              : await loadVideoPreview(fullPath);
+      // The helpers read local files, so a remote file is copied to this computer first.
+      src = on ? (await fetchFile(on, fullPath)).path : fullPath;
+      if (seq !== this.loadSeq) return;
+      this.mediaPath = src;
+      const load = { image: loadImagePreview, audio: loadAudioPreview, pdf: loadPdfPreview, video: loadVideoPreview }[kind];
+      const data = await load(src);
       if (seq !== this.loadSeq) return;
       this.mediaData = data;
       if (kind === "video" && data?.duration > 0 && data?.posterTime != null) {
@@ -1115,14 +1116,19 @@ export default class FileView extends View {
         this.cachePdfPage(1, this.pdfDpi, data);
         this.setSliderValue(this.pdfPageSlider, 1);
         this.focusHandle.focus();
-        this.prefetchPdfNeighbors(fullPath, 1, this.pdfDpi, seq, cx);
+        this.prefetchPdfNeighbors(src, 1, this.pdfDpi, seq, cx);
       }
       if (kind === "audio") {
         this.focusHandle.focus();
       }
     } catch (e) {
       if (seq !== this.loadSeq) return;
-      const info = await inspectFile(fullPath).catch(() => null);
+      if (on && !src) {
+        this.mediaMode = null;
+        this.error = `Cannot copy the file from ${on}: ${e?.message || e}`;
+        return;
+      }
+      const info = on ? null : await inspectFile(fullPath).catch(() => null);
       if (seq !== this.loadSeq) return;
       if (info && !info.exists) {
         this.mediaMode = null;
@@ -1333,15 +1339,13 @@ export default class FileView extends View {
         this.setSliderValue(this.pdfPageSlider, 1);
 
         const ext = slot.path.includes(".") ? slot.path.split(".").pop().toLowerCase() : "txt";
-        if (!on) {
-          const kind = IMAGE_EXTS.has(ext) ? "image" : AUDIO_EXTS.has(ext) ? "audio" : VIDEO_EXTS.has(ext) ? "video" : PDF_EXTS.has(ext) ? "pdf" : null;
-          if (kind) {
-            // Media shows its own loading state, so it commits before the (local) decode.
-            if (seq !== this.loadSeq) return;
-            this.commitMode(mode);
-            await this.loadMediaKind(kind, fullPath, seq, cx);
-            return;
-          }
+        const kind = IMAGE_EXTS.has(ext) ? "image" : AUDIO_EXTS.has(ext) ? "audio" : VIDEO_EXTS.has(ext) ? "video" : PDF_EXTS.has(ext) ? "pdf" : null;
+        if (kind) {
+          // Media shows its own loading state, so it commits before the copy and decode.
+          if (seq !== this.loadSeq) return;
+          this.commitMode(mode);
+          await this.loadMediaKind(kind, fullPath, seq, cx, on);
+          return;
         }
 
         let text;
@@ -1782,9 +1786,8 @@ export default class FileView extends View {
   }
 
   toggleAudioPlay(cx) {
-    const slot = this.slot();
-    if (!slot || slot.on || this.mediaMode !== "audio" || this.audioStarting) return;
-    const fullPath = joinPath(slot.root, slot.path);
+    if (!this.mediaPath || this.mediaMode !== "audio" || this.audioStarting) return;
+    const fullPath = this.mediaPath;
     const seq = this.loadSeq;
     const wasPlaying = this.audioStatus?.state === "playing";
     cx.notify();
@@ -1811,9 +1814,8 @@ export default class FileView extends View {
   }
 
   seekAudio(targetSec, cx) {
-    const slot = this.slot();
-    if (!slot || slot.on || this.mediaMode !== "audio") return;
-    const fullPath = joinPath(slot.root, slot.path);
+    if (!this.mediaPath || this.mediaMode !== "audio") return;
+    const fullPath = this.mediaPath;
     const seq = this.loadSeq;
     const clamped = Math.max(0, Number(targetSec) || 0);
     const dur = this.audioDuration();
@@ -1883,9 +1885,8 @@ export default class FileView extends View {
   }
 
   seekVideoFrame(targetSec, cx) {
-    const slot = this.slot();
-    if (!slot || slot.on || this.mediaMode !== "video") return;
-    const fullPath = joinPath(slot.root, slot.path);
+    if (!this.mediaPath || this.mediaMode !== "video") return;
+    const fullPath = this.mediaPath;
     const dur = this.mediaData?.duration || 0;
     const tSec = dur > 0 ? Math.max(0, Math.min(dur, Number(targetSec) || 0)) : Math.max(0, Number(targetSec) || 0);
     const loadSeq = this.loadSeq;
@@ -1959,8 +1960,7 @@ export default class FileView extends View {
   }
 
   goToPdfPage(targetPage, cx, { forceDpi } = {}) {
-    const slot = this.slot();
-    if (!slot || slot.on || this.mediaMode !== "pdf" || !this.mediaData) return;
+    if (this.mediaMode !== "pdf" || !this.mediaData) return;
     const pages = this.mediaData.pages || 1;
     const page = Math.max(1, Math.min(pages, Math.round(Number(targetPage) || 1)));
     const dpi = forceDpi ?? this.desiredPdfDpi();
@@ -1972,7 +1972,7 @@ export default class FileView extends View {
     this.syncPdfSlider(page);
 
     const cached = this.pdfPageCache?.get(`${page}:${dpi}`);
-    const fullPath = joinPath(slot.root, slot.path);
+    const fullPath = this.mediaPath;
     if (cached) {
       this.pdfPageData = cached;
       this.pdfPageLoading = false;
@@ -2113,11 +2113,10 @@ export default class FileView extends View {
   }
 
   togglePdfSearch(cx) {
-    const slot = this.slot();
-    if (!slot || slot.on || this.mediaMode !== "pdf") return;
+    if (this.mediaMode !== "pdf") return;
     this.pdfSearchOpen = !this.pdfSearchOpen;
     if (this.pdfSearchOpen) {
-      this.ensurePdfText(joinPath(slot.root, slot.path), this.loadSeq, cx);
+      this.ensurePdfText(this.mediaPath, this.loadSeq, cx);
       this.pdfSearchInput.focus();
     } else {
       this.focusHandle.focus();
@@ -2516,13 +2515,15 @@ export default class FileView extends View {
     return v_flex().gap(8).children(
       srcs.map((src) => {
         const full = src.startsWith("/") ? src : joinPath(dir, src);
-        let entry = this.mdImgCache.get(full);
+        const key = `${slot.on ?? ""}:${full}`;
+        let entry = this.mdImgCache.get(key);
         if (!entry) {
           entry = { state: "loading" };
-          this.mdImgCache.set(full, entry);
+          this.mdImgCache.set(key, entry);
           cx.spawn(async (cx) => {
             try {
-              Object.assign(entry, { state: "ok", ...(await loadImagePreview(full)) });
+              const local = slot.on ? (await fetchFile(slot.on, full)).path : full;
+              Object.assign(entry, { state: "ok", ...(await loadImagePreview(local)) });
             } catch (e) {
               Object.assign(entry, { state: "error", error: String(e?.message || e) });
             }
@@ -2777,7 +2778,7 @@ export default class FileView extends View {
 
     cx.spawn(async (cx) => {
       try {
-        const res = await loadPdfText(fullPath, page);
+        const res = await loadPdfText(this.mediaPath, page);
         if (seq !== this.loadSeq) return;
         cx.write_to_clipboard(res.text || "");
         this.pdfTextCopied = true;
@@ -3413,7 +3414,7 @@ export default class FileView extends View {
                 .child(
                   chip("fv-pdf-text", "Text", this.pdfTextMode, (_e, cx) => {
                     this.pdfTextMode = true;
-                    this.ensurePdfText(fullPath, this.loadSeq, cx, { buildEditor: true });
+                    this.ensurePdfText(this.mediaPath, this.loadSeq, cx, { buildEditor: true });
                     cx.notify();
                   }),
                 ),
