@@ -43,6 +43,9 @@ const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "webp", "gif", "bmp", "ico", "
 const AUDIO_EXTS = new Set(["mp3", "wav", "flac", "ogg", "oga", "opus", "m4a", "aac", "wma", "aiff", "aif"]);
 const VIDEO_EXTS = new Set(["mp4", "mkv", "webm", "mov", "avi", "m4v", "wmv", "flv", "mpeg", "mpg", "ogv"]);
 const PDF_EXTS = new Set(["pdf"]);
+const extOf = (path) => (path.includes(".") ? path.split(".").pop().toLowerCase() : "txt");
+const mediaKindOf = (ext) =>
+  IMAGE_EXTS.has(ext) ? "image" : AUDIO_EXTS.has(ext) ? "audio" : VIDEO_EXTS.has(ext) ? "video" : PDF_EXTS.has(ext) ? "pdf" : null;
 const UNSUPPORTED_ERR_RE = /utf-?8|invalid data|binary|too large|exceeds/i;
 const READ = ["--literal-pathspecs", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
 const MAX_CHARS = 400000;
@@ -1252,6 +1255,12 @@ export default class FileView extends View {
           const xy = entry.slice(0, 2);
           const fresh = !isCommit && (xy === "??" || (head.code !== 0 && xy.includes("A")));
 
+          // Media has no text diff: show its preview (File mode), unless there is no working file to show.
+          if (!isCommit && (fresh || (entry && !xy.includes("D"))) && mediaKindOf(extOf(slot.path))) {
+            this.load(slot, cx, { force, mode: "file" });
+            return;
+          }
+
           const key = `${fullPath}\0${slot.stage ?? ""}\0${isCommit ? "" : fresh}\0${this.diffWhole}${isCommit ? `\0${slot.commit.sha}` : ""}`;
           let raw, doc = null, message = null, diffArgs = null;
           if (fresh) {
@@ -1341,8 +1350,8 @@ export default class FileView extends View {
         this.pdfSearchInput.set_value("");
         this.setSliderValue(this.pdfPageSlider, 1);
 
-        const ext = slot.path.includes(".") ? slot.path.split(".").pop().toLowerCase() : "txt";
-        const kind = IMAGE_EXTS.has(ext) ? "image" : AUDIO_EXTS.has(ext) ? "audio" : VIDEO_EXTS.has(ext) ? "video" : PDF_EXTS.has(ext) ? "pdf" : null;
+        const ext = extOf(slot.path);
+        const kind = mediaKindOf(ext);
         if (kind) {
           // Media shows its own loading state, so it commits before the copy and decode.
           if (seq !== this.loadSeq) return;
